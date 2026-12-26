@@ -670,7 +670,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     }
   }, [settings.speakReplies, settings.speechVoice, stopReplySpeech]);
   const [messages, setMessages] = useState<Message[]>(() => readHistory(storageKey, activeWelcomeMessage));
-  const [revealingReply, setRevealingReply] = useState<{ requestId: string; content: string } | null>(null);
+  const [revealingReply, setRevealingReply] = useState<{ requestId: string; content: string; targetIndex?: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
@@ -972,8 +972,17 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       };
       const storedMessages = appendReply(readHistory(turnStorageKey, turnWelcomeMessage));
       try { localStorage.setItem(turnStorageKey, JSON.stringify(storedMessages)); } catch { /* Keep the current session usable. */ }
-      if (!turnRequest.regenerate && turnIsActive() && (messages[messages.length - 1]?.role !== "assistant" || messages[messages.length - 1]?.content !== result.reply)) {
-        setRevealingReply({ requestId: turnRequest.requestId, content: result.reply });
+      if (turnIsActive()) {
+        if (turnRequest.regenerate) {
+          const targetIndex = assistantRegenerationIndex(messages, turnRequest.regenerate);
+          setRevealingReply({
+            requestId: turnRequest.requestId,
+            content: result.reply,
+            ...(targetIndex >= 0 ? { targetIndex } : {}),
+          });
+        } else if (messages[messages.length - 1]?.role !== "assistant" || messages[messages.length - 1]?.content !== result.reply) {
+          setRevealingReply({ requestId: turnRequest.requestId, content: result.reply });
+        }
       }
       if (turnIsActive()) setMessages(current => turnIsActive() ? appendReply(current) : current);
       retryRef.current = null;
@@ -2457,11 +2466,16 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               </div> : <>
                 <div ref={logRef} role="log" aria-label="Nội dung trò chuyện" aria-live="polite" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-container-lowest", headerPanel && !fullscreen ? "px-3.5 py-4" : mode === "standalone" ? "px-4 pb-5 pt-16 sm:px-8 sm:pb-6 sm:pt-16" : "px-4 py-5 sm:px-8 sm:py-6")}>
                   <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
-                    {displayMessages.map((message, index) => {
+                    {(() => {
+                      const regeneratingIndex = isLoading && !isViewingHistory && retryRef.current?.regenerate
+                        ? assistantRegenerationIndex(displayMessages, retryRef.current.regenerate)
+                        : -1;
+                      return displayMessages.map((message, index) => {
                       const dateKey = messageLocalDateKey(message.createdAt);
                       const previousDateKey = messageLocalDateKey(displayMessages[index - 1]?.createdAt);
                       const dateLabel = messageDateLabel(message.createdAt);
                       const time = messageTimeLabel(message.createdAt);
+                      const isRegeneratingMessage = message.role === "assistant" && index === regeneratingIndex;
                       const userMessageContent = message.role === "user" && message.attachmentRefs?.length
                         ? editableAssistantMessageContent(message.content, message.attachmentRefs).content
                         : message.content;
@@ -2500,8 +2514,19 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                             </div>
                             <div className="mt-1.5 min-w-0 text-sm leading-relaxed text-on-surface">
                               <span className="sr-only">iGen AI: </span>
-                              {(() => {
-                                const isRevealingMessage = Boolean(revealingReply && !isViewingHistory && message === messages[messages.length - 1] && message.content === revealingReply.content);
+                              {isRegeneratingMessage ? (
+                                <div role="status" aria-label={retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : "Đang soạn câu trả lời"} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
+                                  <span className="assistant-thinking-dots" aria-hidden="true"><span /><span /><span /></span>
+                                </div>
+                              ) : (() => {
+                                const isRevealingMessage = Boolean(
+                                  revealingReply &&
+                                  !isViewingHistory &&
+                                  message.content === revealingReply.content &&
+                                  (revealingReply.targetIndex !== undefined
+                                    ? message === messages[revealingReply.targetIndex]
+                                    : message === messages[messages.length - 1])
+                                );
                                 return <>
                                   {twoWayVoiceEnabled && isSpeaking && spokenReplyText && message === messages[messages.length - 1] && message.content === spokenReplyText
                                     ? <p className="whitespace-pre-wrap break-words text-pretty">{spokenReplyText.trim().split(/\s+/).slice(0, spokenWordCount).join(" ")}</p>
@@ -2521,8 +2546,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                               })()}
                             </div>
 
-                            {message.files?.length ? <AssistantGeneratedFiles files={message.files} branchId={branchId} /> : null}
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {!isRegeneratingMessage && message.files?.length ? <AssistantGeneratedFiles files={message.files} branchId={branchId} /> : null}
+                            {!isRegeneratingMessage && <div className="mt-1 flex flex-wrap items-center gap-1">
                               {(() => {
                                 const precedingUserMessage = [...displayMessages.slice(0, index)].reverse().find(item => item.role === "user");
                                 return <AssistantMessageActions
@@ -2540,11 +2565,12 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                                 branchId={branchId}
                                 initialFeedback={message.feedback}
                               />}
-                            </div>
+                            </div>}
                           </div>}
                         </div>
                       </React.Fragment>;
-                    })}
+                    });
+                    })()}
                     {twoWayVoiceEnabled && (isListening || pendingVoiceCommand) && voiceTranscript && !displayMessages.some(message => message.role === "user" && message.content.trim() === voiceTranscript.trim()) && <div className="flex w-full justify-end">
                       <div className="assistant-user-message flex w-fit min-w-0 max-w-full flex-col items-end gap-1">
                         <div className="min-w-0 max-w-full overflow-hidden rounded-2xl bg-primary/10 px-3.5 py-2.5 text-sm leading-relaxed text-on-surface sm:max-w-3xl">
@@ -2624,7 +2650,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       </div>}
                     </section>}
                     {showReplyDetails && lastReply?.link && <a href={lastReply.link} className={cn("inline-block rounded px-2 py-1 text-sm text-primary underline", focusClass)}>{["failed", "unsupported", "uncertain"].includes(lastReply.status) ? "Mở phân hệ để kiểm tra" : "Xem kết quả"}</a>}
-                    {isLoading && isOpen && <div role="status" aria-label={retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : retryRef.current ? "Đang soạn câu trả lời" : "Đang tải cuộc trò chuyện"} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
+                    {isLoading && isOpen && !(retryRef.current?.regenerate && !isViewingHistory && assistantRegenerationIndex(displayMessages, retryRef.current.regenerate) >= 0) && <div role="status" aria-label={retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : retryRef.current ? "Đang soạn câu trả lời" : "Đang tải cuộc trò chuyện"} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
                       <span className="assistant-thinking-dots" aria-hidden="true"><span /><span /><span /></span>
                     </div>}
                   </div>

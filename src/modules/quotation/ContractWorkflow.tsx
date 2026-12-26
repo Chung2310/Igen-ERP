@@ -7,6 +7,7 @@ import type { AcceptanceRecord, Contract, Quote } from "./types";
 import { AcceptanceCreationDialog, ApprovedEstimatePickerDialog, ContractCreationDialog, DocumentInfoDialog } from "./DocumentDialogs";
 import VietnameseDatePicker from "./VietnameseDatePicker";
 import ThemedSelect from "./ThemedSelect";
+import { TimeInput24 } from "../../components/common/TimeInput24";
 import { TaskProgress } from "./Feedback";
 import QuotationEmptyIllustration from "./QuotationEmptyIllustration";
 import "./contract-workflow.css";
@@ -73,54 +74,54 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
 
   useEffect(() => {
     const load = async () => {
-    try {
-      if (!id) {
-        const [contractData, recordData] = await Promise.all([
-          hasQuotationCapability("quotation-contract:read") ? api<{ contracts: Contract[] }>("/api/contracts") : Promise.resolve({ contracts: [] as Contract[] }),
-          view === "acceptances" ? api<{ records: AcceptanceRecord[] }>("/api/acceptance-records") : Promise.resolve({ records: [] as AcceptanceRecord[] }),
-        ]);
-        setContracts(contractData.contracts);
-        setRecords(recordData.records);
-        setContract(null);
-        setRecord(null);
-      } else if (view === "contracts") {
-        const { contract: next } = await api<{ contract: Contract }>(`/api/contracts/${id}`);
-        setContract(next);
-        setScope(next.scope);
-        setProjectName(next.projectName ?? "");
-        setProjectAddress(next.projectAddress ?? "");
-        setDeliverables(next.deliverables ?? "");
-        setDepositAmount(next.depositAmount ?? 0);
-        setBankDetails(next.bankDetails ?? "");
-        setOtherTerms(next.otherTerms ?? "");
-        setSigningPlace(next.signingPlace ?? "");
-        setPaymentTerms(next.paymentTerms);
-        setDeliveryTerms(next.deliveryTerms);
-        setSignedDate(next.signedDate ?? localDate());
-      } else {
-        const data = await api<{ record: AcceptanceRecord; contract: Contract }>(`/api/acceptance-records/${id}`);
-        setRecord(data.record);
-        setContract(data.contract);
-        setAcceptedDate(data.record.acceptedDate);
-        setNotes(data.record.notes);
-        setLocation(data.record.location ?? "");
-        setResult(data.record.result ?? "");
-        setStartTime(data.record.startTime ?? "");
-        setEndTime(data.record.endTime ?? "");
-        setHandoverDetails(data.record.handoverDetails ?? "");
-        setQualityAssessment(data.record.qualityAssessment ?? "");
-        const isVnd = data.contract.currency.toUpperCase() === "VND";
-        const settlementValue = data.record.settlementAmount ?? data.contract.total;
-        const paidValue = data.record.amountPaid ?? data.contract.depositAmount ?? 0;
-        setSettlementAmountText(isVnd ? formatVndInputValue(settlementValue) : String(settlementValue));
-        setAmountPaidText(isVnd ? formatVndInputValue(paidValue) : String(paidValue));
-        setPaymentDueDaysText(data.record.paymentDueDays == null ? "" : String(data.record.paymentDueDays));
-        setQuantities(data.record.lines.map((line) => line.acceptedQuantity));
-        setAcceptedDetails(data.record.lines.map((line) => line.acceptedDetails ?? ""));
-      }
-    } catch (error) {
-      notify(userMessage(error, "Không tải được dữ liệu."), "error");
-    } finally { setLoading(false); }
+      try {
+        if (!id) {
+          const [contractData, recordData] = await Promise.all([
+            hasQuotationCapability("quotation-contract:read") ? api<{ contracts: Contract[] }>("/api/contracts") : Promise.resolve({ contracts: [] as Contract[] }),
+            view === "acceptances" ? api<{ records: AcceptanceRecord[] }>("/api/acceptance-records") : Promise.resolve({ records: [] as AcceptanceRecord[] }),
+          ]);
+          setContracts(contractData.contracts);
+          setRecords(recordData.records);
+          setContract(null);
+          setRecord(null);
+        } else if (view === "contracts") {
+          const { contract: next } = await api<{ contract: Contract }>(`/api/contracts/${id}`);
+          setContract(next);
+          setScope(next.scope);
+          setProjectName(next.projectName ?? "");
+          setProjectAddress(next.projectAddress ?? "");
+          setDeliverables(next.deliverables ?? "");
+          setDepositAmount(next.depositAmount ?? 0);
+          setBankDetails(next.bankDetails ?? "");
+          setOtherTerms(next.otherTerms ?? "");
+          setSigningPlace(next.signingPlace ?? "");
+          setPaymentTerms(next.paymentTerms);
+          setDeliveryTerms(next.deliveryTerms);
+          setSignedDate(next.signedDate ?? localDate());
+        } else {
+          const data = await api<{ record: AcceptanceRecord; contract: Contract }>(`/api/acceptance-records/${id}`);
+          setRecord(data.record);
+          setContract(data.contract);
+          setAcceptedDate(data.record.acceptedDate);
+          setNotes(data.record.notes);
+          setLocation(data.record.location ?? "");
+          setResult(data.record.result ?? "");
+          setStartTime(data.record.startTime ?? "");
+          setEndTime(data.record.endTime ?? "");
+          setHandoverDetails(data.record.handoverDetails ?? "");
+          setQualityAssessment(data.record.qualityAssessment ?? "");
+          const isVnd = data.contract.currency.toUpperCase() === "VND";
+          const settlementValue = data.record.settlementAmount ?? data.contract.total;
+          const paidValue = data.record.amountPaid ?? data.contract.depositAmount ?? 0;
+          setSettlementAmountText(isVnd ? formatVndInputValue(settlementValue) : String(settlementValue));
+          setAmountPaidText(isVnd ? formatVndInputValue(paidValue) : String(paidValue));
+          setPaymentDueDaysText(data.record.paymentDueDays == null ? "" : String(data.record.paymentDueDays));
+          setQuantities(data.record.lines.map((line) => line.acceptedQuantity));
+          setAcceptedDetails(data.record.lines.map((line) => line.acceptedDetails ?? ""));
+        }
+      } catch (error) {
+        notify(userMessage(error, "Không tải được dữ liệu."), "error");
+      } finally { setLoading(false); }
     };
     void load();
   }, [view, id, notify]);
@@ -150,8 +151,10 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
   const settlementAmount = isVnd ? parseVndInputValue(settlementAmountText) : Number(settlementAmountText) || 0;
   const amountPaid = isVnd ? parseVndInputValue(amountPaidText) : Number(amountPaidText) || 0;
 
-  const contractPayload = () => ({ scope, projectName, projectAddress, deliverables, depositAmount, bankDetails,
-    otherTerms, paymentTerms, deliveryTerms, signingPlace, signedDate });
+  const contractPayload = () => ({
+    scope, projectName, projectAddress, deliverables, depositAmount, bankDetails,
+    otherTerms, paymentTerms, deliveryTerms, signingPlace, signedDate
+  });
 
   const saveContract = async (event: FormEvent) => {
     event.preventDefault();
@@ -202,7 +205,8 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
     setBusy(true);
     try {
       const { record: next } = await api<{ record: AcceptanceRecord }>(`/api/acceptance-records/${record._id}`, {
-        method: "PATCH", body: JSON.stringify({ acceptedDate, location, result, notes, startTime, endTime, handoverDetails,
+        method: "PATCH", body: JSON.stringify({
+          acceptedDate, location, result, notes, startTime, endTime, handoverDetails,
           qualityAssessment, settlementAmount, amountPaid, paymentDueDays: paymentDueDaysText === "" ? null : Number(paymentDueDaysText),
           lines: quantities.map((acceptedQuantity, lineIndex) => ({ lineIndex, acceptedQuantity, acceptedDetails: acceptedDetails[lineIndex] ?? "" })),
         }),
@@ -363,7 +367,7 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
       <div className="workflow-toolbar">
         <button className="button button-soft" onClick={() => navigate("contracts")}>← Danh sách hợp đồng</button>
         <div className="workflow-toolbar-actions">
-        {editAction}
+          {editAction}
           <div className="workflow-contract-file-actions">
             <button className="button button-primary" type="button" disabled={busy || downloading || generatingFile || loadingSavedFile || (!savedWordFile && !hasQuotationCapability("quotation-ai:manage"))} onClick={() => void (savedWordFile ? downloadSavedDocument(savedWordFile) : createContractFile(true))}>{loadingSavedFile ? "Đang kiểm tra file…" : downloading ? "Đang tải file…" : generatingFile ? "Đang tạo file…" : savedWordFile ? "Tải file" : "Tạo và tải file"}</button>
             {savedWordFile && hasQuotationCapability("quotation-ai:manage") && <ThemedSelect className="workflow-file-options" label="Tùy chọn file hợp đồng" value="" options={[{ value: "", label: "Tùy chọn file" }, { value: "regenerate", label: "Tạo lại file" }]} disabled={busy || downloading || generatingFile || loadingSavedFile} onChange={value => { if (value === "regenerate") void createContractFile(); }} />}
@@ -539,8 +543,8 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
           <label>Địa điểm nghiệm thu{editable ? <input required maxLength={250} value={location} onChange={(event) => setLocation(event.target.value)} /> : <p className="workflow-text-value">{location || "—"}</p>}</label>
         </div>
         <div className="workflow-two-fields">
-          <label>Giờ bắt đầu{editable ? <input type="time" required value={startTime} onChange={(event) => setStartTime(event.target.value)} /> : <p className="workflow-text-value">{startTime || "—"}</p>}</label>
-          <label>Giờ kết thúc{editable ? <input type="time" required min={startTime} value={endTime} onChange={(event) => setEndTime(event.target.value)} /> : <p className="workflow-text-value">{endTime || "—"}</p>}</label>
+          <div className="workflow-date-field"><span>Giờ bắt đầu</span>{editable ? <TimeInput24 ariaLabel="Giờ bắt đầu" required value={startTime} onChange={setStartTime} className="w-full" /> : <p className="workflow-text-value">{startTime || "—"}</p>}</div>
+          <div className="workflow-date-field"><span>Giờ kết thúc</span>{editable ? <TimeInput24 ariaLabel="Giờ kết thúc" required value={endTime} onChange={setEndTime} className="w-full" /> : <p className="workflow-text-value">{endTime || "—"}</p>}</div>
         </div>
         <label>Hồ sơ / sản phẩm đã bàn giao{editable ? <textarea required maxLength={4000} rows={3} value={handoverDetails} onChange={(event) => setHandoverDetails(event.target.value)} /> : <p className="workflow-text-value">{handoverDetails || "—"}</p>}</label>
         <div className="workflow-two-fields">

@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import type { CampaignFont } from "../../knowledge/service/company-font";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
@@ -218,6 +219,7 @@ class FfmpegVideoCaptionRenderProvider
   ) {}
 
   async render(input: {
+    font?: CampaignFont | null;
     videoUrl: string;
     segments: VideoCaptionSegmentDto[];
     style: VideoCaptionStyle;
@@ -231,11 +233,16 @@ class FfmpegVideoCaptionRenderProvider
     const outputPath = path.join(tempDirectory, "captioned.mp4");
 
     try {
+      if (input.font) {
+        const ext = input.font.data.toString("ascii", 0, 4) === "OTTO" ? "otf" : "ttf";
+        await fs.mkdir(path.join(tempDirectory, "fonts"));
+        await fs.writeFile(path.join(tempDirectory, "fonts", "brand." + ext), input.font.data);
+      }
       await fs.writeFile(
         subtitlePath,
         buildAss(
           input.segments,
-          input.style,
+          input.font ? { ...input.style, fontFamily: input.font.family, fontWeight: input.font.bold ? 700 : 400 } : input.style,
           this.width,
           this.height
         ),
@@ -249,7 +256,7 @@ class FfmpegVideoCaptionRenderProvider
           ? ["-t", String(PREVIEW_DURATION_SECONDS)]
           : []),
         "-vf",
-        "ass=filename=captions.ass",
+        input.font ? "ass=filename=captions.ass:fontsdir=fonts" : "ass=filename=captions.ass",
         "-map",
         "0:v:0",
         "-map",

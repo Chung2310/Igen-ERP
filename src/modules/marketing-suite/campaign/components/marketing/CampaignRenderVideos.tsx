@@ -74,17 +74,17 @@ export function assignFinishedVideos(rows: VideoDraft[], key: string, files: Fil
   const first = row.targets.trim() || String(free.shift() || '');
   if (!first || files.length > free.length + 1) throw new Error('Không đủ bài trống. Hãy chọn ít video hơn hoặc thêm lịch đăng.');
   const next = rows.map(item => item.key !== key ? item : {
-    ...item, targets:first, finished:true, file:files[0], sourceId:undefined, sourceMedia:undefined,
+    ...item, targets: first, finished: true, file: files[0], sourceId: undefined, sourceMedia: undefined,
   });
   return [...next, ...files.slice(1).map((file, i) => ({
-    key:crypto.randomUUID(), targets:String(free[i]), finished:true, file, style:'amber-talk', notes:'',
+    key: crypto.randomUUID(), targets: String(free[i]), finished: true, file, style: 'amber-talk', notes: '',
   }))];
 }
 
 async function uploadFinished(row: VideoDraft) {
   let file = row.file;
   if (!file && row.sourceMedia) {
-    const response = await fetch(row.sourceMedia.url, { credentials:'omit', referrerPolicy:'no-referrer' });
+    const response = await fetch(row.sourceMedia.url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
     if (!response.ok) throw new Error('Không tải được video đã chọn từ Media của bạn.');
     const extension = new URL(row.sourceMedia.url).pathname.split('.').pop() || 'mp4';
     const name = 'video.' + extension;
@@ -92,7 +92,7 @@ async function uploadFinished(row: VideoDraft) {
     const { maxBytes } = validateEditorMediaMetadata({ name, type, size: Number(response.headers.get('content-length')) || 1 });
     const blob = await response.blob();
     if (blob.size > maxBytes) throw new Error('Video vượt quá giới hạn dung lượng.');
-    file = new File([blob], name, {type});
+    file = new File([blob], name, { type });
   }
   if (!file) throw new Error('Chọn video hoàn chỉnh.');
   validateFinishedVideo(file);
@@ -222,6 +222,66 @@ export function stylePoster(style: RenderStyle) {
   return style.noPoster ? undefined : style.posterUrl ?? previewRoot + (style.posterFile ?? style.id + '.webp');
 }
 
+export function stylePreviewVideo(style: RenderStyle) {
+  return style.imageOnly ? undefined : style.previewUrl ?? previewRoot + (style.previewFile ?? style.id + '.mp4');
+}
+
+export function StyleThumbnailPreview({ style, className = 'h-16 w-11 shrink-0 rounded-md object-cover' }: { style: RenderStyle; className?: string }) {
+  const player = useRef<HTMLVideoElement>(null);
+  const videoSrc = stylePreviewVideo(style);
+  const poster = stylePoster(style);
+
+  useEffect(() => {
+    const video = player.current;
+    if (!video || !videoSrc) return;
+    const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    let visible = true;
+    const safePause = () => { try { video.pause(); } catch { /* jsdom */ } };
+    const safePlay = () => { try { const p = video.play(); if (p && typeof p.catch === 'function') void p.catch(() => { }); } catch { /* jsdom */ } };
+    function syncPlayback() {
+      if (!visible || document.hidden || reducedMotion?.matches) safePause();
+      else safePlay();
+    }
+    const observer = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+        visible = Boolean(entry?.isIntersecting);
+        syncPlayback();
+      }, { threshold: 0.1 })
+      : null;
+    observer?.observe(video);
+    reducedMotion?.addEventListener?.('change', syncPlayback);
+    document.addEventListener('visibilitychange', syncPlayback);
+    if (!observer) syncPlayback();
+    return () => {
+      observer?.disconnect();
+      safePause();
+      reducedMotion?.removeEventListener?.('change', syncPlayback);
+      document.removeEventListener('visibilitychange', syncPlayback);
+    };
+  }, [videoSrc]);
+
+  if (videoSrc) {
+    return (
+      <video
+        ref={player}
+        key={videoSrc}
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        poster={poster}
+        src={videoSrc}
+        aria-hidden="true"
+        className={cn('bg-surface-container-low', className)}
+      />
+    );
+  }
+  if (!poster) return null;
+  return <img className={className} src={poster} alt="" loading="lazy" />;
+}
+
 function StylePreview({ style }: { style: RenderStyle }) {
   const player = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -235,7 +295,7 @@ function StylePreview({ style }: { style: RenderStyle }) {
     let visible = false;
     function syncPlayback() {
       if (!visible || document.hidden || reducedMotion.matches || paused.current) video.pause();
-      else void video.play().catch(() => {});
+      else void video.play().catch(() => { });
     }
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting && entry.intersectionRatio >= 0.35;
@@ -493,7 +553,7 @@ function RenderMachinePicker({ machine, select, pairingControls, connection }: {
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const {devices, error, retry} = connection;
+  const { devices, error, retry } = connection;
   const online = devices?.filter(item => item.online !== false) ?? [];
   const selected = machine ? devices?.find(item => item.device === machine.device) : online.length === 1 ? online[0] : undefined;
 
@@ -565,7 +625,7 @@ function SlideContent({ row, brief, update }: {
         className="block w-full resize-y bg-transparent px-3 py-2 text-sm outline-none" />
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-2 border-t border-outline-variant px-3 text-xs text-on-surface-variant">
         {brief?.trim() && !prompt.trim() ? <button type="button"
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-md font-medium text-on-surface hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md font-medium text-on-surface no-underline transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
           onClick={() => update({ prompt: brief.slice(0, 3000) })}>
           <Plus size={15} aria-hidden="true" className="text-primary" />Dùng nội dung chiến dịch{brief.length > 3000 ? ' (3000 ký tự đầu)' : ''}
         </button> : <span>{invalid ? '' : 'Tự tạo slide và giọng đọc'}</span>}
@@ -606,33 +666,33 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
   busy: boolean;
 }) {
   const connection = useRenderDevices();
-  const {devices} = connection;
+  const { devices } = connection;
   useEffect(() => {
     if (!devices || busy) return;
     let changed = false;
     const next = rows.map(row => {
       if (row.finished) return row;
-      const device = row.machine && devices.find(item=>item.device === row.machine?.device);
+      const device = row.machine && devices.find(item => item.device === row.machine?.device);
       const machine = row.machine && {
-        device:row.machine.device, name:device?.name ?? row.machine.name,
-        version:device?.version ?? row.machine.version, online:!!device && device.online !== false,
+        device: row.machine.device, name: device?.name ?? row.machine.name,
+        version: device?.version ?? row.machine.version, online: !!device && device.online !== false,
       };
       const options = deviceStyles(devices, machine?.device);
       const preferred = row.preferImage && row.slideImage && draftStyle(row)?.fromText
         ? options.find(item => item.fromText && item.openingImage) : undefined;
-      const selected = preferred ?? options.find(item=>item.id === row.style)
-        ?? (row.preferImage && draftStyle(row)?.fromText ? options.find(item=>item.fromText) : undefined);
+      const selected = preferred ?? options.find(item => item.id === row.style)
+        ?? (row.preferImage && draftStyle(row)?.fromText ? options.find(item => item.fromText) : undefined);
       const fresh = !row.machine && !row.template && row.style === 'amber-talk' && !hasVideoSource(row) && !row.notes;
-      const template = selected ?? (fresh ? options.find(item=>!item.fromText) ?? (!videoSourceOnly ? options[0] : undefined) : undefined);
+      const template = selected ?? (fresh ? options.find(item => !item.fromText) ?? (!videoSourceOnly ? options[0] : undefined) : undefined);
       const unavailable = !template;
-      const snapshot = template && (row.template || template !== IGENCUT_RENDER_STYLE_LIBRARY.find(item=>item.id === template.id)) ? template : row.template;
+      const snapshot = template && (row.template || template !== IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === template.id)) ? template : row.template;
       if (Boolean(row.unavailable) === unavailable && JSON.stringify(machine) === JSON.stringify(row.machine)
         && JSON.stringify(snapshot) === JSON.stringify(row.template) && (!template || template.id === row.style)) return row;
       changed = true;
-      return {...row, machine, unavailable, preferImage:preferred ? false : row.preferImage, style:template?.id ?? row.style, template:snapshot};
+      return { ...row, machine, unavailable, preferImage: preferred ? false : row.preferImage, style: template?.id ?? row.style, template: snapshot };
     });
     if (changed) change(next);
-  },[devices,rows,busy,change,videoSourceOnly]);
+  }, [devices, rows, busy, change, videoSourceOnly]);
   const [pairing, setPairing] = useState<{ pairingToken: string; expiresAt: number } | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -640,7 +700,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
   const [stylePickerFor, setStylePickerFor] = useState<string | null>(null);
   const [styleSearch, setStyleSearch] = useState('');
   const [mediaPickerFor, setMediaPickerFor] = useState<string | null>(null);
-  const [fileError, setFileError] = useState<{key: string; message: string} | null>(null);
+  const [fileError, setFileError] = useState<{ key: string; message: string } | null>(null);
 
   useEffect(() => {
     if (!pairing) return;
@@ -669,7 +729,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
   const terms = normalizeSearch(styleSearch).trim().split(/\s+/);
   const selectedRow = rows.find(row => row.key === stylePickerFor);
   const currentStyle = selectedRow?.style;
-  const library = deviceStyles(devices ?? [],selectedRow?.machine?.device);
+  const library = deviceStyles(devices ?? [], selectedRow?.machine?.device);
   const libraryDevices = devices?.filter(item => selectedRow?.machine ? item.device === selectedRow.machine.device : item.online !== false) ?? [];
   const showSlides = Boolean(library.find(item => item.id === currentStyle)?.fromText ?? (selectedRow && draftStyle(selectedRow)?.fromText));
   const slideCount = library.filter(style => style.fromText).length;
@@ -749,13 +809,13 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
           {!row.finished && (
             <RenderMachinePicker connection={connection} pairingControls={pairingControls} machine={row.machine}
               select={item => {
-                const next = deviceStyles(devices ?? [],item?.device);
+                const next = deviceStyles(devices ?? [], item?.device);
                 const sameMode = next.filter(entry => Boolean(entry.fromText) === Boolean(style?.fromText));
-                const template = (row.slideImage ? sameMode.find(entry=>entry.openingImage) : undefined) ?? sameMode.find(entry=>entry.id === row.style) ?? sameMode[0] ?? (!videoSourceOnly ? next[0] : undefined);
+                const template = (row.slideImage ? sameMode.find(entry => entry.openingImage) : undefined) ?? sameMode.find(entry => entry.id === row.style) ?? sameMode[0] ?? (!videoSourceOnly ? next[0] : undefined);
                 patch(row.key, {
-                  machine:item && {device:item.device,name:item.name,online:item.online,version:item.version},
-                  style:template?.id ?? row.style, template, unavailable:!template,
-                  ...(template?.id !== row.style ? {clip:undefined,clipId:undefined} : {}),
+                  machine: item && { device: item.device, name: item.name, online: item.online, version: item.version },
+                  style: template?.id ?? row.style, template, unavailable: !template,
+                  ...(template?.id !== row.style ? { clip: undefined, clipId: undefined } : {}),
                 });
               }} />
           )}
@@ -772,11 +832,13 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                     onChange={() => {
                       setFileError(null);
                       const slide = value === 'slide';
-                      if (slide === Boolean(style?.fromText) && !row.unavailable) patch(row.key, {finished:false});
+                      if (slide === Boolean(style?.fromText) && !row.unavailable) patch(row.key, { finished: false });
                       else {
                         const template = modeStyle(slide);
-                        if (template) patch(row.key, { finished:false, style:template.id, template, unavailable:false,
-                          ...(slide ? {previousStyle:row.style} : {slideStyle:row.style}) });
+                        if (template) patch(row.key, {
+                          finished: false, style: template.id, template, unavailable: false,
+                          ...(slide ? { previousStyle: row.style } : { slideStyle: row.style })
+                        });
                       }
                     }} />
                   <span className="flex h-full min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-balance text-center text-xs font-medium text-on-surface-variant hover:bg-surface-container-high peer-checked:bg-surface-container-lowest peer-checked:font-semibold peer-checked:text-on-surface peer-checked:shadow-sm peer-checked:ring-1 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-50 sm:flex-row sm:gap-2 sm:text-sm">
@@ -793,165 +855,177 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
             </p>}
           </fieldset>}
           <div className="grid min-w-0 gap-3">
-          {mode === 'slide' && row.slideImage && <div className="flex min-w-0 items-center gap-3 rounded-lg border border-outline-variant p-2">
-            <div className="size-14 shrink-0 overflow-hidden rounded-lg">
-              <MediaPreview item={{_id:row.key, kind:'image', name:row.slideImage.name, localFile:row.slideImage}} thumbnail />
-            </div>
-            <div className="min-w-0 text-sm">
-              <MediaFileName name={row.slideImage.name} />
-              <p role="status" className="text-pretty text-xs text-on-surface-variant">
-                {connection.error ? 'Chưa kiểm tra được mẫu hỗ trợ ảnh. Hãy thử kết nối lại máy dựng.' :
-                  !devices ? 'Đang kiểm tra mẫu hỗ trợ ảnh…' : style?.openingImage ? 'Ảnh hiển thị trong 3 giây đầu video.' :
-                  options.some(item => item.openingImage) ? 'Mẫu này chỉ dùng văn bản. Chọn Podcast truyền cảm hứng để dùng ảnh mở đầu.' :
-                  'Mẫu này chỉ dùng văn bản. Hãy kết nối máy iGenCut hỗ trợ ảnh mở đầu để dùng ảnh này.'}
-              </p>
-            </div>
-          </div>}
-          {mode !== 'slide' && <div>
-            {showTargets && <span className="mb-1.5 block text-xs text-on-surface-variant">{row.finished ? 'Video hoàn chỉnh' : 'Video nguồn'}</span>}
-            <div role="group" aria-label={`Chọn nguồn video cho video ${i + 1}`} className="grid gap-2 sm:grid-cols-2">
-              <label className={sourceButtonClass(Boolean(row.file))}>
-                <input
-                  ref={input => {
-                    if (!input || row.finished || typeof DataTransfer === 'undefined') return;
-                    if (!row.file) {
-                      if (input.files?.length) input.value = '';
-                      return;
-                    }
-                    if (input.files?.[0] === row.file) return;
-                    const transfer = new DataTransfer();
-                    transfer.items.add(row.file);
-                    input.files = transfer.files;
-                  }}
-                  className="sr-only"
-                  type="file" multiple={row.finished}
-                  accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                  aria-describedby={`render-source-help-${row.key}`}
-                  onChange={event => {
-                    const files = Array.from(event.currentTarget.files || []);
-                    if (row.finished) {
-                      event.currentTarget.value = '';
-                      try {
-                        change(assignFinishedVideos(rows, row.key, files, count, locked));
-                        setFileError(null);
-                      } catch (error) { setFileError({key:row.key, message:(error as Error).message}); }
-                      return;
-                    }
-                    const file = files[0];
-                    if (file) patch(row.key, { file, sourceId: undefined, sourceMedia: undefined, driveVideo: undefined });
-                  }}
-                />
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container-low text-primary" aria-hidden="true">
-                  <Upload size={18} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-on-surface">{row.file ? 'Video đã chọn' : 'Tải video từ thiết bị'}</span>
-                  <span id={`render-source-help-${row.key}`} className="block min-w-0 text-xs text-on-surface-variant">
-                    {row.file ? <MediaFileName name={row.file.name} /> : (row.finished ? 'Chọn nhiều tệp · Tối đa 200 MB/tệp' : 'MP4, MOV, WebM · Tối đa 100 MB')}
+            {mode === 'slide' && row.slideImage && <div className="flex min-w-0 items-center gap-3 rounded-lg border border-outline-variant p-2">
+              <div className="size-14 shrink-0 overflow-hidden rounded-lg">
+                <MediaPreview item={{ _id: row.key, kind: 'image', name: row.slideImage.name, localFile: row.slideImage }} thumbnail />
+              </div>
+              <div className="min-w-0 text-sm">
+                <MediaFileName name={row.slideImage.name} />
+                <p role="status" className="text-pretty text-xs text-on-surface-variant">
+                  {connection.error ? 'Chưa kiểm tra được mẫu hỗ trợ ảnh. Hãy thử kết nối lại máy dựng.' :
+                    !devices ? 'Đang kiểm tra mẫu hỗ trợ ảnh…' : style?.openingImage ? 'Ảnh hiển thị trong 3 giây đầu video.' :
+                      options.some(item => item.openingImage) ? 'Mẫu này chỉ dùng văn bản. Chọn Podcast truyền cảm hứng để dùng ảnh mở đầu.' :
+                        'Mẫu này chỉ dùng văn bản. Hãy kết nối máy iGenCut hỗ trợ ảnh mở đầu để dùng ảnh này.'}
+                </p>
+              </div>
+            </div>}
+            {mode !== 'slide' && <div>
+              {showTargets && <span className="mb-1.5 block text-xs text-on-surface-variant">{row.finished ? 'Video hoàn chỉnh' : 'Video nguồn'}</span>}
+              <div role="group" aria-label={`Chọn nguồn video cho video ${i + 1}`} className="grid gap-2 sm:grid-cols-2">
+                <label className={sourceButtonClass(Boolean(row.file))}>
+                  <input
+                    ref={input => {
+                      if (!input || row.finished || typeof DataTransfer === 'undefined') return;
+                      if (!row.file) {
+                        if (input.files?.length) input.value = '';
+                        return;
+                      }
+                      if (input.files?.[0] === row.file) return;
+                      const transfer = new DataTransfer();
+                      transfer.items.add(row.file);
+                      input.files = transfer.files;
+                    }}
+                    className="sr-only"
+                    type="file" multiple={row.finished}
+                    accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                    aria-describedby={`render-source-help-${row.key}`}
+                    onChange={event => {
+                      const files = Array.from(event.currentTarget.files || []);
+                      if (row.finished) {
+                        event.currentTarget.value = '';
+                        try {
+                          change(assignFinishedVideos(rows, row.key, files, count, locked));
+                          setFileError(null);
+                        } catch (error) { setFileError({ key: row.key, message: (error as Error).message }); }
+                        return;
+                      }
+                      const file = files[0];
+                      if (file) patch(row.key, { file, sourceId: undefined, sourceMedia: undefined, driveVideo: undefined });
+                    }}
+                  />
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container-low text-primary" aria-hidden="true">
+                    <Upload size={18} />
                   </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-on-surface">{row.file ? 'Video đã chọn' : 'Tải video từ thiết bị'}</span>
+                    <span id={`render-source-help-${row.key}`} className="block min-w-0 text-xs text-on-surface-variant">
+                      {row.file ? <MediaFileName name={row.file.name} /> : (row.finished ? 'Chọn nhiều tệp · Tối đa 200 MB/tệp' : 'MP4, MOV, WebM · Tối đa 100 MB')}
+                    </span>
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={mediaPickerFor === row.key}
+                  aria-pressed={Boolean(libraryName)}
+                  onClick={() => setMediaPickerFor(row.key)}
+                  className={sourceButtonClass(Boolean(libraryName))}
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container-low text-primary" aria-hidden="true">
+                    <FolderOpen size={18} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-on-surface">Media của bạn</span>
+                    <span className="block truncate text-xs text-on-surface-variant">{libraryName || 'Chọn video đã lưu'}</span>
+                  </span>
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+              {fileError?.key === row.key && <p role="alert" className="mt-2 text-pretty text-xs text-error">{fileError.message}</p>}
+              {libraryName && <div className="mt-2 flex min-w-0 items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-container-lowest p-2">
+                <span className="flex min-w-0 items-center gap-2 text-sm text-on-surface">
+                  <Film size={16} className="shrink-0 text-primary" aria-hidden="true" />
+                  <span className="truncate">Đã chọn: {libraryName}</span>
                 </span>
-              </label>
+                <button type="button" className="shrink-0 text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => patch(row.key, { sourceMedia: undefined, driveVideo: undefined, sourceId: undefined })}>
+                  Bỏ chọn
+                </button>
+              </div>}
+            </div>}
+
+            {!row.finished && <div className="min-w-0">
+              {row.unavailable && <p role="status" className="mb-1 text-pretty text-sm text-error">Mẫu này không còn trên máy dựng. Hãy chọn lại mẫu.</p>}
+              <span className="mb-1.5 block text-xs text-on-surface-variant">{style?.fromText ? 'Mẫu slide' : 'Phong cách dựng'}</span>
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={mediaPickerFor === row.key}
-                aria-pressed={Boolean(libraryName)}
-                onClick={() => setMediaPickerFor(row.key)}
-                className={sourceButtonClass(Boolean(libraryName))}
+                aria-expanded={stylePickerFor === row.key}
+                onClick={() => { setStyleSearch(''); setStylePickerFor(row.key); }}
+                className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-left text-on-surface hover:bg-surface-container-low focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary"
               >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container-low text-primary" aria-hidden="true">
-                  <FolderOpen size={18} />
-                </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-on-surface">Media của bạn</span>
-                  <span className="block truncate text-xs text-on-surface-variant">{libraryName || 'Chọn video đã lưu'}</span>
+                  <span className="block text-xs text-on-surface-variant">{style?.category || 'Thư viện iGenCut'}</span>
+                  <span className="block text-balance font-medium">{style?.name || row.style}</span>
                 </span>
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-            </div>
-            {fileError?.key === row.key && <p role="alert" className="mt-2 text-pretty text-xs text-error">{fileError.message}</p>}
-            {libraryName && <div className="mt-2 flex min-w-0 items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-container-lowest p-2">
-              <span className="flex min-w-0 items-center gap-2 text-sm text-on-surface">
-                <Film size={16} className="shrink-0 text-primary" aria-hidden="true" />
-                <span className="truncate">Đã chọn: {libraryName}</span>
-              </span>
-              <button type="button" className="shrink-0 text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => patch(row.key, { sourceMedia: undefined, driveVideo: undefined, sourceId: undefined })}>
-                Bỏ chọn
+                <span className="shrink-0 text-xs font-medium text-primary">Thư viện <ChevronRight size={14} className="ml-1 inline" aria-hidden="true" /></span>
               </button>
             </div>}
-          </div>}
-
-          {!row.finished && <div className="min-w-0">
-            {row.unavailable && <p role="status" className="mb-1 text-pretty text-sm text-error">Mẫu này không còn trên máy dựng. Hãy chọn lại mẫu.</p>}
-            <span className="mb-1.5 block text-xs text-on-surface-variant">{style?.fromText ? 'Mẫu slide' : 'Phong cách dựng'}</span>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={stylePickerFor === row.key}
-              onClick={() => { setStyleSearch(''); setStylePickerFor(row.key); }}
-              className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-2 text-left text-on-surface hover:bg-surface-container-low focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              {style && !style.noPoster && <img src={stylePoster(style)} alt="" className="h-14 w-12 shrink-0 rounded-md object-cover" loading="lazy" />}
-              <span className="min-w-0 flex-1">
-                <span className="block text-xs text-on-surface-variant">{style?.category || 'Thư viện iGenCut'}</span>
-                <span className="block text-balance font-medium">{style?.name || row.style}</span>
-              </span>
-              <span className="shrink-0 text-xs font-medium text-primary">Thư viện <ChevronRight size={14} className="ml-1 inline" aria-hidden="true" /></span>
-            </button>
-          </div>}
           </div>
           {row.finished ? <FinishedPreview row={row} /> : <>
-          {activeKey && style && <details key={style.id} className="text-xs">
-            <summary className="cursor-pointer py-1 font-medium text-on-surface-variant focus-visible:outline-2 focus-visible:outline-primary">Xem trước mẫu {style.name}</summary>
-            <div className="mt-2 flex items-start gap-3">
-              <div className="w-32 shrink-0">
-                {style.imageOnly ? style.noPoster ? null : <img src={stylePoster(style)} alt={style.name} className="w-full rounded-lg" /> :
-                  <video controls playsInline preload="none" poster={stylePoster(style)} aria-label={'Video mẫu ' + style.name}
-                    className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={style.previewUrl ?? previewRoot + (style.previewFile ?? style.id + '.mp4')} />}
+            {activeKey && style && <details key={style.id} className="text-xs"
+              onToggle={event => {
+                const details = event.currentTarget;
+                const video = details.querySelector('video');
+                if (!video) return;
+                const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+                  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                if (details.open && !reducedMotion) {
+                  try { const p = video.play(); if (p && typeof p.catch === 'function') void p.catch(() => { }); } catch { /* jsdom */ }
+                } else {
+                  try { video.pause(); } catch { /* jsdom */ }
+                }
+              }}>
+              <summary className="cursor-pointer py-1 font-medium text-on-surface-variant focus-visible:outline-2 focus-visible:outline-primary">Xem trước mẫu {style.name}</summary>
+              <div className="mt-2 flex items-start gap-3">
+                <div className="w-32 shrink-0">
+                  {style.imageOnly ? style.noPoster ? null : <img src={stylePoster(style)} alt={style.name} className="w-full rounded-lg" /> :
+                    <video controls muted loop playsInline preload="metadata" poster={stylePoster(style)} aria-label={'Video mẫu ' + style.name}
+                      className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={style.previewUrl ?? previewRoot + (style.previewFile ?? style.id + '.mp4')} />}
+                </div>
+                <p className="text-pretty text-on-surface-variant">{style.description}</p>
               </div>
-              <p className="text-pretty text-on-surface-variant">{style.description}</p>
-            </div>
-          </details>}
-          {style?.requiresClip && <label className={sourceButtonClass(Boolean(row.clip))}>
-            <Upload size={18} aria-hidden="true" className="shrink-0 text-primary" />
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-on-surface">
-                {style.id === 'stan-style' ? 'Thêm bản quay màn hình' : style.id === 'pov-montage' ? 'Thêm cảnh quay góc nhìn thứ nhất' : 'Thêm cảnh quay minh họa'}
+            </details>}
+            {style?.requiresClip && <label className={sourceButtonClass(Boolean(row.clip))}>
+              <Upload size={18} aria-hidden="true" className="shrink-0 text-primary" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-on-surface">
+                  {style.id === 'stan-style' ? 'Thêm bản quay màn hình' : style.id === 'pov-montage' ? 'Thêm cảnh quay góc nhìn thứ nhất' : 'Thêm cảnh quay minh họa'}
+                </span>
+                <span className="block truncate text-xs">{row.clip?.name || 'Bắt buộc · MP4, MOV, WebM · Tối đa 100 MB'}</span>
               </span>
-              <span className="block truncate text-xs">{row.clip?.name || 'Bắt buộc · MP4, MOV, WebM · Tối đa 100 MB'}</span>
-            </span>
-            <input className="sr-only" type="file" accept="video/mp4,video/quicktime,video/webm" required={!row.clip}
+              <input className="sr-only" type="file" accept="video/mp4,video/quicktime,video/webm" required={!row.clip}
               onChange={event => {
                 const clip = event.currentTarget.files?.[0];
                 if (clip) patch(row.key, { clip, clipId: undefined });
               }} />
           </label>}
-          {mode === 'slide' ? <SlideContent row={row} brief={brief} update={fields => patch(row.key, fields)} /> : <div>
+          {mode === 'slide' ? <SlideContent row={row} brief={brief} update={fields => patch(row.key, fields)} /> : row.style === 'dao-ly' ? <div>
             <label className="mb-1.5 flex justify-between gap-2" htmlFor={row.key + '-notes'}>
-              {row.style === 'dao-ly' ? 'Lời thoại AI (bắt buộc)' : 'Yêu cầu dựng (không bắt buộc)'}
+              Lời thoại AI (bắt buộc)
               <span aria-hidden="true" className="tabular-nums">{row.notes.length}/3000</span>
             </label>
-            <textarea id={row.key + '-notes'} rows={3} required={row.style === 'dao-ly'} minLength={row.style === 'dao-ly' ? 6 : undefined}
-              placeholder={row.style === 'dao-ly' ? 'Nhập lời thoại để AI đọc thay tiếng gốc, ít nhất 6 ký tự.' : 'Ví dụ: Cắt khoảng lặng, thêm phụ đề và nhấn mạnh từ khóa.'}
+            <textarea id={row.key + '-notes'} rows={3} required minLength={6}
+              placeholder="Nhập lời thoại để AI đọc thay tiếng gốc, ít nhất 6 ký tự."
               className={cn(field, 'resize-y')} maxLength={3000} value={row.notes}
               onChange={event => patch(row.key, { notes: event.target.value })} />
-          </div>}
-          </>}
-          {mode === 'slide' && <SlideRatio row={row} update={aspectRatio => patch(row.key, { aspectRatio })} />}
-        </fieldset>;
+          </div> : null}
+        </>
+      }
+          { mode === 'slide' && <SlideRatio row={row} update={aspectRatio => patch(row.key, { aspectRatio })} />}
+    </fieldset>;
       })}
-      {!activeKey && rows.length < count && <button type="button" className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant p-3 font-medium hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary"
-        onClick={() => {
-          const used = new Set(rows.flatMap(item => parsePostTargets(item.targets, count)));
-          let nextPost = '';
-          for (let n = 1; n <= count; n += 1) {
-            if (!used.has(n) && !locked?.has(n)) { nextPost = String(n); break; }
-          }
-          change([...rows, { key: crypto.randomUUID(), targets: nextPost, notes: '', style: 'amber-talk' }]);
-        }}>
-        <Plus size={16} aria-hidden="true" /> Thêm video cần dựng
-      </button>}
-    </fieldset>
+    {!activeKey && rows.length < count && <button type="button" className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant p-3 font-medium hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary"
+      onClick={() => {
+        const used = new Set(rows.flatMap(item => parsePostTargets(item.targets, count)));
+        let nextPost = '';
+        for (let n = 1; n <= count; n += 1) {
+          if (!used.has(n) && !locked?.has(n)) { nextPost = String(n); break; }
+        }
+        change([...rows, { key: crypto.randomUUID(), targets: nextPost, notes: '', style: 'amber-talk' }]);
+      }}>
+      <Plus size={16} aria-hidden="true" /> Thêm video cần dựng
+    </button>}
+  </fieldset >
 
     <ErpModal
       isOpen={stylePickerFor !== null}
@@ -963,7 +1037,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
       onClose={() => setStylePickerFor(null)}
     >
       {libraryDevices.length > 0 && <p className="break-words text-pretty text-xs tabular-nums text-on-surface-variant">
-        {libraryDevices.map(item=>item.name + (item.version ? ' · v' + item.version : '') + (item.online === false ? ' · Ngoại tuyến' : '')).join(' / ')}
+        {libraryDevices.map(item => item.name + (item.version ? ' · v' + item.version : '') + (item.online === false ? ' · Ngoại tuyến' : '')).join(' / ')}
       </p>}
       <div className="flex items-center gap-2 rounded-lg border border-outline-variant px-3 focus-within:border-primary">
         <Search size={16} className="shrink-0 text-on-surface-variant" aria-hidden="true" />
@@ -980,20 +1054,20 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               {selected && <Check size={16} className="shrink-0 text-primary" aria-label="Đang chọn" />}
             </div>
             <div className="relative">
-            {style.imageOnly
-              ? style.noPoster ? <p className="p-2 text-pretty text-xs text-on-surface-variant">Chưa có ảnh mẫu</p> : <img className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={stylePoster(style)} alt="" loading="lazy" />
-              : <StylePreview key={style.previewUrl ?? style.id} style={style} />}
-            <button type="button" aria-pressed={selected} aria-label={`Dùng mẫu này · ${style.name}`}
-              className="sticky bottom-0 mt-2 inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-lg bg-primary px-1 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              onClick={() => {
-                if (stylePickerFor && !selected) patch(stylePickerFor, {
-                  preferImage:false,
-                  style:style.id, template:style, unavailable:false, clip:undefined, clipId:undefined,
-                });
-                setStylePickerFor(null);
-              }}>
-              Dùng mẫu này <ArrowRight size={14} aria-hidden="true" />
-            </button>
+              {style.imageOnly
+                ? style.noPoster ? <p className="p-2 text-pretty text-xs text-on-surface-variant">Chưa có ảnh mẫu</p> : <img className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={stylePoster(style)} alt="" loading="lazy" />
+                : <StylePreview key={style.previewUrl ?? style.id} style={style} />}
+              <button type="button" aria-pressed={selected} aria-label={`Dùng mẫu này · ${style.name}`}
+                className="sticky bottom-0 mt-2 inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-lg bg-primary px-1 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                onClick={() => {
+                  if (stylePickerFor && !selected) patch(stylePickerFor, {
+                    preferImage: false,
+                    style: style.id, template: style, unavailable: false, clip: undefined, clipId: undefined,
+                  });
+                  setStylePickerFor(null);
+                }}>
+                Dùng mẫu này <ArrowRight size={14} aria-hidden="true" />
+              </button>
             </div>
             {style.requiresClip && <span className="px-1 pt-2 text-xs font-medium">Cần video bổ sung</span>}
             <p className="px-1 py-2 text-pretty text-xs text-on-surface-variant">{style.description}</p>
@@ -1005,7 +1079,8 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
       </div>}
     </ErpModal>
 
-    {mediaTarget && <CampaignMediaPicker videoOnly renderSource
+  {
+    mediaTarget && <CampaignMediaPicker videoOnly renderSource
       title={count === 1 ? 'Video nguồn' : 'Video ' + (rows.indexOf(mediaTarget) + 1) + ' · Bài ' + mediaTarget.targets}
       initial={selectedSource(mediaTarget)}
       onClose={() => setMediaPickerFor(null)}
@@ -1021,14 +1096,20 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
           });
         }
         setFileError(null);
-      }} />}
+      }} />
+  }
   </>;
 }
 
 const SlotRenders = createContext<{
   bySlot: ReadonlyMap<string, RenderVideoState>;
+  review: (id: string) => void;
   preview: (id: string) => void;
 } | null>(null);
+
+export function useSlotRenderTasks() {
+  return useContext(SlotRenders)?.bySlot;
+}
 
 function RenderedVideo({ src, posts, expanded = false }: { src: string; posts: number[]; expanded?: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -1047,7 +1128,58 @@ function RenderedVideo({ src, posts, expanded = false }: { src: string; posts: n
   </div>;
 }
 
+function SlideReview({ campaign, row, close, approved }: {
+  campaign: string;
+  row: RenderVideoState;
+  close: () => void;
+  approved: (script: string) => void;
+}) {
+  const [script, setScript] = useState(row.notes || '');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const id = useId();
+  const valid = script.trim().length >= 4 && script.length <= 3000;
+  async function approve() {
+    if (!valid || pending) return;
+    setPending(true);
+    setError('');
+    try {
+      await api.approveSlide(campaign, row._id, script.trim());
+      approved(script.trim());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Chưa gửi được kịch bản. Vui lòng thử lại.');
+      setPending(false);
+    }
+  }
+  return <ErpModal native title={'Duyệt video slide · Bài ' + row.posts[0]} maxWidth="max-w-2xl" onClose={close} closeDisabled={pending}>
+    <p className="text-pretty text-sm text-on-surface-variant">{[row.styleName, row.aspectRatio, row.targetDeviceName].filter(Boolean).join(' · ')}</p>
+    {row.slideBrief && <details className="rounded-lg border border-outline-variant p-3 text-sm">
+      <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-primary">Nội dung đã nhập</summary>
+      <p className="mt-2 whitespace-pre-wrap break-words text-pretty text-on-surface-variant">{row.slideBrief}</p>
+    </details>}
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">Kịch bản từng slide</label>
+      {!row.notes && <p role="status" className="mb-2 text-pretty text-sm text-on-surface-variant">AI chưa soạn được kịch bản. Bạn có thể nhập nội dung bên dưới.</p>}
+      <textarea id={id} rows={11} maxLength={3000} disabled={pending} aria-describedby={id + '-hint'}
+        value={script} onChange={event => { setScript(event.target.value); setError(''); }}
+        className="block w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm leading-6 text-on-surface focus:border-primary focus:outline-none" />
+      <div id={id + '-hint'} className="mt-1 flex items-start justify-between gap-2 text-xs text-on-surface-variant">
+        <span>{valid ? 'Chỉ bài này được gửi đi dựng khi bạn duyệt.' : 'Nhập ít nhất 4 ký tự để duyệt.'}</span>
+        <span className="tabular-nums">{script.length}/3000</span>
+      </div>
+    </div>
+    {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" disabled={pending} onClick={close} className="rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">Để sau</button>
+      <button type="button" disabled={!valid || pending} onClick={() => void approve()} className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+        {pending ? 'Đang gửi…' : 'Duyệt và gửi iGenCut'}
+      </button>
+    </div>
+  </ErpModal>;
+}
+
 function renderStatus(row: RenderVideoState) {
+  if (row.status === 'awaiting_approval') return 'Chờ duyệt kịch bản';
   if (row.status === 'waiting') return 'Chờ máy nhận lệnh';
   if (row.status === 'running') return row.delivering ? 'Đang gửi video về ERP' : 'Đang dựng';
   if (row.status === 'done') return 'Hoàn tất';
@@ -1056,7 +1188,7 @@ function renderStatus(row: RenderVideoState) {
 }
 
 function machineLabel(row: RenderVideoState) {
-  if (row.status === 'waiting') return row.targetDeviceName || 'Tự động chọn máy';
+  if (row.status === 'awaiting_approval' || row.status === 'waiting') return row.targetDeviceName || 'Tự động chọn máy';
   return row.workerDeviceName || row.targetDeviceName || 'iGenCut';
 }
 
@@ -1064,6 +1196,11 @@ export function SlotRenderProgress({ slotId }: { slotId: string }) {
   const renders = useContext(SlotRenders);
   const row = renders?.bySlot.get(slotId);
   if (!renders || !row) return null;
+  if (row.status === 'awaiting_approval') return <button type="button" aria-haspopup="dialog"
+    className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
+    onClick={event => { event.stopPropagation(); renders.review(row._id); }}>
+    <Presentation size={16} aria-hidden="true" />Xem và duyệt kịch bản slide
+  </button>;
   if (row.status === 'done') return <button type="button" aria-haspopup="dialog"
     className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2 py-2 text-left text-xs font-semibold text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
     onClick={event => { event.stopPropagation(); renders.preview(row._id); }}>
@@ -1084,6 +1221,8 @@ export function SlotRenderProgress({ slotId }: { slotId: string }) {
 export function RenderProgress({ campaign, children }: { campaign?: string; children: ReactNode }) {
   const [rows, setRows] = useState<RenderVideoState[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const reviewRow = rows.find(row => row._id === reviewId && row.status === 'awaiting_approval');
   const previewRow = rows.find(row => row._id === previewId && row.status === 'done');
   const summary = useRef<HTMLElement>(null);
   const [online, setOnline] = useState<number | null>(null);
@@ -1111,7 +1250,7 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
 
   const bySlot = new Map<string, RenderVideoState>();
   for (const row of rows) {
-    if (row.status !== 'running' && row.status !== 'waiting' && !(row.status === 'done' && row.result)) continue;
+    if (row.status !== 'awaiting_approval' && row.status !== 'running' && row.status !== 'waiting' && !(row.status === 'done' && row.result)) continue;
     row.slots?.forEach((id, index) => {
       if (!row.skippedPosts?.includes(row.posts[index])) bySlot.set(id, row);
     });
@@ -1120,35 +1259,49 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
     summary.current?.querySelectorAll('video').forEach(video => { if (!video.paused) video.pause(); });
     setPreviewId(id);
   }
-  return <SlotRenders.Provider value={{ bySlot, preview }}>
+  return <SlotRenders.Provider value={{ bySlot, preview, review: setReviewId }}>
     {campaign && (online === null || rows.length > 0 || error) && <section ref={summary} aria-label="Tiến độ dựng video" className="mb-5 space-y-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs text-on-surface sm:p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-balance text-sm font-semibold"><Film size={16} aria-hidden="true" className="text-primary" />Edit video · iGenCut</h3>
-      {online !== null && <p className="text-pretty text-on-surface-variant">{online ? `${online} máy trực tuyến · ${busy} máy đang bận` : 'Chưa có máy iGenCut trực tuyến.'}</p>}
-    </div>
-    {online === null && !error && <p role="status">Đang tải tiến độ dựng video…</p>}
-    {error && <p role="alert" className="text-pretty text-error">{error}</p>}
-    <div className={cn('grid gap-2', rows.length > 1 && 'md:grid-cols-2')}>
-    {rows.map(row => <div key={row._id} className={cn('min-w-0 space-y-2 rounded-lg border p-3', row.status === 'running' ? 'border-primary/50 bg-primary/10' : 'border-outline-variant bg-surface')}>
-      <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-        <span className="break-words">Bài {row.posts.join(', ')}</span>
-        <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-balance text-sm font-semibold"><Film size={16} aria-hidden="true" className="text-primary" />Edit video · iGenCut</h3>
+        {online !== null && <p className="text-pretty text-on-surface-variant">{online ? `${online} máy trực tuyến · ${busy} máy đang bận` : 'Chưa có máy iGenCut trực tuyến.'}</p>}
       </div>
-      {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
-      <div className="flex items-center gap-2 text-on-surface-variant">
-        <Monitor size={15} className="shrink-0" aria-hidden="true" />
-        <span className="min-w-0 break-all font-medium">{machineLabel(row)}</span>
+      {online === null && !error && <p role="status">Đang tải tiến độ dựng video…</p>}
+      {error && <p role="alert" className="text-pretty text-error">{error}</p>}
+      <div className={cn('grid gap-2', rows.length > 1 && 'md:grid-cols-2')}>
+        {rows.map(row => <div key={row._id} className={cn('min-w-0 space-y-2 rounded-lg border p-3', row.status === 'awaiting_approval' ? 'border-tertiary bg-tertiary-container text-on-tertiary-container' : row.status === 'running' ? 'border-primary/50 bg-primary/10' : 'border-outline-variant bg-surface')}>
+          <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+            <span className="break-words">Bài {row.posts.join(', ')}</span>
+            <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
+          </div>
+          {row.status === 'awaiting_approval' && <>
+            <p className="line-clamp-3 whitespace-pre-line break-words text-pretty text-sm leading-5">{row.notes || row.slideBrief}</p>
+            <button type="button" aria-haspopup="dialog" onClick={() => setReviewId(row._id)}
+              className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary">
+              Xem và duyệt bài {row.posts[0]}
+            </button>
+          </>}
+          {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
+          <div className="flex items-center gap-2 text-on-surface-variant">
+            <Monitor size={15} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-all font-medium">{machineLabel(row)}</span>
+          </div>
+          {row.status === 'done' && row.result && <RenderedVideo key={row.result} src={row.result} posts={row.posts} />}
+          {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
+          {row.status === 'failed' && <button type="button" className="text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void api.retryRender(campaign, row._id).then(() => setReload(value => value + 1)).catch(() => setError('Không thể thử lại video.'))}>Dựng lại bài {row.posts.join(', ')}</button>}
+        </div>)}
       </div>
-      {row.status === 'done' && row.result && <RenderedVideo key={row.result} src={row.result} posts={row.posts} />}
-      {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
-      {row.status === 'failed' && <button type="button" className="text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void api.retryRender(campaign, row._id).then(() => setReload(value => value + 1)).catch(() => setError('Không thể thử lại video.'))}>Dựng lại bài {row.posts.join(', ')}</button>}
-    </div>)}
-    </div>
-  </section>}
-  {children}
-  {previewRow?.result && <ErpModal native isOpen title={'Video đã dựng · Bài ' + previewRow.posts.join(', ')}
-    maxWidth="max-w-3xl" onClose={() => setPreviewId(null)}>
-    <RenderedVideo key={previewRow.result} src={previewRow.result} posts={previewRow.posts} expanded />
-  </ErpModal>}
+    </section>}
+    {children}
+    {campaign && reviewRow && <SlideReview key={reviewRow._id} campaign={campaign} row={reviewRow}
+      close={() => setReviewId(null)} approved={script => {
+        setRows(current => current.map(item => item._id === reviewRow._id && item.status === 'awaiting_approval'
+          ? { ...item, status: 'waiting', notes: script } : item));
+        setReviewId(null);
+        setReload(value => value + 1);
+      }} />}
+    {previewRow?.result && <ErpModal native isOpen title={'Video đã dựng · Bài ' + previewRow.posts.join(', ')}
+      maxWidth="max-w-3xl" onClose={() => setPreviewId(null)}>
+      <RenderedVideo key={previewRow.result} src={previewRow.result} posts={previewRow.posts} expanded />
+    </ErpModal>}
   </SlotRenders.Provider>;
 }

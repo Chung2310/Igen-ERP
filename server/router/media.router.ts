@@ -10,6 +10,8 @@ import { permissionForMediaUpload } from "./media-upload-permission";
 
 export const mediaRouter = Router();
 
+mediaRouter.get("/upload-limits", requireAuth as RequestHandler, mediaController.uploadLimits as RequestHandler);
+
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

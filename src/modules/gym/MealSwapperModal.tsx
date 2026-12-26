@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { ArrowRightLeft, Check, Layers, Plus, Search, Trash2 } from "lucide-react";
 import { ErpModal } from "../../components/common/ErpModal";
+import { StyledSelect } from "../../components/common/StyledSelect";
 import type { GymRecord } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
 import type { GymApi } from "./api";
@@ -79,6 +80,7 @@ const CATEGORIES = [
 export default function MealSwapperModal({
   api,
   currentDish,
+  meals = [],
   libraryFoods = [],
   onClose,
   onApplySwap,
@@ -86,11 +88,13 @@ export default function MealSwapperModal({
 }: {
   api?: GymApi;
   currentDish?: SwapperDishContext;
+  meals?: Array<{ id?: string; name: string; timeSlot?: string }>;
   libraryFoods?: GymRecord[];
   onClose: () => void;
-  onApplySwap?: (next: SwapperDishContext) => void;
+  onApplySwap?: (next: SwapperDishContext, targetMealIndex?: number) => void;
   onLibraryUpdated?: () => void;
 }) {
+  const [targetMealIndex, setTargetMealIndex] = useState(0);
   const [modalTab, setModalTab] = useState<"swap" | "manage">("swap");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("ALL");
@@ -448,6 +452,24 @@ export default function MealSwapperModal({
                         </strong>
                       </p>
                     )}
+
+                    {!currentDish && meals.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="block text-xs font-medium text-on-surface-variant">Chọn bữa thêm vào</span>
+                        <StyledSelect
+                          ariaLabel="Chọn bữa thêm vào"
+                          value={String(Math.min(targetMealIndex, meals.length - 1))}
+                          options={meals.map((meal, index) => ({
+                            value: String(index),
+                            label: meal.timeSlot
+                              ? `${meal.name || `Bữa ${index + 1}`} (${meal.timeSlot})`
+                              : meal.name || `Bữa ${index + 1}`,
+                          }))}
+                          onChange={(val) => setTargetMealIndex(Number(val))}
+                          className="min-h-9 rounded-lg py-1.5"
+                        />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="text-xs text-on-surface-variant">Chọn một món bên trái để tính định lượng.</p>
@@ -464,20 +486,27 @@ export default function MealSwapperModal({
                       className={cn(primary, "min-h-9")}
                       onClick={() => {
                         if (!selected || !calc) return;
-                        onApplySwap({
-                          name: selected.name,
-                          amount: `${grams}g`,
-                          calories: calc.calories,
-                          protein: calc.protein,
-                          carbs: calc.carbs,
-                          fat: calc.fat,
-                          prepTip: selected.prepTip || "",
-                          imageUrl: selected.imageUrl,
-                        });
+                        onApplySwap(
+                          {
+                            name: selected.name,
+                            amount: `${grams}g`,
+                            calories: calc.calories,
+                            protein: calc.protein,
+                            carbs: calc.carbs,
+                            fat: calc.fat,
+                            prepTip: selected.prepTip || "",
+                            imageUrl: selected.imageUrl,
+                          },
+                          !currentDish ? Math.min(targetMealIndex, Math.max(0, meals.length - 1)) : undefined,
+                        );
                       }}
                     >
-                      <ArrowRightLeft className="size-3.5" aria-hidden="true" />
-                      {currentDish ? "Áp dụng đổi món" : "Thêm vào bữa đầu"}
+                      {currentDish ? (
+                        <ArrowRightLeft className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <Plus className="size-3.5" aria-hidden="true" />
+                      )}
+                      {currentDish ? "Áp dụng đổi món" : "Thêm vào bữa"}
                     </button>
                   )}
                 </div>

@@ -10,6 +10,8 @@ export const StudioPostContext = createContext<{
     source?: StudioReference;
     save: (plan: CampaignStudioPlan) => void;
   };
+  plan?: CampaignStudioPlan;
+  imagePrompt?: string;
   prompt: string;
   videoPrompt?: string;
   vertical: boolean;
@@ -22,4 +24,9 @@ export function useStudioBatch() {
 
 export function studioReference(kind: 'image' | 'video', name: string, dataUrl: string): StudioReference {
   return { kind, name: name || kind, dataUrl, mime: dataUrl.slice(5, dataUrl.indexOf(';')) };
+}
+
+export function useStudioPost() {
+  const post = useContext(StudioPostContext);
+  return post?.batch ? null : post;
 }

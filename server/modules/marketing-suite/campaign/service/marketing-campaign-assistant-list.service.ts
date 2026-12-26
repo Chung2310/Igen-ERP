@@ -9,7 +9,7 @@ type AssistantCampaignListQuery = {
 
 const summaryFields = "_id title campaignType status startDate endDate postsPerDay createdAt";
 
-function escapeRegex(value: string) {
+export function escapeRegex(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

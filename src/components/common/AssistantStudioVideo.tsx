@@ -579,14 +579,15 @@ export function AssistantStudioVideo({
 
   const campaignPost = useContext(StudioPostContext);
   const batch = useStudioBatch();
+  const configured = campaignPost?.plan?.tool === "video" ? campaignPost.plan : undefined;
   const saved = batch?.current?.tool === "video" ? batch.current : undefined;
   const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? initialHistoryPayload?.prompt ?? (campaignPost?.videoPrompt ?? campaignPost?.prompt)?.slice(0, studioVideoMaxPromptLength) ?? "");
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
-  const [aspectRatio, setAspectRatio] = useState<StudioVideoAspectRatio>(saved?.ratio ?? initialHistoryPayload?.aspectRatio ?? (campaignPost?.vertical ? "9:16" : "16:9"));
-  const [resolution, setResolution] = useState<StudioVideoResolution>(saved?.resolution ?? initialHistoryPayload?.resolution ?? "720p");
-  const [duration, setDuration] = useState<number>(saved?.duration ?? initialHistoryPayload?.duration ?? 8);
-  const [model, setModel] = useState(saved?.model ?? campaignVideoModels[0]);
+  const [aspectRatio, setAspectRatio] = useState<StudioVideoAspectRatio>(saved?.ratio ?? configured?.ratio ?? initialHistoryPayload?.aspectRatio ?? (campaignPost?.vertical ? "9:16" : "16:9"));
+  const [resolution, setResolution] = useState<StudioVideoResolution>(saved?.resolution ?? configured?.resolution ?? initialHistoryPayload?.resolution ?? "720p");
+  const [duration, setDuration] = useState<number>(saved?.duration ?? configured?.duration ?? initialHistoryPayload?.duration ?? 8);
+  const [model, setModel] = useState(saved?.model ?? configured?.model ?? campaignVideoModels[0]);
   const initialRefs = saved ? saved.refs : batch?.source ? [batch.source] : [];
   const restore = (kind: string) => initialRefs?.filter(ref => ref.kind === kind).map((ref,i) => ({ id: kind+i, name: ref.name, dataUrl: ref.dataUrl! })) ?? [];
   const [referenceImages, setReferenceImages] = useState<UploadedReference[]>(() => restore("image"));

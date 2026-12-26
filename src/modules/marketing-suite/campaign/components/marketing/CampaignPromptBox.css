@@ -121,45 +121,6 @@
   color: #ffffff;
 }
 
-/* Sidebar item styling synced with .assistant-side-item */
-.campaign-side-item {
-  display: flex;
-  width: 100%;
-  min-height: 36px;
-  align-items: center;
-  gap: 8px;
-  border-radius: 12px;
-  padding: 8px 12px;
-  text-align: left;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-on-surface);
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.campaign-side-item.is-active {
-  font-weight: 600;
-  background: color-mix(in srgb, var(--color-on-surface) 5%, var(--color-surface-container-lowest));
-}
-
-.campaign-side-item:not(.is-active):not(:disabled):hover,
-.campaign-side-item:not(.is-active):not(:disabled):focus-visible {
-  background: color-mix(in srgb, var(--color-on-surface) 5%, var(--color-surface-container-lowest));
-}
-
-.campaign-side-item:is(.is-active, :hover, :focus-visible):not(:disabled) .campaign-side-label {
-  background: linear-gradient(90deg, #4db2fa 0%, #2196f3 50%, #1982e6 100%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-}
-
-.campaign-side-item:is(.is-active, :hover, :focus-visible):not(:disabled) svg {
-  color: var(--color-primary);
-}
-
 /* Assistant author gradient label synced with .assistant-message-author */
 .campaign-message-author {
   display: inline-block;
@@ -172,8 +133,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .campaign-chat-home-composer,
-  .campaign-chat-conversation-composer,
-  .campaign-side-item {
+  .campaign-chat-conversation-composer {
     transition: none;
   }
 }

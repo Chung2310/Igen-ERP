@@ -19,6 +19,11 @@ vi.mock("../../../../pages/Toast", () => ({
 
 vi.mock("../services/companyKnowledgeService", () => ({
   companyKnowledgeService: {
+    getLogo: vi.fn(),
+    getFont: vi.fn(),
+    saveFont: vi.fn(),
+    previewFont: vi.fn(),
+    saveLogo: vi.fn(),
     health: vi.fn(),
     listDocuments: vi.fn(),
     upload: vi.fn(),
@@ -54,6 +59,8 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(companyKnowledgeService.getFont).mockResolvedValue({ choice: "none", imageTitle: false, customName: "" });
+  vi.mocked(companyKnowledgeService.getLogo).mockResolvedValue({ url: "", enabled: true });
   vi.mocked(companyKnowledgeService.health).mockResolvedValue({
     companyCode: "IGEN",
     mode: "trained",
@@ -74,6 +81,45 @@ beforeEach(() => {
 });
 
 describe("CompanyKnowledgePage", () => {
+  it("previews a preset and opts into campaign image titles", async () => {
+    const fonts = new Set();
+    const original = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    vi.stubGlobal("FontFace", class { async load() { return this; } });
+    try {
+      vi.mocked(companyKnowledgeService.previewFont).mockResolvedValue(new ArrayBuffer(12));
+      vi.mocked(companyKnowledgeService.saveFont).mockResolvedValue({ choice: "BeVietnamPro-Bold", imageTitle: true, customName: "" });
+      const view = render(<CompanyKnowledgePage />);
+      const select = await screen.findByLabelText("Phông chữ Chiến dịch");
+      fireEvent.change(select, { target: { value: "BeVietnamPro-Bold" } });
+      await screen.findByText(/Thương hiệu Việt/);
+      expect(fonts.size).toBe(1);
+      fireEvent.click(screen.getByLabelText(/Chèn tiêu đề/));
+      fireEvent.click(screen.getByRole("button", { name: "Lưu phông chữ" }));
+      await screen.findByText("Đã lưu phông chữ cho Chiến dịch.");
+      expect(companyKnowledgeService.saveFont).toHaveBeenCalledWith("BeVietnamPro-Bold", true, undefined);
+      fireEvent.change(select, { target: { value: "custom" } });
+      fireEvent.change(screen.getByLabelText("Tải phông chữ riêng"), { target: { files: [new File(["zip"], "font.zip")] } });
+      expect(screen.getByText("Chọn tệp TTF hoặc OTF tối đa 5 MB.")).toBeTruthy();
+      view.unmount();
+      expect(fonts.size).toBe(0);
+    } finally {
+      if (original) Object.defineProperty(document, "fonts", original);
+      else Reflect.deleteProperty(document, "fonts");
+      vi.unstubAllGlobals();
+    }
+  });
+  it("allows a manager to disable the logo without uploading it again", async () => {
+    const url = "https://example.org/logo.png";
+    vi.mocked(companyKnowledgeService.getLogo).mockResolvedValue({ url, enabled: true });
+    vi.mocked(companyKnowledgeService.saveLogo).mockResolvedValue({ url, enabled: false });
+    render(<CompanyKnowledgePage />);
+    expect((await screen.findByAltText("Logo doanh nghiệp")).getAttribute("src")).toBe(url);
+    fireEvent.click(screen.getByLabelText(/Gắn logo/));
+    fireEvent.click(screen.getByRole("button", { name: "Lưu logo" }));
+    await screen.findByText("Đã lưu logo doanh nghiệp.");
+    expect(companyKnowledgeService.saveLogo).toHaveBeenCalledWith(false, undefined);
+  });
   it("renders uploaded documents in a table and omits removed banners and metadata subtitles", async () => {
     render(<CompanyKnowledgePage />);
 

@@ -1,5 +1,29 @@
 export const mediaSwagger = {
   paths: {
+    "/api/v1/media/upload-limits": {
+      get: {
+        summary: "Dung lượng tối đa của tệp tải lên",
+        tags: ["Media"],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: "Dung lượng tối đa theo byte cho ảnh, video và tài liệu",
+            content: { "application/json": { schema: {
+              type: "object",
+              properties: {
+                status: { type: "string", example: "success" },
+                limits: { type: "object", properties: {
+                  image: { type: "integer", example: 10485760 },
+                  video: { type: "integer", example: 104857600 },
+                  raw: { type: "integer", example: 10485760 },
+                } },
+              },
+            } } },
+          },
+          401: { description: "Người dùng chưa đăng nhập" },
+        },
+      },
+    },
     "/api/v1/media/upload": {
       post: {
         summary: "Tải ảnh hoặc video lên Cloudinary thông qua Backend Relay",

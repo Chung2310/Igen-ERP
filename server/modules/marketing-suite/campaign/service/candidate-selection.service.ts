@@ -9,7 +9,7 @@ import { MarketingContentModel } from "../model/marketing-content.model";
 import type { IMarketingCampaign } from "../interface/marketing-campaign.interface";
 import type { IMarketingCampaignSlot } from "../interface/marketing-campaign-slot.interface";
 import { candidateCount, normalizeScores, validateCandidate } from "./candidate-policy";
-import { ensureKnowledgeContactFooter } from "./agents/campaign-contact-footer";
+import { formatCampaignPost } from "./campaign-post-format";
 import { withCampaignKnowledge } from "./campaign-knowledge";
 
 const ANGLES = ["insight", "story", "education", "social-proof", "objection-handling"];
@@ -76,7 +76,7 @@ export class CandidateSelectionService {
             videoDirection, variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
           });
           completed();
-          draft.bodyText = ensureKnowledgeContactFooter(draft.bodyText, context);
+          draft.bodyText = formatCampaignPost(draft.bodyText, draft.title || campaign.title, campaign.rules?.requiredHashtags, context);
           return MarketingCandidateModel.create({
             ...scope, campaignId: campaign._id, variant, ...draft, inputHash,
             contentHash: createHash("sha256").update(draft.bodyText.toLocaleLowerCase("vi").trim()).digest("hex"),

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StudioPostContext } from "./StudioPostContext";
 import { AssistantStudioInfographic } from "./AssistantStudioInfographic";
 import { requestStudioImages } from "./assistantStudioImageApi";
 
@@ -53,4 +54,27 @@ describe("AssistantStudioInfographic", () => {
     fireEvent.click(screen.getByRole("button", { name: "Trình tự" }));
     expect(screen.getByRole("button", { name: "Bố cục" }).textContent).toContain("Trình tự");
   });
+});
+
+it("saves a layout without generating early, then uses the post prompt and returns the infographic", async () => {
+  const save = vi.fn();
+  const select = vi.fn();
+  const view = render(<StudioPostContext.Provider value={{ batch: { post: 3, save }, select, prompt: "", vertical: false }}>
+    <AssistantStudioInfographic onBack={() => {}} />
+  </StudioPostContext.Provider>);
+  fireEvent.click(screen.getByRole("button", { name: "Bố cục" }));
+  fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+  fireEvent.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ tool: "infographic", post: 3, prompt: undefined }));
+  expect(requestStudioImages).not.toHaveBeenCalled();
+  view.unmount();
+  vi.mocked(requestStudioImages).mockResolvedValue({ images: [{ url: "data:image/png;base64,YQ==" }], model: "iGenAI", aspectRatio: "9:16" });
+  render(<StudioPostContext.Provider value={{ plan: save.mock.calls[0][0], select, prompt: "Các mốc của bài 3", vertical: false }}>
+    <AssistantStudioInfographic onBack={() => {}} />
+  </StudioPostContext.Provider>);
+  expect(screen.getByDisplayValue("Các mốc của bài 3")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Bố cục" }).textContent).toContain("Timeline");
+  fireEvent.submit(screen.getByRole("form"));
+  fireEvent.click(await screen.findByText("Dùng infographic cho bài viết"));
+  expect(select).toHaveBeenCalledWith({ kind: "image", url: "data:image/png;base64,YQ==" });
 });

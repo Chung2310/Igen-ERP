@@ -4,10 +4,9 @@ import { planNames, StudioReferenceImages, type StudioPlans } from './CampaignSt
 import type { PostLocks } from './campaignMediaAssignments';
 import { lazy, Suspense, useId, useState } from 'react';
 import { StyledSelect } from '../../../../../components/common/StyledSelect';
-import { X, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '../../../../student-management/lib/utils';
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
-import { CampaignAiMediaChoices, type StudioWeek } from './CampaignAiMediaChoices';
 import { CampaignMediaPicker } from './CampaignMediaPicker';
 import { StudioPostContext, type StudioPostResult } from '../../../../../components/common/StudioPostContext';
 import { fileType, MediaPreview, studioFile, type PostFiles } from './campaignMediaFiles';
@@ -39,7 +38,7 @@ function planForPost(template: StudioPlans[number], post: number, platform: stri
 
 export function CampaignStudioDialog(props: {
   locked?: PostLocks;
-  weeks: StudioWeek[]; posts: string[]; platforms: string[]; types: Medium[]; ratio: Ratio; files: PostFiles;
+  posts: string[]; platforms: string[]; types: Medium[]; ratio: Ratio; files: PostFiles;
   initialPost?: number;
   sources?: Record<number, PostSource>;
   singlePost: boolean; canUseVisualTools?: boolean; credits?: Record<number, number>;
@@ -51,9 +50,7 @@ export function CampaignStudioDialog(props: {
   const title = useId();
   const toolTitle = useId();
   const [plans, setPlans] = useState<StudioPlans>(props.plans || {});
-  const [fill, setFill] = useState(!!props.fill);
-
-  const [ratio, setRatio] = useState(props.ratio);
+  const { ratio, fill = false } = props;
   const [types, setTypes] = useState(() => props.types.map((type, i) => {
     const first = props.files[i + 1]?.[0];
     return first && props.platforms[i % props.platforms.length] === 'Facebook'
@@ -67,7 +64,6 @@ export function CampaignStudioDialog(props: {
   const bulk = !props.singlePost && props.initialPost === 0;
   const [overrides, setOverrides] = useState(new Set<number>());
   const [templatePost, setTemplatePost] = useState<number>();
-  const [automatic, setAutomatic] = useState(false);
   const [toolKind, setToolKind] = useState<Medium>('image');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -124,7 +120,6 @@ export function CampaignStudioDialog(props: {
   function choosePost(i: number) {
 
     setIndex(i);
-    setAutomatic(false);
     setError('');
   }
   function assign(i: number, items: PostFiles[number]) {
@@ -163,30 +158,20 @@ export function CampaignStudioDialog(props: {
           <X size={18} aria-hidden="true" />
         </button>
       </header>
-      {!props.singlePost && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-outline-variant bg-surface-container-low px-3 py-2 sm:px-5">
-        {!automatic && <div className="flex w-full min-w-0 flex-1 items-center gap-1">
-          <button type="button" className={action} disabled={index === 0} aria-label="Bài trước" onClick={() => choosePost(index - 1)}>
-            <ChevronLeft size={16} aria-hidden="true" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <StyledSelect ariaLabel="Chọn bài đăng" options={options} value={String(post)} searchable={options.length > 7}
-              searchPlaceholder="Tìm theo bài, ngày hoặc nền tảng" onChange={value => choosePost(Number(value) - 1)} />
-          </div>
-          <button type="button" className={action} disabled={post >= options.length} aria-label="Bài sau" onClick={() => choosePost(index + 1)}>
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
-        </div>}
-        <button type="button" className={cn(action, 'w-full bg-surface-container-lowest sm:w-auto')} onClick={() => {  setAutomatic(!automatic); }}>
-          {automatic ? <ChevronLeft size={16} aria-hidden="true" /> : <SlidersHorizontal size={16} aria-hidden="true" />}
-          {automatic ? 'Quay lại công cụ' : 'Thiết lập tự động'}
+      {!props.singlePost && <div className="flex min-w-0 shrink-0 items-center gap-1 border-b border-outline-variant bg-surface-container-low px-3 py-2 sm:px-5">
+        <button type="button" className={action} disabled={index === 0} aria-label="Bài trước" onClick={() => choosePost(index - 1)}>
+          <ChevronLeft size={16} aria-hidden="true" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <StyledSelect ariaLabel="Chọn bài đăng" options={options} value={String(post)} searchable={options.length > 7}
+            searchPlaceholder="Tìm theo bài, ngày hoặc nền tảng" onChange={value => choosePost(Number(value) - 1)} />
+        </div>
+        <button type="button" className={action} disabled={post >= options.length} aria-label="Bài sau" onClick={() => choosePost(index + 1)}>
+          <ChevronRight size={16} aria-hidden="true" />
         </button>
       </div>}
-      <div key={automatic ? 'settings' : post} className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">
-        {automatic ? (
-          <CampaignAiMediaChoices sources={props.sources} locked={props.locked} weeks={props.weeks} posts={props.posts} platforms={props.platforms} types={appliedTypes} onChange={next => { setTypes(next); setFill(true); }}
-            postStatus={i => files[i + 1]?.length ? files[i + 1].length + ' tệp' : appliedPlans[i + 1] ? planNames[appliedPlans[i + 1].tool] + ' · Đã cấu hình' : ''}
-            onEdit={choosePost} ratio={ratio} onRatioChange={next => { setRatio(next); setFill(true); }} disabled={false} />
-        ) : locked ? <p role="status" className="text-pretty text-sm">
+      <div key={post} className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">
+        {locked ? <p role="status" className="text-pretty text-sm">
           Bài {post} · {locked}. {source?.kind === 'video' && !source.reference ? 'Chọn video tối đa 15 MB để dùng AI.' : 'Gỡ trong mục đã gán trước khi chọn media khác.'}
         </p> : attached.length ? <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -223,7 +208,7 @@ export function CampaignStudioDialog(props: {
       </div>
       {!props.singlePost && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-outline-variant p-3 sm:px-5">
         {template && <span role="status" className="mr-auto text-sm tabular-nums">Áp dụng cho {affected}/{props.posts.length} bài</span>}
-        <button type="button" onClick={() => props.apply(appliedTypes, ratio, files, appliedPlans, fill || (automatic && !template))} className={primary}>Áp dụng thiết lập</button>
+        <button type="button" onClick={() => props.apply(appliedTypes, ratio, files, appliedPlans, fill)} className={primary}>Áp dụng thiết lập</button>
       </footer>}
     </section>
     {studio !== null && <MarketingDialog open labelledBy={toolTitle} onClose={() => { if (!saving) setStudio(null); }} className="p-2 sm:p-4">

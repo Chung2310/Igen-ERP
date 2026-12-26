@@ -298,9 +298,9 @@ export const internalChatService = {
    */
   async uploadAttachment(
     file: File,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; trackGlobalUpload?: boolean },
   ): Promise<ChatAttachment> {
-    return runGlobalUploadTask(file, async (targetFile, signal) => {
+    const executeUpload = async (targetFile: File, signal?: AbortSignal): Promise<ChatAttachment> => {
     try {
     const createAbortError = () => {
       try {
@@ -400,7 +400,12 @@ export const internalChatService = {
       if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
       throw new ChatUploadError(error, undefined, file.name);
     }
-    }, options?.signal);
+    };
+
+    if (options?.trackGlobalUpload === false) {
+      return executeUpload(file, options.signal);
+    }
+    return runGlobalUploadTask(file, executeUpload, options?.signal);
   },
 
   /**

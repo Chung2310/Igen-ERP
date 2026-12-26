@@ -18,6 +18,7 @@ import type { FinanceBranchScope } from "../contracts";
 import { businessDay, daysBetween, agingBand, breakEven, saleLines } from "./management-calculations";
 import { validateManagement } from "../validations/management.validation";
 import { financeCashSources } from "./finance-cash-sources.service";
+import { additionalCashRows } from "./management-cash";
 function fail(message: string, status = 400): never { throw Object.assign(new Error(message), { status, expose: true }); }
 const sum = (rows: any[], field: string) => rows.reduce((s, r) => s + Number(r[field] || 0), 0);
 async function rows(query: any): Promise<any[]> { const result = await query.limit(10001).lean(); if (result.length > 10000)
@@ -111,29 +112,33 @@ export async function financeReport(scope: FinanceBranchScope, query: any) {
         expenses.push({ date: overlapEnd, category: "depreciation", expenseClass: "fixed", amount, note: "Khấu hao đã ghi sổ, phân bổ theo ngày trong kỳ", source: "depreciation" });
     }
     const expense = sum(expenses, "amount"), netProfit = grossProfit === null ? null : grossProfit - expense;
-    const cash: any[] = vouchers.map(v => ({ ...v, source: "finance" }));
-    const paymentOrders = await rows(RetailOrderModel.find({ ...scope, $or: [{ "payments.businessDate": dates }, { "refunds.businessDate": dates }] }).select("orderCode payments refunds financeSettlementEventId"));
+    const movements: any[] = vouchers.map(v => ({ ...v, source: "finance" }));
+    // A cancelled sale may still have an actual receipt and refund. Drafts have no posted payment.
+    const paymentOrders = await rows(RetailOrderModel.find({ ...scope, status: { $ne: "draft" }, $or: [{ "payments.businessDate": dates }, { "refunds.businessDate": dates }] }).select("orderCode payments refunds"));
     for (const order of paymentOrders) {
         for (const p of order.payments || [])
             if (inRange(p.businessDate, range))
-                cash.push({ code: order.orderCode, kind: "receipt", category: "retail", amount: p.amount, date: p.businessDate, method: p.method, source: "retail", createdByName: p.receivedByName });
+                movements.push({ code: order.orderCode, kind: "receipt", category: "retail", amount: p.amount, date: p.businessDate, method: p.method, source: "retail", createdByName: p.receivedByName });
         for (const p of order.refunds || [])
             if (inRange(p.businessDate, range))
-                cash.push({ code: order.orderCode, kind: "payment", category: "refund", amount: p.amount, date: p.businessDate, method: p.method, source: "retail", createdByName: p.refundedByName });
+                movements.push({ code: order.orderCode, kind: "payment", category: "refund", amount: p.amount, date: p.businessDate, method: p.method, source: "retail", createdByName: p.refundedByName });
     }
     // Finance-origin payments do not enter retail payment arrays. Exclude imported retail events and legacy entries.
     const nonRetail = await rows(ReceivableModel.find(scope).select("customerName sourceType"));
-    const entries = await rows(ReceivableEntryModel.find({ ...scope, receivableId: { $in: nonRetail.map(r => String(r._id)) }, type: { $in: ["payment", "reversal"] } }));
+    const entries = await rows(ReceivableEntryModel.find({ ...scope, receivableId: { $in: nonRetail.map(r => String(r._id)) }, type: { $in: ["payment", "refund", "reversal"] } }));
     for (const e of entries) {
         const original = e.type === "reversal" ? entries.find(o => String(o._id) === e.reversalOfEntryId) : e;
-        if (!original || original.type !== "payment" || original.paymentMethod === "retail" || String(original.idempotencyKey).startsWith("legacy:") || !inRange(businessDay(e.createdAt), range))
+        if (!original || !["payment", "refund"].includes(original.type) || original.paymentMethod === "retail" || String(original.idempotencyKey).startsWith("legacy:") || !inRange(businessDay(e.createdAt), range))
             continue;
-        cash.push({ code: e.reference || String(e._id), kind: e.amount < 0 ? "receipt" : "payment", amount: Math.abs(e.amount), date: businessDay(e.createdAt), method: e.paymentMethod || original.paymentMethod, counterparty: nonRetail.find(d => String(d._id) === e.receivableId)?.customerName, source: "receivable", category: "debt", createdByName: e.createdByName });
+        movements.push({ code: e.reference || String(e._id), kind: e.amount < 0 ? "receipt" : "payment", amount: Math.abs(e.amount), date: businessDay(e.createdAt), method: e.paymentMethod || original.paymentMethod, counterparty: nonRetail.find(d => String(d._id) === e.receivableId)?.customerName, source: "receivable", category: "debt", createdByName: e.createdByName });
     }
-    for (const a of aftersales.filter(a => a.type === "buyback"))
-        cash.push({ code: a.code, kind: "payment", amount: a.totalAmount, date: a.businessDate, method: a.paymentMethod, source: "buyback", category: "inventory", counterparty: a.customerName, createdByName: a.createdByName });
+    const buybacks = aftersales.filter(a => a.type === "buyback");
+    for (const a of buybacks)
+        movements.push({ code: a.code, kind: "payment", amount: a.totalAmount, date: a.businessDate, method: a.paymentMethod, source: "buyback", category: "inventory", counterparty: a.customerName, createdByName: a.createdByName });
     const alreadyIncludedSourceTypes = new Set(["retail", "buyback", "receivable"]);
-    for (const source of await financeCashSources(scope)) {
+    const [sources, additional] = await Promise.all([financeCashSources(scope), additionalCashRows(scope, range, buybacks)]);
+    for (const row of additional) movements.push(row);
+    for (const source of sources) {
         if (!inRange(source.occurredOn, range) || alreadyIncludedSourceTypes.has(source.sourceType)) continue;
         if (source.sourceType === "debt") {
             const representedByManagementVoucher = vouchers.some((voucher: any) => String(voucher.payableId || "") === source.sourceId && (
@@ -147,8 +152,9 @@ export async function financeReport(scope: FinanceBranchScope, query: any) {
             : source.sourceType === "repair-refund" ? "refund"
             : source.sourceType;
         const receipt = source.sourceType === "goods-receipt" ? receipts.find(row => String(row._id) === source.sourceId) : undefined;
-        cash.push({ code: receipt?.receiptCode || source.description, kind: source.amount > 0 ? "receipt" : "payment", category, amount: Math.abs(source.amount), date: source.occurredOn, method: source.method, counterparty: receipt?.supplierName, createdByName: receipt?.confirmedByName, source: source.sourceType });
+        movements.push({ code: receipt?.receiptCode || source.description, kind: source.amount > 0 ? "receipt" : "payment", category, amount: Math.abs(source.amount), date: source.occurredOn, method: source.method, counterparty: receipt?.supplierName, createdByName: receipt?.confirmedByName, source: source.sourceType });
     }
+    const cash = movements.filter(row => (row.kind === "receipt" || row.kind === "payment") && Number.isFinite(row.amount) && row.amount > 0);
     cash.sort((a, b) => b.date.localeCompare(a.date));
     const inventory = serials.map(s => {
         const matches = (i: any) => (i.serialNumbers || []).includes(s.serialNumber) || (i.unitDetails || []).some((u: any) => u.serialNumber === s.serialNumber || u.internalBarcode === s.internalBarcode);

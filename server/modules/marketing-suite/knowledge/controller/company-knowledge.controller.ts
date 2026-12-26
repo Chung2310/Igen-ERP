@@ -1,4 +1,7 @@
 import { Response } from "express";
+import { campaignFont, fontSettings } from "../service/company-font";
+import type { FontChoice } from "../../../../../src/shared/company-font";
+import { companyLogo } from "../service/company-logo";
 import { AuthenticatedRequest } from "../../shared/middleware/auth";
 import { aiKnowledgeService } from "../service/ai-knowledge.service.ts";
 import { aiKnowledgeLearningService } from "../service/ai-knowledge-learning.service.ts";
@@ -11,6 +14,34 @@ function getTargetCompanyCode(req: AuthenticatedRequest) {
 }
 
 export const companyKnowledgeController = {
+  async font(req: AuthenticatedRequest, res: Response) {
+    const companyCode = getTargetCompanyCode(req);
+    if (!companyCode) return res.status(400).json({ message: "Chưa xác định doanh nghiệp." });
+    res.set("Cache-Control", "private, no-store");
+    try {
+      if (req.method === "GET" && req.query.preview) {
+        const font = await campaignFont(companyCode, "preview", req.query.preview as FontChoice);
+        if (!font) return res.status(404).json({ message: "Không tìm thấy phông chữ." });
+        return res.json({ fileBase64: font.data.toString("base64") });
+      }
+      const settings = await fontSettings(companyCode, req.method === "PUT" ? req.body : undefined);
+      if (!settings) return res.status(400).json({ message: "Chọn tệp TTF hoặc OTF hợp lệ, hỗ trợ đủ dấu tiếng Việt, tối đa 5 MB." });
+      return res.json(settings);
+    } catch {
+      return res.status(500).json({ message: "Không thể xử lý phông chữ doanh nghiệp. Vui lòng thử lại." });
+    }
+  },
+  async logo(req: AuthenticatedRequest, res: Response) {
+    const companyCode = getTargetCompanyCode(req);
+    if (!companyCode) return res.status(400).json({ message: "Chưa xác định doanh nghiệp." });
+    try {
+      const logo = await companyLogo(companyCode, req.method === "PUT" ? req.body : undefined);
+      if (!logo) return res.status(400).json({ message: "Chọn ảnh PNG, JPG hoặc WebP tĩnh tối đa 2 MB và 16 triệu điểm ảnh." });
+      return res.json(logo);
+    } catch {
+      return res.status(500).json({ message: "Không thể xử lý logo doanh nghiệp. Vui lòng thử lại." });
+    }
+  },
   async listDocuments(req: AuthenticatedRequest, res: Response) {
     try {
       const companyCode = getTargetCompanyCode(req);

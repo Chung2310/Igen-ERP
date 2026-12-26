@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { brandFonts } from "../../../../../src/shared/company-font";
 import { simulatePageChat } from "../service/page-chat-simulator";
 import { runPersistentPageChatTurn } from "../service/page-chat-persistent-simulator";
 import type { AuthenticatedRequest } from "../../shared/middleware/auth";
@@ -89,6 +90,21 @@ const testSearchSchema = {
 };
 
 companyKnowledgeRouter.use(requireAuth as never);
+const choices = [...Object.keys(brandFonts), "custom"];
+companyKnowledgeRouter.get("/font", managerOnly as never, validateRequest({
+  query: Joi.object({ preview: Joi.string().valid(...choices) }),
+}), companyKnowledgeController.font as never);
+companyKnowledgeRouter.put("/font", managerOnly as never, validateRequest({
+  body: Joi.object({
+    choice: Joi.string().valid(...choices, "none").required(),
+    imageTitle: Joi.boolean().required(),
+    fileBase64: Joi.string().max(6990508).base64(),
+  }).required(),
+}), companyKnowledgeController.font as never);
+companyKnowledgeRouter.get("/logo", companyKnowledgeController.logo as never);
+companyKnowledgeRouter.put("/logo", managerOnly as never, validateRequest({
+  body: Joi.object({ enabled: Joi.boolean().required(), fileBase64: Joi.string().max(2796204).base64() }).required(),
+}), companyKnowledgeController.logo as never);
 companyKnowledgeRouter.get(
   "/health",
   geminiController.getKnowledgeHealth as never

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { loadAgentSkill } from "../agents/campaign-utils";
+import { formatCampaignPost, POST_FORMAT } from "../campaign-post-format";
 import { campaignModelTimeouts, planningTimeouts, planInBatches, type ReportProgress } from "../campaign-planning";
 import {
   buildFaithfulVisualGuardrail,
@@ -528,6 +529,8 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
   }
 
   async generateScheduledCampaign(input: {
+    slideRequests?: ReadonlyMap<number, { brief: string; style: string; ratio?: string }>;
+    studioRequests?: Array<{ field: "studioImagePrompt" | "studioVideoPrompt"; guidance: string } | null>;
     report?: ReportProgress;
     fillMissingTopic?: (index: number) => Promise<{ pillar: string; objective: string; topicBrief: string } | undefined>;
     prompt: string;
@@ -555,6 +558,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
       pillar: string;
       objective: string;
       topicBrief: string;
+      slideScript?: string;
       studioImagePrompt: string;
       studioVideoPrompt: string;
       mediaType: "text" | "image" | "video" | "human-video";
@@ -612,17 +616,28 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
       : "";
 
     const usedTopics = new Set<string>();
+    const requestFor = (slot: typeof slots[number]) => input.studioRequests?.[slots.indexOf(slot)];
     return planInBatches(slots, async (batch, context, retry) => {
+      const scheduled = batch.map(slot => ({
+        ...slot, studio: requestFor(slot) ?? null, slide: input.slideRequests?.get(slots.indexOf(slot) + 1),
+      }));
+      const hasSlides = scheduled.some(slot => slot.slide);
+      const slideRule = hasSlides ? [
+        "Với slot có slide, đặt mediaType video, viết riêng slideScript theo slide.brief và chủ đề topicBrief của chính bài đó, đúng mẫu slide.style và tỷ lệ slide.ratio.",
+        "Viết kịch bản hoàn chỉnh tối đa 3000 ký tự, không phải lời hướng dẫn. Mỗi slide có số thứ tự, dòng Chữ trên màn hình và dòng Lời đọc. Cách các slide bằng một dòng trống.",
+        "Giữ đúng dữ kiện, số lượng và ngôn ngữ được yêu cầu. Không suy diễn số liệu. Không viết lại nội dung của bài khác. Để trống slideScript nếu không có slide.",
+      ].join("\n") : "";
       const prompt = `${skillPrefix}Bạn là chiến lược gia marketing đa kênh.
 Từ brief duy nhất bên dưới, hãy lập chiến lược và brief riêng cho đúng các slot đăng đã định sẵn.
-KHÔNG viết nội dung bài đăng hoàn chỉnh, caption hay outline quay ở bước này.
+KHÔNG viết nội dung bài đăng hoàn chỉnh hoặc caption ở bước này.
+${slideRule}
 ${context}
 
 BRIEF CHIẾN DỊCH:
 ${input.prompt}${researchSection}${rulesSection}
 
 LỊCH BẮT BUỘC (giữ nguyên scheduledDate, scheduledTime và channel của từng phần tử):
-${JSON.stringify(batch)}
+${JSON.stringify(scheduled)}
 
 Yêu cầu:
 - Viết toàn bộ nội dung hướng tới người dùng bằng tiếng Việt tự nhiên, gồm campaignTitle, contentPillars, pillar, objective và topicBrief. Không dùng câu mô tả tiếng Anh, trừ tên riêng, tên sản phẩm hoặc thuật ngữ không có cách gọi tiếng Việt phù hợp.
@@ -630,8 +645,9 @@ Yêu cầu:
 - Trả về đúng ${batch.length} slot, theo đúng thứ tự lịch.
 - Giữ nguyên scheduledDate, scheduledTime và channel của mỗi slot.
 - Mỗi slot gồm pillar, objective, topicBrief, mediaType và prompt cho AI Studio bằng tiếng Việt. Mỗi prompt dài tối đa 350 ký tự, dùng được độc lập, bám sát chủ đề riêng của bài và nhận diện thương hiệu trong brief. Không bịa thông tin, không chép lại caption.
-- studioImagePrompt mô tả chủ thể, bối cảnh, bố cục, ánh sáng và bảng màu. Để trống cho TikTok.
-- studioVideoPrompt mô tả cảnh mở, hành động, chuyển động máy quay và cảnh kết. TikTok dùng khung dọc 9:16. Để trống cho Zalo. Facebook cần cả hai prompt dù mediaType là gì.
+- Chỉ tạo một prompt theo studio.guidance của chính slot đó, đặt vào trường studio.field được chỉ định. Để trống trường còn lại.
+- Nếu studio là null hoặc guidance trống, để trống cả hai trường prompt. Không chuyển yêu cầu, số liệu hay chủ đề từ bài khác sang.
+- Khi có studio, mediaType là video nếu field là studioVideoPrompt, image nếu field là studioImagePrompt.
 - Phân bổ hành trình hợp lý giữa nhận diện, cung cấp giá trị, tương tác, social proof và chuyển đổi.
 - topicBrief phải đủ cụ thể để sau này sinh nhiều phương án khác nhau nhưng không được là bài viết hoàn chỉnh.
 - Zalo OA dùng bài viết có ảnh bìa (mediaType image). TikTok ưu tiên mediaType video; Facebook có thể text hoặc image tùy chiến lược.
@@ -659,11 +675,12 @@ Trả về JSON đúng schema.`;
                   pillar: { type: Type.STRING },
                   objective: { type: Type.STRING },
                   topicBrief: { type: Type.STRING },
+                  ...(hasSlides ? { slideScript: { type: Type.STRING } } : {}),
                   studioImagePrompt: { type: Type.STRING },
                   studioVideoPrompt: { type: Type.STRING },
                   mediaType: { type: Type.STRING },
                 },
-                required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "mediaType", "studioImagePrompt", "studioVideoPrompt"],
+                required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "mediaType", "studioImagePrompt", "studioVideoPrompt", ...(hasSlides ? ["slideScript"] : [])],
               },
             },
           },
@@ -685,6 +702,7 @@ Trả về JSON đúng schema.`;
           ? batch.findIndex(slot => slot.scheduledDate === item.scheduledDate && slot.scheduledTime === item.scheduledTime)
           : position;
         if (index < 0 || index >= batch.length || byIndex.has(index)) continue;
+        if (scheduled[index].slide && !retry && (typeof item.slideScript !== "string" || item.slideScript.trim().length < 4 || item.slideScript.trim().length > 3000)) continue;
         const topic = item.topicBrief.trim().toLowerCase();
         if (retry && usedTopics.has(topic)) continue;
         usedTopics.add(topic);
@@ -702,7 +720,9 @@ Trả về JSON đúng schema.`;
       const plannedSlots = batch.map((slot, index) => {
         const item = byIndex.get(index) || {};
         const channel: "Facebook" | "TikTok" | "Zalo" = slot.channel === "TikTok" ? "TikTok" : slot.channel === "Zalo" ? "Zalo" : "Facebook";
-        const requestedMediaType = String(item.mediaType || "").trim();
+        const slideScript = scheduled[index].slide && typeof item.slideScript === "string" ? item.slideScript.trim() : "";
+        const request = requestFor(slot);
+        const requestedMediaType = request ? (request.field === "studioVideoPrompt" ? "video" : "image") : String(item.mediaType || "").trim();
         const mediaType = channel === "Zalo" ? "image" : channel === "TikTok"
           ? "video"
           : (["text", "image", "video"].includes(requestedMediaType) ? requestedMediaType : "image");
@@ -712,8 +732,9 @@ Trả về JSON đúng schema.`;
           pillar: String(item.pillar || "Nội dung cốt lõi").trim(),
           objective: String(item.objective || "Tăng nhận diện").trim(),
           topicBrief: String(item.topicBrief || "").trim(),
-          studioImagePrompt: channel === "TikTok" ? "" : String(item.studioImagePrompt || "").trim().slice(0, 2000),
-          studioVideoPrompt: channel === "Zalo" ? "" : String(item.studioVideoPrompt || "").trim().slice(0, 10000),
+          ...(slideScript.length >= 4 && slideScript.length <= 3000 ? { slideScript } : {}),
+          studioImagePrompt: channel === "TikTok" || (input.studioRequests && (!request?.guidance || request.field !== "studioImagePrompt")) ? "" : String(item.studioImagePrompt || "").trim().slice(0, 2000),
+          studioVideoPrompt: channel === "Zalo" || (input.studioRequests && (!request?.guidance || request.field !== "studioVideoPrompt")) ? "" : String(item.studioVideoPrompt || "").trim().slice(0, 10000),
           mediaType: mediaType as "text" | "image" | "video" | "human-video",
         };
       });
@@ -763,7 +784,7 @@ NỀN TẢNG: ${input.platform}
 LOẠI MEDIA: ${input.mediaType}
 GÓC SÁNG TẠO BẮT BUỘC: ${input.variant}
 CTA BẮT BUỘC: ${input.requiredCta || "Tự đề xuất phù hợp"}
-HASHTAG BẮT BUỘC: ${(input.requiredHashtags || []).join(", ") || "Không có"}
+HASHTAG BẮT BUỘC: ${(input.requiredHashtags || []).join(", ") || "Tự chọn theo chủ đề"}
 TỪ CẤM: ${(input.forbiddenTerms || []).join(", ") || "Không có"}
 TIÊU ĐỀ GẦN ĐÂY CẦN TRÁNH LẶP: ${(input.recentTitles || []).join(" | ") || "Không có"}
 
@@ -774,6 +795,7 @@ Yêu cầu:
     ? "Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp."
     : "Không yêu cầu tên doanh nghiệp hoặc sản phẩm không có trong brief. Khi thiếu dữ kiện, ưu tiên nội dung trung thực, tổng quát và hữu ích thay vì tự bịa chi tiết để làm bài cụ thể hơn. Không khẳng định thời lượng, kết quả, lợi ích hay cam kết cụ thể chỉ vì topic brief gợi ý; chỉ dùng khi brief gốc có căn cứ."}
 - Viết tiếng Việt tự nhiên, có hook và CTA rõ ràng.
+- ${POST_FORMAT}
 - Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
 - Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
 - mediaPrompt viết bằng tiếng Anh và trung thành với nội dung.
@@ -920,6 +942,7 @@ QUY TẮC PHÂN TÍCH DỮ LIỆU BẮT BUỘC CHO TỪNG KÊNH:
 2. Đối với các kênh khác (Facebook, LinkedIn, Instagram...):
    - Trường "outline": Lập dàn ý chi tiết, cụ thể và tối ưu của bài viết.
    - Trường "bodyText": Lưu bản nháp nội dung bài viết sạch hoàn chỉnh để đăng tải trực tiếp (không chứa dàn ý hay tiêu đề nháp).
+   - ${POST_FORMAT}
 3. Nếu cần tạo ảnh, sinh trường "mediaPrompt" mô tả hình ảnh bằng tiếng Anh bám sát brief. Video dùng file của khách hàng, không tạo video mới.
 4. mediaPrompt phải là bản dịch trung thành sang tiếng Anh từ dữ liệu gốc, không được đổi nghĩa, không được tự ý thêm chi tiết không có trong input hoặc tài liệu đính kèm, không được biến thành bối cảnh generic.
 
@@ -997,7 +1020,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
             channel: this.normalizeMarketingChannel(post.channel),
             contentType: String(post?.contentType || "").trim(),
             outline: String(post?.outline || "").trim(),
-            bodyText: String(post?.bodyText || "").trim(),
+            bodyText: formatCampaignPost(String(post?.bodyText || ""), title),
             voiceScript: typeof post?.voiceScript === "string" ? post.voiceScript.trim() : "",
             motionText: typeof post?.motionText === "string" ? post.motionText.trim() : "",
             mediaPrompt: post?.mediaPrompt

@@ -1,4 +1,5 @@
 import { getAccessToken } from "../../shared/services/authService";
+import type { FontChoice, FontSettings } from "../../../../shared/company-font";
 import { runGlobalUploadTask } from "../../../../utils/globalUploadBridge";
 import { validateMaxUploadSize } from "../../../../utils/mediaUploadSize";
 
@@ -102,6 +103,27 @@ function fileToBase64(file: File) {
 }
 
 export const companyKnowledgeService = {
+  getFont() {
+    return requestJson<FontSettings>("/api/v1/company-knowledge/font");
+  },
+  async previewFont(choice: FontChoice) {
+    const result = await requestJson<{ fileBase64: string }>("/api/v1/company-knowledge/font?preview=" + encodeURIComponent(choice));
+    return Uint8Array.from(atob(result.fileBase64), char => char.charCodeAt(0)).buffer;
+  },
+  async saveFont(choice: FontChoice, imageTitle: boolean, file?: File) {
+    return requestJson<FontSettings>("/api/v1/company-knowledge/font", {
+      method: "PUT", body: JSON.stringify({ choice, imageTitle, fileBase64: file ? await fileToBase64(file) : undefined }),
+    });
+  },
+  getLogo() {
+    return requestJson<{ url: string; enabled: boolean }>("/api/v1/company-knowledge/logo");
+  },
+  async saveLogo(enabled: boolean, file?: File) {
+    return requestJson<{ url: string; enabled: boolean }>("/api/v1/company-knowledge/logo", {
+      method: "PUT",
+      body: JSON.stringify({ enabled, fileBase64: file ? await fileToBase64(file) : undefined }),
+    });
+  },
   health() {
     return requestJson<CompanyKnowledgeHealth>(
       "/api/v1/company-knowledge/health"

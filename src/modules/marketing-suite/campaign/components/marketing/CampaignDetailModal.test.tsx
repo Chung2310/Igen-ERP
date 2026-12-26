@@ -10,7 +10,6 @@ vi.mock('../../../shared/components/common/MarketingDialog', () => ({
   MarketingDialog: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('../../../../../services/socketService', () => ({ socketService: { onCampaignSlotUpdate: () => () => {} } }));
-vi.mock('./CampaignRenderVideos', () => ({ RenderProgress: ({ children }: React.PropsWithChildren) => children }));
 
 const dates = { startDate: '2026-12-26', endDate: '2027-01-04', timezone: 'Asia/Ho_Chi_Minh' };
 const slots = ['2027-01-01T12:00:00Z', '2027-01-01T16:59:59Z', '2027-01-01T17:00:00Z'].map((scheduledAt, i) =>
@@ -30,6 +29,23 @@ function detail(count = 3, isOpen = true, single = false, auto = false, reconnec
   return <CampaignDetailModal {...props} />;
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('distinguishes post and slide approvals and links to pending posts across weeks', async () => {
+  const modal = detail();
+  const data = modal.props.campaignDetail!;
+  data.campaign.renderCount = 1;
+  data.slots = data.slots.map((slot, i) => i === 2 ? { ...slot, status: 'pending_approval' } : slot);
+  vi.spyOn(marketingCampaignService, 'renderTasks').mockResolvedValue({ online: 1, busy: 0, tasks: [
+    { _id: 'slide', slots: ['1'], posts: [2], status: 'awaiting_approval', progress: 0 },
+  ] });
+  render(modal);
+  const list = within(screen.getByLabelText('Lịch đăng trong ngày'));
+  await list.findByText('2 bài chờ duyệt trong chiến dịch');
+  expect(list.getByRole('button', { name: /Post 1.*Chờ duyệt kịch bản slide/ }).className).toContain('bg-tertiary-container');
+  expect(list.getByRole('button', { name: /Post 0/ }).className).not.toContain('bg-tertiary-container');
+  fireEvent.click(list.getByRole('button', { name: /Xem bài chờ duyệt ngày/ }));
+  expect(list.getByRole('button', { name: /Post 2.*Chờ duyệt bài viết/, pressed: true }).className).toContain('bg-tertiary-container');
+});
 
 it('opens an ERP confirmation and cancels without publishing by Escape or Hủy', () => {
   const publish = vi.spyOn(marketingCampaignService, 'publishNowSlot').mockResolvedValue({});

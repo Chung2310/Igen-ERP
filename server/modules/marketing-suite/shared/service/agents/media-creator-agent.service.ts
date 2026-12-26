@@ -8,6 +8,10 @@ import { submitStudioVideoGeneration, getStudioVideoJobStatus, fetchStudioVideoB
 import { captureStudioVideoLastFrame, mergeStudioVideoJobs } from "../../../../../assistant/studio-video-merge";
 import { videoParts } from "../../../campaign/service/campaign-video-script";
 import { cloudinaryService } from "../cloudinary.service";
+import { activeLogo } from "../../../knowledge/service/company-logo";
+import { campaignFont } from "../../../knowledge/service/company-font";
+import { drawCampaignTitle } from "../../../campaign/service/campaign-image-title";
+import { readImageBuffer } from "../gemini/core";
 import { API_COSTS, walletService } from "../wallet.service.ts";
 import { applyCampaignVideoCaption } from "../../../campaign/service/agents/campaign-caption.service.ts";
 import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../../service/igen-drive-generated.service";
@@ -130,8 +134,9 @@ export class MediaCreatorAgentService {
       }
       const jobId = content.studioVideoJobId!;
       if (special && !remoteUrl?.startsWith("https://")) throw new Error("Không nhận được liên kết video.");
-      const url = remoteUrl ? await cloudinaryService.uploadMedia(remoteUrl, "igen_erp/marketing/video")
-        : await cloudinaryService.uploadMediaBuffer(rendered!, "igen_erp/marketing/video", `studio_${slot._id}`);
+      const logo = await activeLogo(slot.companyCode);
+      const url = remoteUrl ? await cloudinaryService.uploadMedia(remoteUrl, "igen_erp/marketing/video", logo)
+        : await cloudinaryService.uploadMediaBuffer(rendered!, "igen_erp/marketing/video", `studio_${slot._id}`, logo);
       if (!/^https:\/\//i.test(url)) throw new Error("Không lưu được video AI.");
       content.videoUrl = url;
       content.mediaUrls = [url];
@@ -160,24 +165,33 @@ export class MediaCreatorAgentService {
       const prompt = slot.studioImagePrompt?.trim() || content.mediaPrompt;
       if (!custom && !prompt) throw new Error("Thiếu Visual Prompt để tạo ảnh.");
       const imageCost = (plan?.count ?? 1) * (isBudget ? API_COSTS.CAMPAIGN_IMAGE_BUDGET : API_COSTS.CAMPAIGN_IMAGE_PREMIUM);
+      const title = content.title?.trim();
+      const font = title && !custom && plan?.tool !== "infographic" ? await campaignFont(slot.companyCode, "image") : null;
+      const logo = await activeLogo(slot.companyCode);
 
       try {
         // Check balance first
         await walletService.checkBalance(campaign.createdBy, imageCost);
 
         const images = custom
-          ? [await (await import("../../../campaign/service/campaign-studio-tools")).processImage(custom, campaign.createdBy, campaign.companyCode)]
+          ? [await (await import("../../../campaign/service/campaign-studio-tools")).processImage({ ...custom, prompt: slot.studioImagePrompt?.trim() || custom.prompt }, campaign.createdBy, campaign.companyCode)]
           : (await generateStudioImages({
           ...(plan?.refs?.length && { referenceImage: (await refs())[0].dataUrl }),
           prompt: plan?.tool === "infographic"
-            ? plan.instruction || "Thiết kế một infographic dễ đọc, có tiêu đề, phân cấp thông tin và hình minh họa. Giữ đúng dữ kiện, không tự thêm số liệu.\n" + prompt
-            : prompt!,
+            ? [plan.instruction?.split("Nội dung: ")[0] || "Thiết kế infographic theo bố cục " + (plan.layout || "tự động") + ". Giữ đúng dữ kiện, không tự thêm số liệu.", prompt].join("\n")
+            : font ? prompt + "\nKhông vẽ chữ. Chừa khoảng trống ở phần dưới ảnh để ghép tiêu đề." : prompt!,
           aspectRatio: plan?.ratio || campaign.studioImageRatio || "1:1", count: plan?.count ?? 1,
           ...(plan && { tier: plan.tier }),
         })).images;
         if (!images.length) throw new Error("AI Studio chưa trả về ảnh.");
         const urls = await Promise.all(images.map(async (image, index) => {
-          const url = await cloudinaryService.uploadMedia(image.url, "igen_erp/marketing/image");
+          let source = image.url;
+          if (font && title) {
+            if (!source.startsWith("data:")) source = await cloudinaryService.uploadMedia(source, "igen_erp/marketing/image-source");
+            const png = await drawCampaignTitle(await readImageBuffer(source), title, font);
+            source = "data:image/png;base64," + png.toString("base64");
+          }
+          const url = await cloudinaryService.uploadMedia(source, "igen_erp/marketing/image", logo);
           if (!url.startsWith("https://")) throw new Error("AI không trả về URL ảnh HTTPS hợp lệ.");
           const suffix = index ? "-" + (index + 1) : "";
           await saveUserGeneratedFileUrlToIgenDrive({

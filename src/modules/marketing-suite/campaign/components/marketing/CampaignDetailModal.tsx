@@ -16,6 +16,8 @@ export interface CampaignSlot {
   aiCallsUsed?: number;
   mediaType?: string;
   customBodyText?: string;
+  studioPlan?: import('../../../../../../shared/marketing-suite/campaign-studio').CampaignStudioPlan;
+  mediaSource?: string;
   studioImagePrompt?: string;
   studioVideoPrompt?: string;
   draftContent?: { title?: string; bodyText?: string };
@@ -97,6 +99,7 @@ export interface CampaignSlot {
 }
 
 interface CampaignDetailModalProps {
+  canUseVisualTools?: boolean;
   canUseMarketingTools?: boolean;
   isOpen: boolean;
   onClose: () => void;
@@ -118,6 +121,7 @@ export default function CampaignDetailModal(props: CampaignDetailModalProps) {
 }
 
 function CampaignDetail({
+  canUseVisualTools,
   canUseMarketingTools,
   isOpen,
   onClose,
@@ -304,7 +308,7 @@ function CampaignDetail({
               <CampaignTimeline weeks={weeks} labels={slotStatusLabel}>
                 {activeSlot && (
                   <CampaignSlotDetail
-                    canUseMarketingTools={canUseMarketingTools}
+                    canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools}
                     campaign={campaignDetail.campaign}
                     activeSlot={activeSlot}
                     onReschedule={scheduledAt => weeks.selectPost({ ...activeSlot, scheduledAt })}
