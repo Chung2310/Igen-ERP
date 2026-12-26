@@ -1184,8 +1184,6 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
         onChange={e => setImageMode(e.target.checked ? 'ai' : 'order')} />
       Dùng AI cho {autoTypes.length} bài chưa gán
     </label>}
-    {pendingVideos && <button type="button" className="min-h-10 text-sm font-medium text-on-surface underline underline-offset-2"
-      onClick={() => openVideoEditor()} disabled={loading}>Tiếp tục bản nháp video ({pendingVideos.length})</button>}
     {studioTarget !== null && <CampaignStudioDialog draft={studioDraft} onDraft={setStudioDraft} autosave={autosave} sources={sources} initialPost={studioTarget} singlePost={isSinglePost} posts={studioPosts} platforms={selectedPlatforms}
       credits={studioCredits} canUseVisualTools={userProfile?.canUseAssistantVisualTools} plans={customPlans} fill={imageMode === 'ai'} ratio={studioImageRatio} types={aiMediaTypes} files={studioFiles} locked={studioLocks} canUseMarketingTools={canUseMarketingTools}
       close={() => { setStudioDraft(undefined); setStudioTarget(null); }}
@@ -1377,8 +1375,8 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                     {message.text && <p className="whitespace-pre-wrap text-pretty">{message.text}</p>}
                     {campaign && latest && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
                       <button type="button" aria-haspopup="dialog" onClick={() => setSelectedCampaignId(campaign._id)}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-md font-semibold underline decoration-primary underline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
-                        {single ? 'Xem chi tiết bài đăng' : 'Xem chi tiết chiến dịch'} <ArrowRight size={16} aria-hidden="true" />
+                        className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 text-sm font-semibold text-on-surface hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary">
+                        {single ? 'Xem chi tiết bài đăng' : 'Xem chi tiết chiến dịch'} <ArrowRight size={16} className="text-primary" aria-hidden="true" />
                       </button>
                       <span className="text-xs text-on-surface-variant">{campaign.waitingForIgenCut ? 'Chờ iGenCut' : statusLabel[campaign.status]}</span>
                     </div>}

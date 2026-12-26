@@ -508,7 +508,7 @@ it('uses a dropped photo as a single-post AI reference and keeps it visible afte
   fireEvent.drop(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 1'), { dataTransfer: { files: [photo] } });
   await screen.findByLabelText('Đổi tệp gốc bài 1');
   fireEvent.click(screen.getByLabelText('Dựng video cho bài 1'));
-  expect(screen.getByRole<HTMLInputElement>('radio',{name:'Tạo video slide'}).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio',{name:'Tạo video theo mẫu'}).checked).toBe(true);
   expect(screen.queryByRole('group',{name:'Chọn nguồn video cho video 1'})).toBeNull();
   expect(screen.getAllByText('coffee.png').length).toBeGreaterThan(0);
   fireEvent.click(screen.getByText('Hủy'));
@@ -651,7 +651,7 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   const modes = within(screen.getByRole('group', { name: 'Cách tạo video 1' }));
   expect(modes.getAllByRole('radio').map(input => (input as HTMLInputElement).value)).toEqual(['video', 'slide']);
   expect(screen.queryByText('0 hoàn chỉnh')).toBeNull();
-  fireEvent.click(modes.getByText('Tạo video slide'));
+  fireEvent.click(modes.getByText('Tạo video theo mẫu'));
   expect(screen.getByText(/Để trống nếu bạn muốn AI soạn kịch bản/)).toBeTruthy();
   fireEvent.click(screen.getByText('Lưu thiết lập'));
   expect(screen.getByLabelText('Sửa tệp cho bài 1')).toBeTruthy();
@@ -876,7 +876,7 @@ it('keeps a saved source after cancelling a replacement and preselects it for ed
   expect(screen.getByText(/Hãy chọn một tệp gốc/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Dựng video cho bài 3'));
   const group = screen.getByRole('group', {name:'Chọn nguồn video cho video 1'});
-  expect(screen.queryByText('Tạo video slide')).toBeNull();
+  expect(screen.queryByText('Tạo video theo mẫu')).toBeNull();
   expect(within(group).getByText('new.mp4')).toBeTruthy();
   fireEvent.click(screen.getByText('Hủy'));
   fireEvent.click(screen.getByLabelText('Gỡ tệp gốc bài 3'));
@@ -897,7 +897,7 @@ it('accepts an Explorer file anywhere on the post row, including files without a
   expect(screen.queryByText('Lưu tệp')).toBeNull();
   expect(screen.queryByLabelText('Đổi tệp gốc bài 1')).toBeNull();
   fireEvent.click(within(row).getByText('Dựng video'));
-  expect(screen.getByRole<HTMLInputElement>('radio',{name:'Tạo video slide'}).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio',{name:'Tạo video theo mẫu'}).checked).toBe(true);
   expect(screen.getByLabelText('Nội dung slide', {exact:false})).toBeTruthy();
   fireEvent.click(screen.getByText('Hủy'));
   expect(screen.getByLabelText('Dựng video cho bài 1')).toBeTruthy();
@@ -1034,7 +1034,7 @@ it.each(['image','slide'])('resumes unconfirmed %s settings on another device an
     fireEvent.click(screen.getByText('Tạo hình ảnh'));
   } else {
     fireEvent.click(screen.getByLabelText('Dựng video cho bài 1'));
-    fireEvent.click(screen.getByText('Tạo video slide'));
+    fireEvent.click(screen.getByText('Tạo video theo mẫu'));
   }
   const input = await screen.findByLabelText(tool === 'image' ? /Mô tả hình ảnh/ : /Nội dung slide/);
   fireEvent.change(input, {target:{value:'Lời giới thiệu đang soạn dở'}});
