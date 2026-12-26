@@ -47,7 +47,7 @@ const igenCutShortcutTool: StudioTool = {
   description: "Chọn video, phong cách và thiết bị dựng iGenCut",
   category: "Video",
   icon: Film,
-  artworkImage: "/ai-studio-video.webp",
+  artworkImage: "/ai-studio-igencut-v6.webp",
   promptLabel: "",
   promptPlaceholder: "",
 };
@@ -70,11 +70,11 @@ function MarketingAccessBadge() {
 
 function ToolArtwork({ tool, className }: { tool: StudioTool; className?: string }) {
   return <span aria-hidden="true" className={cn("block min-w-0 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-low", className)}>
-    <img src={tool.artworkImage} alt="" width={768} height={512} loading="lazy" decoding="async" className="size-full object-cover" />
+    <img src={tool.artworkImage} alt="" width={960} height={384} loading="lazy" decoding="async" className="size-full object-contain" />
   </span>;
 }
 
-export function AssistantStudio({ canUseVisualTools = false, campaignMedia = false, campaignKind, onCampaignTool, historyItem, onHistoryItemBack, initialToolRequest, favoriteToolIds = [], onToggleToolFavorite = () => {}, canUseMarketingTools = false }: { canUseVisualTools?: boolean; campaignMedia?: boolean; campaignKind?: "image" | "video"; onCampaignTool?: (title: string) => void; historyItem?: AssistantStudioHistoryEntry | null; onHistoryItemBack?: () => void; initialToolRequest?: { toolId: string | null; requestId: number } | null; favoriteToolIds?: readonly string[]; onToggleToolFavorite?: (toolId: string) => void; canUseMarketingTools?: boolean }) {
+export function AssistantStudio({ canUseVisualTools = false, campaignMedia = false, campaignKind, onCampaignTool, historyItem, onHistoryItemBack, initialToolRequest, favoriteToolIds = [], onToggleToolFavorite = () => {}, canUseMarketingTools = false, hiddenToolIds = [] }: { canUseVisualTools?: boolean; campaignMedia?: boolean; campaignKind?: "image" | "video"; onCampaignTool?: (title: string) => void; historyItem?: AssistantStudioHistoryEntry | null; onHistoryItemBack?: () => void; initialToolRequest?: { toolId: string | null; requestId: number } | null; favoriteToolIds?: readonly string[]; onToggleToolFavorite?: (toolId: string) => void; canUseMarketingTools?: boolean; hiddenToolIds?: readonly string[] }) {
   const [category, setCategory] = useState<(typeof categories)[number]>("Tất cả");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -83,10 +83,11 @@ export function AssistantStudio({ canUseVisualTools = false, campaignMedia = fal
   const [notice, setNotice] = useState("");
   const [selectedImageStyleId, setSelectedImageStyleId] = useState<string | null>(null);
   const { favoriteIds: favoriteImageStyleIds, toggleFavorite: toggleImageStyleFavorite } = useAssistantStudioStyleFavorites("create-image");
+  const hiddenIds = useMemo(() => new Set(hiddenToolIds), [hiddenToolIds]);
   const availableTools = useMemo(() => {
-    const visible = tools.filter(tool => canUseVisualTools || !isAssistantVisualTool(tool.id));
+    const visible = tools.filter(tool => !hiddenIds.has(tool.id) && (canUseVisualTools || !isAssistantVisualTool(tool.id)));
     return campaignMedia ? visible : [...visible, igenCutShortcutTool];
-  }, [canUseVisualTools, campaignMedia]);
+  }, [canUseVisualTools, campaignMedia, hiddenIds]);
   const selected = availableTools.find(tool => tool.id === selectedId);
   const creationHistoryItem = historyItem && (historyItem.kind === "create-image" || historyItem.kind === "create-video" || historyItem.kind === "infographic" || historyItem.kind === "edit-image" || historyItem.kind === "mindmap") ? historyItem.payload as AssistantStudioCreationRecord : null;
   const chartHistoryId = historyItem?.kind === "chart" ? (historyItem.payload as AssistantChartHistoryItem).id : null;
@@ -257,13 +258,13 @@ export function AssistantStudio({ canUseVisualTools = false, campaignMedia = fal
         {filtered.length === 0 ? <div className="rounded-xl border border-outline-variant bg-surface-container-low p-8 text-center"><p className="text-sm font-medium">{category === "Yêu thích" && !query.trim() ? "Chưa có công cụ yêu thích." : "Không tìm thấy công cụ phù hợp."}</p>{category !== "Tất cả" && <button type="button" onClick={() => { setQuery(""); setCategory("Tất cả"); }} className={cn("mt-3 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-primary/10", focusClass)}>Xem tất cả công cụ</button>}</div> : <>
         {category === "Yêu thích" && <section aria-labelledby="studio-favorites-heading" className="mb-10">
           <h2 id="studio-favorites-heading" className="mb-4 text-balance text-lg font-semibold">Yêu thích</h2>
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3 xl:grid-cols-2">
             {filtered.map(tool => <StudioToolCard key={tool.id} tool={tool} isFavorite={favoriteIds.has(tool.id)} canUseMarketingTools={canUseMarketingTools} onOpen={openTool} onToggleFavorite={onToggleToolFavorite} />)}
           </div>
         </section>}
         {category === "Tất cả" && filteredFavorites.length > 0 && <section aria-labelledby="studio-favorites-heading" className="mb-10">
           <h2 id="studio-favorites-heading" className="mb-4 text-balance text-lg font-semibold">Yêu thích</h2>
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3 xl:grid-cols-2">
             {filteredFavorites.map(tool => <StudioToolCard key={tool.id} tool={tool} isFavorite canUseMarketingTools={canUseMarketingTools} onOpen={openTool} onToggleFavorite={onToggleToolFavorite} />)}
           </div>
         </section>}
@@ -273,7 +274,7 @@ export function AssistantStudio({ canUseVisualTools = false, campaignMedia = fal
           const sectionId = `studio-section-${sectionOrder.indexOf(section)}`;
           return <section key={section} aria-labelledby={sectionId} className="mb-10">
             <h2 id={sectionId} className="mb-4 text-balance text-lg font-semibold">{section}</h2>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-3 xl:grid-cols-2">
               {sectionTools.map(tool => <StudioToolCard key={tool.id} tool={tool} isFavorite={favoriteIds.has(tool.id)} canUseMarketingTools={canUseMarketingTools} onOpen={openTool} onToggleFavorite={onToggleToolFavorite} />)}
 
             </div>
@@ -302,9 +303,9 @@ function StudioToolCard({ tool, isFavorite, canUseMarketingTools, onOpen, onTogg
       disabled={unavailable}
       title={requiresAccess ? "Cần bật phân hệ Marketing và có quyền quản lý Marketing để sử dụng." : undefined}
       onClick={() => onOpen(tool)}
-      className={cn("flex min-h-full w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl p-2.5 pr-12 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60")}
+      className={cn("flex min-h-full w-full min-w-0 cursor-pointer flex-col items-stretch gap-3 rounded-xl p-2.5 pr-12 text-left sm:flex-row sm:items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60")}
     >
-      <ToolArtwork tool={tool} className="size-28 shrink-0 sm:size-32" />
+      <ToolArtwork tool={tool} className="aspect-[5/2] w-full shrink-0 sm:w-60" />
       <span className="min-w-0 flex-1">
         <span id={titleId} className="assistant-studio-card-title flex flex-wrap items-center gap-2 text-sm font-semibold text-on-surface">
           <span>{tool.title}</span>{tool.comingSoon ? <ComingSoonBadge /> : requiresAccess ? <MarketingAccessBadge /> : null}
