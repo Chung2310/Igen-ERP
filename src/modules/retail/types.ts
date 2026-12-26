@@ -49,7 +49,7 @@ export interface RetailCustomerDetail {
   payments: unknown[];
 }
 
-export interface RetailProduct { _id: string; productId?: string; sku: string; variantName?: string; barcode?: string; name: string; category: string; categoryPath?: { code: string; name: string }[]; brand?: string; unit: string; stock: number; price: number; imageUrl?: string; trackingMode?: "none" | "quantity" | "unit_barcode" | "lot" | "serial"; variantId?: string; matchedSerialNumber?: string; matchedInternalBarcode?: string; optionValues?: Array<{ code: string; value: string }>; attributes?: Array<{ code: string; value: string; unitCode?: string }> }
+export interface RetailProduct { isService?: boolean; _id: string; productId?: string; sku: string; variantName?: string; barcode?: string; name: string; category: string; categoryPath?: { code: string; name: string }[]; brand?: string; unit: string; stock: number; price: number; imageUrl?: string; trackingMode?: "none" | "quantity" | "unit_barcode" | "lot" | "serial"; variantId?: string; matchedSerialNumber?: string; matchedInternalBarcode?: string; optionValues?: Array<{ code: string; value: string }>; attributes?: Array<{ code: string; value: string; unitCode?: string }> }
 export type RetailDiscountInput = { type: "amount" | "percent"; value: number };
 export interface RetailOrderItemInput { productId: string; quantity: number; discount: RetailDiscountInput; trackingMode?: RetailProduct["trackingMode"]; serialNumbers?: string[]; internalBarcodes?: string[] }
 export interface RetailInstallment { partner: string; months: number; prepayPercent: number; upfrontAmount?: number; financedAmount?: number }

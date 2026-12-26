@@ -54,7 +54,8 @@ export function selectedItems(order: any, input: any, used: Map<number, number>)
     const merchandiseRefundPool = Math.min(Number(order.subtotal), Math.max(0, Number(order.grandTotal) - Number(order.shippingFee || 0)));
     const originalUnitPrice = Number(source.lineTotal) / Number(source.quantity), unitAmount = input.type === "return" ? Math.floor(originalUnitPrice * (Number(order.subtotal) > 0 ? merchandiseRefundPool / Number(order.subtotal) : 0)) : Number(raw.unitAmount);
     if (!Number.isSafeInteger(unitAmount) || unitAmount < 0) throw fail("Giá thu mua phải là số nguyên không âm.");
-    return { orderLineIndex, productId: String(source.productId), ...(source.variantId ? { variantId: String(source.variantId) } : {}), sku: source.sku, productName: source.productName, trackingMode: source.trackingMode, quantity, serialNumbers, internalBarcodes, originalUnitPrice, unitAmount, unitCost: input.type === "return" ? Number(source.unitCost || 0) : unitAmount, lineAmount: unitAmount * quantity, condition: String(raw.condition || "good"), note: String(raw.note || "").trim() || undefined };
+    if (source.isService && input.type === "buyback") throw fail("Không thể thu mua dịch vụ.");
+    return { orderLineIndex, ...(source.isService ? { isService: true } : {}), productId: String(source.productId), ...(source.variantId ? { variantId: String(source.variantId) } : {}), sku: source.sku, productName: source.productName, trackingMode: source.trackingMode, quantity, serialNumbers, internalBarcodes, originalUnitPrice, unitAmount, unitCost: input.type === "return" ? Number(source.unitCost || 0) : unitAmount, lineAmount: unitAmount * quantity, condition: String(raw.condition || "good"), note: String(raw.note || "").trim() || undefined };
   });
 }
 
@@ -172,7 +173,7 @@ function afterSaleIdentity(scope: RetailBranchScope, input: any, actor: any, shi
     return { reason, paymentMethod, idempotencyKey, requestFingerprint };
 }
 function afterSaleDigest(doc: any) {
-  const fields = ["orderLineIndex", "productId", "variantId", "sku", "trackingMode", "quantity", "serialNumbers", "internalBarcodes", "unitAmount", "unitCost", "lineAmount", "condition", "note", "stockLedgerId", "stockWarehouseId"];
+  const fields = ["orderLineIndex", "isService", "productId", "variantId", "sku", "trackingMode", "quantity", "serialNumbers", "internalBarcodes", "unitAmount", "unitCost", "lineAmount", "condition", "note", "stockLedgerId", "stockWarehouseId"];
   return createHash("sha256").update(JSON.stringify({ id: String(doc._id), companyCode: doc.companyCode, branchId: doc.branchId, orderId: doc.orderId, type: doc.type, status: doc.status, totalAmount: doc.totalAmount, paymentMethod: doc.paymentMethod, paymentReference: doc.paymentReference, reason: doc.reason, createdBy: doc.createdBy, shiftId: doc.shiftId, receiptId: doc.receiptId, items: doc.items.map((item: any) => Object.fromEntries(fields.map(key => [key, item[key]]))) })).digest("hex");
 }
 function checkAfterSaleGate(gate: any, scope: RetailBranchScope, input: any, fingerprint: string) {
@@ -183,14 +184,15 @@ async function revocationBaseline(scope: RetailBranchScope, order: any, session:
   const history = await RetailAfterSaleModel.find({ ...scope, orderId: String(order._id) }).sort({ _id: 1 }).session(session).lean();
   const receipts = await GoodsReceiptModel.find({ ...scope, orderId: String(order._id), receiptKind: { $in: ["sales_return", "buyback"] } }).session(session).lean();
   const gates = await RetailAfterSaleRequestModel.find({ ...scope, orderId: String(order._id), status: { $ne: "revoked" } }).session(session).lean();
-  if (receipts.length !== history.length || gates.length !== history.length || (order.afterSaleStatus || "none") !== summarizeAfterSales(order, history).status) throw conflict();
+  if (receipts.length !== history.filter(doc => doc.items.some(item => !item.isService)).length || gates.length !== history.length || (order.afterSaleStatus || "none") !== summarizeAfterSales(order, history).status) throw conflict();
   const refundIndices = new Set<number>();
   for (const doc of history) {
     const evidence = doc.reconciliationEvidence;
     const gate = gates.find(row => row.documentId === String(doc._id));
+    const stockItems = doc.items.filter(item => !item.isService);
     const receipt = receipts.find(row => String(row._id) === doc.receiptId);
-    if (!evidence || evidence.digest !== afterSaleDigest(doc) || !Number.isSafeInteger(evidence.orderVersion) || evidence.orderVersion > order.version || !gate || gate.status !== "completed" || gate.idempotencyKey !== doc.idempotencyKey || gate.requestFingerprint !== doc.requestFingerprint || !receipt || receipt.status !== "confirmed" || receipt.sourceId !== String(doc._id) || receipt.receiptKind !== (doc.type === "return" ? "sales_return" : "buyback") || doc.status !== "completed" || doc.items.reduce((sum, item) => sum + item.lineAmount, 0) !== doc.totalAmount) throw conflict();
-    if (receipt.items.length !== doc.items.length || !receipt.items.every((item, index) => item.sku === doc.items[index].sku && item.quantity === doc.items[index].quantity && item.unitCost === doc.items[index].unitCost)) throw conflict();
+    if (!evidence || evidence.digest !== afterSaleDigest(doc) || !Number.isSafeInteger(evidence.orderVersion) || evidence.orderVersion > order.version || !gate || gate.status !== "completed" || gate.idempotencyKey !== doc.idempotencyKey || gate.requestFingerprint !== doc.requestFingerprint || (stockItems.length ? !receipt || receipt.status !== "confirmed" || receipt.sourceId !== String(doc._id) || receipt.receiptKind !== (doc.type === "return" ? "sales_return" : "buyback") : !!doc.receiptId) || doc.status !== "completed" || doc.items.reduce((sum, item) => sum + item.lineAmount, 0) !== doc.totalAmount) throw conflict();
+    if (receipt && (receipt.items.length !== stockItems.length || !receipt.items.every((item, index) => item.sku === stockItems[index].sku && item.quantity === stockItems[index].quantity && item.unitCost === stockItems[index].unitCost))) throw conflict();
     if (doc.type === "return") {
       const index = evidence.refundIndex;
       const refund = order.refunds[index];
@@ -254,13 +256,13 @@ export const RetailAfterSaleService = {
         if (doc.branchId !== scope.branchId || doc.orderId !== String(input.orderId) || doc.requestFingerprint !== requestFingerprint || doc.status !== "completed") return conflict;
         const evidence = doc.reconciliationEvidence;
         if (!evidence || evidence.digest !== afterSaleDigest(doc) || !Number.isSafeInteger(evidence.orderVersion) || order.version < evidence.orderVersion || doc.items.reduce((sum, item) => sum + item.lineAmount, 0) !== doc.totalAmount) return conflict;
-        if (!doc.receiptId || !await GoodsReceiptModel.exists({ _id: doc.receiptId, ...scope, status: "confirmed", sourceId: String(doc._id) }).session(session)) return conflict;
+        if (doc.items.some((item: any) => !item.isService) && (!doc.receiptId || !await GoodsReceiptModel.exists({ _id: doc.receiptId, ...scope, status: "confirmed", sourceId: String(doc._id) }).session(session))) return conflict;
         if (doc.type === "return") {
           if (!Number.isSafeInteger(evidence.refundIndex) || evidence.refundIndex < 0) return conflict;
           const refund = order.refunds[evidence.refundIndex];
           if (!refund || refund.amount !== doc.totalAmount || refund.method !== doc.paymentMethod || refund.reference !== doc.paymentReference || refund.reason !== doc.reason || refund.refundedBy !== doc.createdBy || String(refund.shiftId || "") !== String(doc.shiftId || "") || order.refunds.reduce((sum, row) => sum + row.amount, 0) !== order.refundedAmount) return conflict;
         }
-        return { status: "completed" as const, message: doc.type === "buyback" ? "Đã xác minh phiếu thu mua và nhập hàng; chưa xác minh chi tiền thực/quỹ Finance." : "Đã xác minh phiếu trả hàng, dòng hoàn tiền và nhập hàng; chưa đối soát tiền thực/quỹ Finance.", document: { _id: String(doc._id), code: doc.code, orderId: doc.orderId, type: doc.type, receiptId: doc.receiptId, receiptCode: doc.receiptCode } };
+        return { status: "completed" as const, message: doc.type === "buyback" ? "Đã xác minh phiếu thu mua và nhập hàng; chưa xác minh chi tiền thực/quỹ Finance." : "Đã xác minh phiếu trả hàng, dòng hoàn tiền; chưa đối soát tiền thực/quỹ Finance.", document: { _id: String(doc._id), code: doc.code, orderId: doc.orderId, type: doc.type, receiptId: doc.receiptId, receiptCode: doc.receiptCode } };
       }, { readConcern: { level: "snapshot" } });
     } finally { await session.endSession(); }
   },
@@ -329,11 +331,13 @@ export const RetailAfterSaleService = {
       const items = selectedItems(order, input, used), totalAmount = items.reduce((s: number, i: any) => s + i.lineAmount, 0); if (totalAmount <= 0) throw fail("Tổng tiền phải lớn hơn 0.");
       shift = await lockRetailPaymentSession(scope, { ...input, cashSessionId: input.cashSessionId || shift?._id }, actor, session, paymentMethod === "cash", paymentMethod === "cash" ? totalAmount : 0);
       businessDate = shift?.businessDate || businessDateInVietnam(new Date());
-      const stockSource = input.type === "return" ? await loadRetailStockSource(scope, String(order._id), order.items, session) : null;
-      if (stockSource) {
+      const stockItems = items.filter((item: any) => !item.isService);
+      const stockSource = input.type === "return" && stockItems.length ? await loadRetailStockSource(scope, String(order._id), order.items, session) : null;
+      if (input.type === "return") {
         const expectedCost = remainingRetailCost(order.items, prior);
         if (!Number.isFinite(order.totalCost) || Math.abs(order.totalCost - expectedCost) > 0.000001) retailStockSourceError();
-        for (const item of items) {
+        for (const item of stockItems) {
+          if (!stockSource) retailStockSourceError();
           const entry = stockSource.entries[item.orderLineIndex];
           Object.assign(item, { unitCost: entry.unitCost, stockLedgerId: String(entry._id), stockWarehouseId: entry.warehouseId });
         }
@@ -343,19 +347,21 @@ export const RetailAfterSaleService = {
         [{ _id, ...scope, code, type: input.type, orderId: String(order._id), orderCode: order.orderCode, customerId: order.customerId, customerName: order.customerName, customerPhone: order.customerPhone, items, totalAmount, paymentMethod, paymentReference: String(input.paymentReference || "").trim() || undefined, reason, shiftId: shift?._id ? String(shift._id) : undefined, businessDate: businessDate, idempotencyKey, requestFingerprint, createdBy: actorId(actor), createdByName: actorName(actor) }],
         session ? { session } : {}
       );
-      const variantsQuery = ProductVariantModel.find({ companyCode: scope.companyCode, _id: { $in: items.map((i: any) => i.productId) } }).lean();
-      const variants = stockSource ? [] : await (session ? variantsQuery.session(session) : variantsQuery);
-      const map = new Map(variants.map((v: any) => [String(v._id), v]));
-      const receipt = await createRetailRestockReceipt(scope, {
-        kind: input.type === "return" ? "sales_return" : "buyback", sourceId: String(doc._id), sourceCode: code,
-        order, warehouseId: stockSource?.warehouseId,
-        items: items.map((i: any) => { if (stockSource) return restockItemFromSource(i, stockSource.entries[i.orderLineIndex]); const v: any = map.get(i.productId); return { ...i, productId: v ? String(v.productId) : i.productId, ...(v ? { variantId: String(v._id) } : { legacyProductId: i.productId }) }; }),
-        reason, actorId: actorId(actor), actorName: actorName(actor), idempotencyKey: `after-sale:${doc._id}:in`,
-      }, session);
-      doc.receiptId = String(receipt._id);
-      doc.receiptCode = receipt.receiptCode;
-      await doc.save({ session });
-      await restoreSerials(scope, order, doc, actor, receipt.warehouseId, session);
+      if (stockItems.length) {
+        const variantsQuery = ProductVariantModel.find({ companyCode: scope.companyCode, _id: { $in: stockItems.map((i: any) => i.productId) } }).lean();
+        const variants = stockSource ? [] : await (session ? variantsQuery.session(session) : variantsQuery);
+        const map = new Map(variants.map((v: any) => [String(v._id), v]));
+        const receipt = await createRetailRestockReceipt(scope, {
+          kind: input.type === "return" ? "sales_return" : "buyback", sourceId: String(doc._id), sourceCode: code,
+          order, warehouseId: stockSource?.warehouseId,
+          items: stockItems.map((i: any) => { if (stockSource) return restockItemFromSource(i, stockSource.entries[i.orderLineIndex]); const v: any = map.get(i.productId); return { ...i, productId: v ? String(v.productId) : i.productId, ...(v ? { variantId: String(v._id) } : { legacyProductId: i.productId }) }; }),
+          reason, actorId: actorId(actor), actorName: actorName(actor), idempotencyKey: `after-sale:${doc._id}:in`,
+        }, session);
+        doc.receiptId = String(receipt._id);
+        doc.receiptCode = receipt.receiptCode;
+        await doc.save({ session });
+        await restoreSerials(scope, order, doc, actor, receipt.warehouseId, session);
+      }
       if (input.type === "buyback" && paymentMethod === "cash" && shift) {
         await CashierShiftModel.updateOne({ _id: shift._id, ...scope, status: "open" }, { $push: { cashMovements: { key: `buyback:${doc._id}`, type: "out", amount: totalAmount, reason: `Thu mua ${code}`, at: new Date(), by: actorId(actor), byName: actorName(actor) } } }, { session });
       }

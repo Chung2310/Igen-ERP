@@ -1,5 +1,6 @@
 import React from "react";
 import { Package, X, Search } from "lucide-react";
+import { canAddProduct } from "./productAvailability";
 import type { RetailProduct } from "../../types";
 
 export type ProductGroup = { key: string; name: string; variants: RetailProduct[] };
@@ -223,14 +224,14 @@ export function ProductVariantSelectorModal({
   // Initial selection: Default to first in-stock variant or first variant
   const [selectedAttributes, setSelectedAttributes] = React.useState<Record<string, string>>(() => {
     const defaultVariant =
-      parsedVariants.find((pv) => pv.raw.stock > 0) || parsedVariants[0];
+      parsedVariants.find((pv) => canAddProduct(pv.raw)) || parsedVariants[0];
     return defaultVariant ? { ...defaultVariant.attributes } : {};
   });
 
   // Re-initialize selection when group changes
   React.useEffect(() => {
     const defaultVariant =
-      parsedVariants.find((pv) => pv.raw.stock > 0) || parsedVariants[0];
+      parsedVariants.find((pv) => canAddProduct(pv.raw)) || parsedVariants[0];
     if (defaultVariant) {
       setSelectedAttributes({ ...defaultVariant.attributes });
     }
@@ -253,7 +254,7 @@ export function ProductVariantSelectorModal({
       for (const [k, v] of Object.entries(selectedAttributes)) {
         if (pv.attributes[k] === v) score += 1;
       }
-      if (pv.raw.stock > 0) score += 0.5;
+      if (canAddProduct(pv.raw)) score += 0.5;
       if (score > bestScore) {
         bestScore = score;
         bestVariant = pv.raw;
@@ -279,14 +280,14 @@ export function ProductVariantSelectorModal({
       const prefixMatches = parsedVariants.filter((pv) =>
         Object.entries(next).every(([nk, nv]) => pv.attributes[nk] === nv),
       );
-      if (prefixMatches.length === 0 || !prefixMatches.some((pv) => pv.raw.stock > 0)) {
+      if (prefixMatches.length === 0 || !prefixMatches.some((pv) => canAddProduct(pv.raw))) {
         // Value not sellable under current upper choices: jump to the closest
         // in-stock variant having this value (keeps as many current choices as possible).
         let best: ParsedVariant | undefined;
         let bestScore = -1;
         for (const pv of parsedVariants) {
           if (pv.attributes[key] !== val) continue;
-          let score = pv.raw.stock > 0 ? 100 : 0;
+          let score = canAddProduct(pv.raw) ? 100 : 0;
           for (const [k, v] of Object.entries(selectedAttributes)) {
             if (pv.attributes[k] === v) score += 1;
           }
@@ -295,7 +296,7 @@ export function ProductVariantSelectorModal({
             best = pv;
           }
         }
-        if (best && (best.raw.stock > 0 || prefixMatches.length === 0)) {
+        if (best && (canAddProduct(best.raw) || prefixMatches.length === 0)) {
           return { ...best.attributes };
         }
       }
@@ -308,14 +309,14 @@ export function ProductVariantSelectorModal({
         if (candidates.length === 0) break;
         const current = selectedAttributes[k];
         const keepCurrent = candidates.some(
-          (pv) => pv.attributes[k] === current && pv.raw.stock > 0,
+          (pv) => pv.attributes[k] === current && canAddProduct(pv.raw),
         );
         if (keepCurrent) {
           next[k] = current;
           continue;
         }
         const pick =
-          candidates.find((pv) => pv.raw.stock > 0 && pv.attributes[k]) ||
+          candidates.find((pv) => canAddProduct(pv.raw) && pv.attributes[k]) ||
           candidates.find((pv) => pv.attributes[k]);
         if (pick) next[k] = pick.attributes[k];
       }
@@ -332,13 +333,17 @@ export function ProductVariantSelectorModal({
       attrIndex: number,
       key: string,
       val: string,
-    ): { state: OptionState; stock: number; hint: string } => {
+    ): { state: OptionState; stock: number | null; hint: string } => {
       const prefix = attributeDefinitions.slice(0, attrIndex).map((a) => a.key);
       const matchesPrefix = (pv: ParsedVariant) =>
         prefix.every(
           (k) => selectedAttributes[k] === undefined || pv.attributes[k] === selectedAttributes[k],
         );
 
+      const service = parsedVariants.some(pv => pv.raw.isService && pv.attributes[key] === val);
+      if (service) {
+        return { state: selectedAttributes[key] === val ? "selected" : "available", stock: null, hint: "Dịch vụ" };
+      }
       const prefixStock = parsedVariants
         .filter((pv) => pv.attributes[key] === val && matchesPrefix(pv))
         .reduce((sum, pv) => sum + Math.max(0, pv.raw.stock), 0);
@@ -384,7 +389,7 @@ export function ProductVariantSelectorModal({
         })
       : [...group.variants];
     // In-stock first so the cashier sees sellable machines immediately
-    return list.sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0));
+    return list.sort((a, b) => Number(canAddProduct(b)) - Number(canAddProduct(a)));
   }, [group.variants, skuFilter]);
 
   if (!isOpen) return null;
@@ -452,17 +457,19 @@ export function ProductVariantSelectorModal({
             /* TAB 1: THEO THUỘC TÍNH */
             <div className="space-y-3.5">
               {/* LEGEND */}
-              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 rounded-xl bg-slate-50 border border-slate-100 px-3 py-1.5 text-[11px] font-medium text-slate-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> Còn hàng
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full border border-dashed border-amber-500" /> Có ở phiên bản khác
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-slate-300" /> Hết hàng
-                </span>
-              </div>
+              {!group.variants.every(v => v.isService) && (
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 rounded-xl bg-slate-50 border border-slate-100 px-3 py-1.5 text-[11px] font-medium text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" /> Còn hàng
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full border border-dashed border-amber-500" /> Có ở phiên bản khác
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-slate-300" /> Hết hàng
+                  </span>
+                </div>
+              )}
 
               {attributeDefinitions.map((attr, attrIndex) => (
                 <div key={attr.key} className="space-y-1.5">
@@ -520,7 +527,7 @@ export function ProductVariantSelectorModal({
                             aria-hidden="true"
                             className={`min-w-[18px] rounded-md px-1 text-center text-[10px] font-semibold leading-4 ${badgeClass}`}
                           >
-                            {state === "soldout" ? "Hết" : stock}
+                            {stock === null ? hint : state === "soldout" ? "Hết" : stock}
                           </span>
                         </button>
                       );
@@ -552,7 +559,7 @@ export function ProductVariantSelectorModal({
                   </div>
                 ) : (
                   filteredSkuList.map((v) => {
-                    const isSoldOut = v.stock <= 0;
+                    const isSoldOut = !canAddProduct(v);
                     return (
                       <div
                         key={v._id}
@@ -568,7 +575,7 @@ export function ProductVariantSelectorModal({
                               <span className="text-rose-600 font-semibold">Hết hàng</span>
                             ) : (
                               <span className="text-emerald-700 font-semibold">
-                                Còn {v.stock}
+                                {v.isService ? "Dịch vụ" : `Còn ${v.stock}`}
                               </span>
                             )}
                           </p>
@@ -614,12 +621,12 @@ export function ProductVariantSelectorModal({
                 </span>
                 <span
                   className={`text-xs font-semibold px-2 py-0.5 rounded-lg border ${
-                    matchedVariant.stock > 0
+                    canAddProduct(matchedVariant)
                       ? "text-emerald-700 bg-emerald-50 border-emerald-200"
                       : "text-rose-700 bg-rose-50 border-rose-200"
                   }`}
                 >
-                  {matchedVariant.stock > 0
+                  {matchedVariant.isService ? "Dịch vụ" : canAddProduct(matchedVariant)
                     ? `Còn ${matchedVariant.stock} tại quầy`
                     : "Hết hàng tại quầy"}
                 </span>
@@ -628,7 +635,7 @@ export function ProductVariantSelectorModal({
 
             <button
               type="button"
-              disabled={matchedVariant.stock <= 0}
+              disabled={!canAddProduct(matchedVariant)}
               onClick={() => {
                 onAdd(matchedVariant);
                 onClose();

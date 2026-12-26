@@ -7,11 +7,17 @@ import { ProductVariantModel } from "../../../model/product-variant.model";
 import { loadRetailStockSource, restockItemFromSource } from "./retail-stock-source";
 
 export async function applyOrderStockOut(scope: RetailBranchScope, orderId: string, orderCode: string, items: RetailOrderItem[], operatorName: string, allowNegativeStock: boolean, session: ClientSession) {
-  const variantIds = items.map((item) => String(item.productId));
+  const stockItems = items.filter(item => !item.isService);
+  const snapshot = (lines: RetailOrderItem[]) => ({
+    items: lines, stockApplied: stockItems.length > 0,
+    totalCost: lines.reduce((sum, item) => sum + item.quantity * item.unitCost, 0),
+  });
+  if (!stockItems.length) return snapshot(items);
+  const variantIds = stockItems.map((item) => String(item.productId));
   const variants = await ProductVariantModel.find({ companyCode: scope.companyCode, _id: { $in: variantIds } }).session(session).lean();
   const variantMap = new Map(variants.map((v: any) => [String(v._id), v]));
 
-  const mappedItems = items.map((item) => {
+  const mappedItems = stockItems.map((item) => {
     const variant: any = variantMap.get(String(item.productId));
     return {
       ...((item as any).toObject?.() || item),
@@ -34,18 +40,19 @@ export async function applyOrderStockOut(scope: RetailBranchScope, orderId: stri
     reason: `Đơn bán lẻ ${orderCode}`,
     session,
   });
-  const postedItems = items.map((item, index) => ({
+  let index = 0;
+  const postedItems = items.map(item => item.isService ? item : ({
     ...((item as any).toObject?.() || item),
     unitCost: Number(movement.entries[index].unitCost),
     stockWarehouseId: movement.warehouseId,
-    stockLedgerId: String(movement.entries[index]._id),
+    stockLedgerId: String(movement.entries[index++]._id),
   })) as RetailOrderItem[];
-  return { items: postedItems, totalCost: postedItems.reduce((sum, item) => sum + item.quantity * item.unitCost, 0) };
+  return snapshot(postedItems);
 }
 
 export async function revertOrderStock(scope: RetailBranchScope, orderId: string, orderCode: string, items: RetailOrderItem[], operatorName: string, session: ClientSession, context?: { order: any; actorId: string; reason: string }) {
   const source = await loadRetailStockSource(scope, orderId, items, session);
-  const mappedItems = items.map((item, index) => restockItemFromSource(item, source.entries[index]));
+  const mappedItems = items.flatMap((item, index) => item.isService ? [] : [restockItemFromSource(item, source.entries[index])]);
 
   return createRetailRestockReceipt(scope, {
     kind: "sales_cancel", sourceId: orderId, sourceCode: orderCode,

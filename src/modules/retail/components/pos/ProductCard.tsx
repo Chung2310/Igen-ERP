@@ -2,6 +2,7 @@ import React from "react";
 import { Headphones, Package, SlidersHorizontal, Smartphone, Tablet } from "lucide-react";
 import { Dropdown } from "../../../../components/common/Dropdown";
 import { toast } from "../../../../pages/Toast";
+import { canAddProduct, stockLabel } from "./productAvailability";
 import type { RetailProduct } from "../../types";
 
 const money = (value: number) =>
@@ -74,7 +75,7 @@ export function ProductCard({
   onOpenVariantSelector,
 }: ProductCardProps) {
   const defaultId = (
-    group.variants.find((variant) => variant.stock > 0) || group.variants[0]
+    group.variants.find((variant) => canAddProduct(variant)) || group.variants[0]
   )._id;
   const [selectedId, setSelectedId] = React.useState(defaultId);
   const [failedImageUrl, setFailedImageUrl] = React.useState<string | null>(null);
@@ -91,7 +92,7 @@ export function ProductCard({
     (sum, variant) => sum + Math.max(0, variant.stock),
     0,
   );
-  const isSoldOut = selected.stock <= 0;
+  const isSoldOut = !canAddProduct(selected);
   const minPrice = Math.min(...group.variants.map((v) => v.price));
   const maxPrice = Math.max(...group.variants.map((v) => v.price));
 
@@ -99,8 +100,8 @@ export function ProductCard({
     <div className="group relative flex flex-col justify-between rounded-xl border border-[#dce6f7] bg-white p-3 text-left transition hover:border-[#6b9dff] hover:shadow-md shadow-2xs">
       <button
         type="button"
-        aria-label={`${group.name} SKU: ${selected.sku} Tồn: ${selected.stock} ${money(selected.price)}`}
-        className={`flex w-full min-w-0 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866f5] rounded-lg cursor-pointer ${
+        aria-label={`${group.name} SKU: ${selected.sku} ${stockLabel(selected)} ${money(selected.price)}`}
+        className={`flex w-full min-w-0 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg cursor-pointer ${
           isSoldOut ? "opacity-75" : ""
         }`}
         onClick={() => {
@@ -108,7 +109,7 @@ export function ProductCard({
             onOpenVariantSelector(group);
             return;
           }
-          if (selected.stock <= 0) {
+          if (!canAddProduct(selected)) {
             toast.error(`${selected.name} không còn đủ tồn khả dụng.`);
             return;
           }
@@ -134,9 +135,9 @@ export function ProductCard({
             <span className="absolute top-2 right-2 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-600">
               Hết hàng
             </span>
-          ) : selected.stock <= 2 ? (
+          ) : !selected.isService && selected.stock <= 2 ? (
             <span className="absolute top-2 right-2 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-              Tồn: {selected.stock}
+              {stockLabel(selected)}
             </span>
           ) : null}
         </div>
@@ -166,12 +167,12 @@ export function ProductCard({
               className={`shrink-0 font-medium ${
                 isSoldOut
                   ? "text-rose-600"
-                  : selected.stock <= 2
+                  : !selected.isService && selected.stock <= 2
                   ? "text-amber-600"
                   : "text-slate-500"
               }`}
             >
-              Tồn: {selected.stock}
+              {stockLabel(selected)}
             </span>
           </div>
         </div>
@@ -183,12 +184,12 @@ export function ProductCard({
           <div className="flex-1 min-w-0">
             <Dropdown
               aria-label={`Chọn SKU cho ${group.name}`}
-              placeholder={`${group.variants.length} SKU · Tổng tồn: ${totalStock}`}
+              placeholder={`${group.variants.length} SKU · ${selected.isService ? "Dịch vụ" : `Tổng tồn: ${totalStock}`}`}
               value=""
               onChange={(variantId) => {
                 const v = group.variants.find((item) => item._id === variantId);
                 if (v) {
-                  if (v.stock <= 0) {
+                  if (!canAddProduct(v)) {
                     toast.error(`${v.name} không còn đủ tồn khả dụng.`);
                     return;
                   }
@@ -198,8 +199,8 @@ export function ProductCard({
               }}
               options={group.variants.map((variant) => ({
                 value: variant._id,
-                label: `${variant.variantName || variant.sku} · ${money(variant.price)} · Tồn: ${variant.stock}`,
-                disabled: variant.stock <= 0,
+                label: `${variant.variantName || variant.sku} · ${money(variant.price)} · ${stockLabel(variant)}`,
+                disabled: !canAddProduct(variant),
               }))}
               variant="filter"
               size="xs"

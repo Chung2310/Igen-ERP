@@ -1,3 +1,4 @@
+import { canAddProduct } from "../components/pos/productAvailability";
 import { readPosCart, savePosCart } from "../offline/posCartRecovery";
 import { resolveCheckoutIntent, resolveCheckoutIntentLocked } from "../offline/resolveCheckoutIntent";
 import { checkoutWithPersistedIntent, PendingCheckoutError } from "../offline/checkoutIntent";
@@ -458,7 +459,7 @@ export default function RetailPosPage({
   const addProductToCart = (product: RetailProduct, clearSearch = false) => {
     const current =
       cart.lines.find((line) => line.product._id === product._id)?.quantity || 0;
-    if (product.stock <= current) {
+    if (!canAddProduct(product, current)) {
       toast.error(`${product.name} không còn đủ tồn khả dụng.`);
       return;
     }
@@ -1007,7 +1008,7 @@ export default function RetailPosPage({
           onClose={() => setPendingProduct(null)}
           onConfirm={(serialNumber) => {
             const line = cart.lines.find((item) => item.product._id === pendingProduct._id);
-            if ((line?.quantity || 0) >= pendingProduct.stock) {
+            if (!canAddProduct(pendingProduct, line?.quantity || 0)) {
               toast.error(`${pendingProduct.name} không còn đủ tồn khả dụng.`);
               return;
             }

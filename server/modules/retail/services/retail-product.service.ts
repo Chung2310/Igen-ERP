@@ -1,3 +1,4 @@
+import { availableInBranch } from "./retail-service-availability";
 import { InventoryBalanceModel } from "../../../model/inventory-balance.model";
 import { ProductCatalogModel } from "../../../model/product-catalog.model";
 import { ProductCatalogLegacyMappingModel } from "../../../model/product-catalog-legacy-mapping.model";
@@ -137,7 +138,7 @@ export const RetailProductService = {
     const items: any[] = filterRetailVariantsByBranchPrice(variants, prices)
       .map((variant) => {
         const product = productById.get(String(variant.productId));
-        if (!product) return null;
+        if (!product || !availableInBranch(product, scope.branchId)) return null;
         const price = priceByVariant.get(String(variant._id));
         const balance = balanceByVariant.get(String(variant._id));
         const availableStock = balance ? Math.max(0, Number(balance.quantity || 0) - Number(balance.reservedQuantity || 0)) : 0;
@@ -156,6 +157,7 @@ export const RetailProductService = {
           brand: brandByCode.get(product.brandCode) || product.brandCode,
           brandCode: product.brandCode,
           unit: variant.unitCode,
+          isService: product.productType === "service",
           stock: availableStock,
           price: Number(price?.sellingPrice || 0),
           costPrice: Number(price?.costPrice || balance?.averageCost || 0),

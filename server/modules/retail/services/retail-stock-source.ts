@@ -10,10 +10,13 @@ export function retailStockSourceError(): never {
 /** Read the original posting, never infer the source warehouse or cost from current catalog data. */
 export async function loadRetailStockSource(scope: RetailBranchScope, orderId: string, items: RetailOrderItem[], session: ClientSession) {
   const entries = await InventoryLedgerEntryModel.find({ companyCode: scope.companyCode, idempotencyKey: `order:${orderId}:out` }).sort({ sourceLine: 1 }).session(session).lean();
-  if (!items.length || entries.length !== items.length) retailStockSourceError();
+  const stockLines = items.map((item, index) => ({ item, index })).filter(line => !line.item.isService);
+  if (!stockLines.length || entries.length !== stockLines.length) retailStockSourceError();
+  const byOrderLine: typeof entries = [];
   const warehouseId = entries[0].warehouseId;
   for (const [index, entry] of entries.entries()) {
-    const item = items[index];
+    const { item, index: orderIndex } = stockLines[index];
+    byOrderLine[orderIndex] = entry;
     const identityMatches = entry.variantId
       ? String(item.productId) === entry.variantId && (!item.variantId || item.variantId === entry.variantId)
       : String(item.productId) === entry.productId && !item.variantId;
@@ -25,7 +28,7 @@ export async function loadRetailStockSource(scope: RetailBranchScope, orderId: s
       || (item.stockLedgerId && item.stockLedgerId !== String(entry._id))
       || (item.stockWarehouseId && item.stockWarehouseId !== warehouseId)) retailStockSourceError();
   }
-  return { warehouseId, entries };
+  return { warehouseId, entries: byOrderLine };
 }
 
 export function restockItemFromSource(item: any, entry: { productId: string; variantId?: string; unitCost: number }) {

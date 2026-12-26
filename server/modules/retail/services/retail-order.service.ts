@@ -1,3 +1,4 @@
+import { availableInBranch } from "./retail-service-availability";
 import { hasAdvancedFeatures } from "../../../service/erp-features";
 import { GoodsReceiptModel } from "../../../model/goods-receipt.model";
 import { attachAfterSaleHistory } from "./retail-after-sale-history";
@@ -336,7 +337,25 @@ async function priceInput(scope: RetailBranchScope, input: any, session?: mongoo
     current.quantity += Number(balance.quantity || 0); current.reservedQuantity += Number(balance.reservedQuantity || 0); balanceById.set(key, current);
   }
   if (byId.size !== new Set(ids).size) throw new Error("SKU không thuộc danh mục đang bán.");
-  const items = rawItems.map((item: any) => { const variant: any = byId.get(String(item.productId)); const product: any = productById.get(String(variant.productId)); const price: any = priceById.get(String(variant._id)); const balance: any = balanceById.get(String(variant._id)); if (!product || !price) throw new Error("Sản phẩm chưa được khai báo giá bán."); const available = Number(balance?.quantity || 0) - Number(balance?.reservedQuantity || 0); if (available < Number(item.quantity)) throw new Error(`Tồn kho của ${product.name} không đủ.`); return { product: { _id: variant._id, sku: variant.sku, name: product.name, unit: variant.unitCode, category: product.categoryCode, brand: product.brandCode, price: price.sellingPrice, costPrice: price.costPrice, trackingMode: variant.trackingMode, variantId: variant._id }, item }; }).map(({ product, item }: any) => snapshotRetailProductForPricing(product, item));
+  const items = rawItems.map((item: any) => {
+    const variant: any = byId.get(String(item.productId));
+    const product: any = productById.get(String(variant.productId));
+    const price: any = priceById.get(String(variant._id));
+    if (!product || !price) throw new Error("Sản phẩm chưa được khai báo giá bán.");
+    if (!availableInBranch(product, scope.branchId)) throw new Error("Dịch vụ không được bán tại chi nhánh này.");
+    const isService = product.productType === "service";
+    const balance = balanceById.get(String(variant._id));
+    const available = Number(balance?.quantity || 0) - Number(balance?.reservedQuantity || 0);
+    if (!isService && available < Number(item.quantity)) throw new Error(`Tồn kho của ${product.name} không đủ.`);
+    return {
+      ...snapshotRetailProductForPricing({
+        _id: variant._id, sku: variant.sku, name: product.name, unit: variant.unitCode,
+        category: product.categoryCode, brand: product.brandCode, price: price.sellingPrice,
+        costPrice: price.costPrice, trackingMode: isService ? "none" : variant.trackingMode, variantId: variant._id,
+      }, item),
+      isService,
+    };
+  });
   validateRetailSerialItems(items);
   const couponCode = typeof input.couponCode === "string" ? input.couponCode.trim() : "";
   let orderDiscount = toDiscountInput(input.manualOrderDiscount ?? (persistedDraft && couponCode ? 0 : input.orderDiscount)) || { type: "amount" as const, value: 0 };
@@ -804,7 +823,7 @@ export const RetailOrderService = {
           confirmedAt: now, completedAt: dueAmount === 0 ? now : undefined,
           salespersonId: actorId(actor), salespersonName: actorName(actor),
           createdBy: actorId(actor), createdByName: actorName(actor),
-          stockApplied: true, version: 1, ...(customerSnapshots || {}),
+          stockApplied: stockSnapshot.stockApplied, version: 1, ...(customerSnapshots || {}),
           customerName: customer?.name, customerPhone: customer?.phone,
         });
         await claimSerialsForOrder(scope, order.items as any, String(order._id), String(order.customerId || ""), actorId(actor), session, actorName(actor), { businessDate, orderCode });
@@ -874,7 +893,7 @@ export const RetailOrderService = {
       const stockSnapshot = await applyOrderStockOut(scope, String(draft._id), orderCode, pricing.lines, actorName(actor), settings.allowNegativeStock, session);
       pricing.lines = stockSnapshot.items;
       pricing.totalCost = stockSnapshot.totalCost;
-      Object.assign(draft, { orderCode, shiftId: shift?._id ? String(shift._id) : undefined, businessDate: shift?.businessDate || businessDateInVietnam(new Date()), items: pricing.lines, ...pricing, ...(customerSnapshots || {}), customerName: customer?.name || draft.customerName, customerPhone: customer?.phone || draft.customerPhone, payments: normalized.payments.map((payment) => snapshotPayment(payment, shift, actor)), paidAmount: normalized.total, dueAmount, paymentStatus: paymentStatusFor(normalized.total, pricing.grandTotal, 0), status: dueAmount === 0 ? "completed" : "confirmed", stockApplied: true, confirmedAt: new Date(), completedAt: dueAmount === 0 ? new Date() : undefined, version: draft.version + 1 });
+      Object.assign(draft, { orderCode, shiftId: shift?._id ? String(shift._id) : undefined, businessDate: shift?.businessDate || businessDateInVietnam(new Date()), items: pricing.lines, ...pricing, ...(customerSnapshots || {}), customerName: customer?.name || draft.customerName, customerPhone: customer?.phone || draft.customerPhone, payments: normalized.payments.map((payment) => snapshotPayment(payment, shift, actor)), paidAmount: normalized.total, dueAmount, paymentStatus: paymentStatusFor(normalized.total, pricing.grandTotal, 0), status: dueAmount === 0 ? "completed" : "confirmed", stockApplied: stockSnapshot.stockApplied, confirmedAt: new Date(), completedAt: dueAmount === 0 ? new Date() : undefined, version: draft.version + 1 });
       draft.pointsRedeemed = pricing.pointsToRedeem;
       await redeemRetailOrderPoints(scope, draft, actor, session);
       await claimSerialsForOrder(scope, draft.items as any, String(draft._id), String(draft.customerId), actorId(actor), session, actorName(actor), { businessDate: draft.businessDate, orderCode }); await draft.save({ session });
@@ -1128,7 +1147,7 @@ export const RetailOrderService = {
       }
       throw error;
     } finally { await session.endSession(); }
-    if (result.stockApplied) scheduleOrderTierRefreshAfterCommit(scope, "cancel", result);
+    if (result.confirmedAt) scheduleOrderTierRefreshAfterCommit(scope, "cancel", result);
     if (shift) emitSessionChange("pos:session:updated", shift);
     if (result?.shiftId && result.shiftId !== String(shift?._id || "")) emitSessionChange("pos:session:updated", { ...scope, _id: result.shiftId, cashierId: result.salespersonId });
     return result;
