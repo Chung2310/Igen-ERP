@@ -23,6 +23,8 @@ const estimateAi = vi.hoisted(() => vi.fn(async (_input: import('../../services/
   imageCalls: 0, captionCalls: 0, estimatedCalls: 59, estimatedCredits: 59, usesCredits: false, maximumCalls: 101, remaining: 80,
 })));
 const historyApi = vi.hoisted(() => ({
+  getPlannerDraft: vi.fn<() => Promise<{revision:number; snapshot:string|null}>>(),
+  savePlannerDraft: vi.fn<(revision:number, snapshot:string|null) => Promise<{revision:number}>>(),
   list: vi.fn<() => Promise<unknown>>().mockResolvedValue({ campaigns: [], pagination: { totalPages: 1, total: 0, page: 1 } }),
   remove: vi.fn(),
 }));
@@ -1012,4 +1014,41 @@ it('filters the history dialog and confirms deletion with retry', async () => {
   await dialog.findByText(/Không tìm thấy chiến dịch phù hợp/);
   expect(historyApi.remove).toHaveBeenCalledWith('summer');
   expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it.each(['image','slide'])('resumes unconfirmed %s settings on another device and clears on new campaign', async tool => {
+  const user = { uid: 'case1', companyCode: 'TEST' };
+  let stored: { revision: number; snapshot: string | null } = {revision: 0, snapshot: null};
+  historyApi.getPlannerDraft.mockImplementation(async () => ({ ...stored, scope: 'TEST' }));
+  historyApi.savePlannerDraft.mockImplementation(async (revision, snapshot) => {
+    if (revision !== stored.revision) throw { status: 409 };
+    stored = { revision: revision + 1, snapshot };
+    return {revision: stored.revision};
+  });
+  const first = render(<CampaignPlannerTab userProfile={user} />);
+  fireEvent.change(await screen.findByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...'), {target:{value:'Tạo chiến dịch marketing cho doanh nghiệp'}});
+  fireEvent.click(screen.getByLabelText('Gửi tin nhắn'));
+  fireEvent.click(screen.getByText('Chọn ảnh và video'));
+  if (tool === 'image') {
+    fireEvent.click(screen.getByLabelText('Nhờ AI tạo cho bài 1'));
+    fireEvent.click(screen.getByText('Tạo hình ảnh'));
+  } else {
+    fireEvent.click(screen.getByLabelText('Dựng video cho bài 1'));
+    fireEvent.click(screen.getByText('Tạo video slide'));
+  }
+  const input = await screen.findByLabelText(tool === 'image' ? /Mô tả hình ảnh/ : /Nội dung slide/);
+  fireEvent.change(input, {target:{value:'Lời giới thiệu đang soạn dở'}});
+  await waitFor(() => expect(stored.snapshot).toContain('Lời giới thiệu đang soạn dở'), {timeout:4000});
+  first.unmount();
+  const second = render(<CampaignPlannerTab userProfile={user} />);
+  expect(await screen.findByDisplayValue('Lời giới thiệu đang soạn dở')).toBeTruthy();
+  expect(screen.getAllByText('Tạo chiến dịch marketing cho doanh nghiệp').length).toBeGreaterThan(0);
+  if (tool === 'image') {
+    fireEvent.click(screen.getByLabelText('Đóng công cụ'));
+    fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
+  } else fireEvent.click(screen.getByText('Lưu thiết lập'));
+  fireEvent.click(screen.getByLabelText('Đóng thiết lập'));
+  fireEvent.click(screen.getByRole('button', {name:'Tạo chiến dịch mới'}));
+  await waitFor(() => expect(stored.snapshot).toBeNull());
+  second.unmount();
 });

@@ -20,3 +20,24 @@ it.each([
   expect(screen.getByText('Chưa đăng').textContent).toBe('Chưa đăng ' + (totalSlots - publishedSlots));
   expect(screen.getByText(percent + '%')).toBeTruthy();
 });
+
+it.each([
+  ['active', false, 'Đang chạy', 'primary'],
+  ['completed', false, 'Hoàn thành', 'primary'],
+  ['draft', false, 'Bản nháp', 'outline'],
+  ['failed', false, 'Có lỗi', 'error'],
+] as const)('uses the history status dot color for %s without a left accent border', (status, waitingForIgenCut, label, dotColor) => {
+  const campaign = { title: 'Demo', status, waitingForIgenCut, statistics: { totalSlots: 1, publishedSlots: 0 } } as MarketingCampaignSummary;
+  const item = (selected: boolean) => <CampaignItem compact selected={selected} campaign={campaign}
+    onLifecycle={vi.fn()} onOpenDetail={vi.fn()}
+    statusLabel={{ draft: 'Bản nháp', preparing: '', active: 'Đang chạy', paused: '', completed: 'Hoàn thành', cancelled: '', failed: 'Có lỗi' }} />;
+  const view = render(item(false));
+  for (const selected of [false, true]) {
+    view.rerender(item(selected));
+    const badge = screen.getByText(label);
+    const card = badge.closest('.campaign-side-item')!;
+    expect(card.classList.contains('border-l-4')).toBe(false);
+    expect(card.classList.contains(selected ? 'border-primary' : 'border-outline-variant')).toBe(true);
+    expect(badge.firstElementChild?.classList.contains('bg-' + dotColor)).toBe(true);
+  }
+});

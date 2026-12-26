@@ -78,6 +78,7 @@ export class CandidateSelectionService {
             campaignTitle: campaign.title, pillar: slot.pillar, objective: slot.objective,
             topicBrief: slot.topicBrief, platform: slot.platform, mediaType: slot.mediaType,
             videoDirection, variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
+            recentOpenings: recent.slice(0, 4).map((item) => item.bodyText || ""),
           });
           completed();
           draft.bodyText = formatCampaignPost(draft.bodyText, draft.title || campaign.title, campaign.rules?.requiredHashtags, context);

@@ -39,6 +39,8 @@ export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostL
 
 type EditorProps = {
   initialKey?: string;
+  onActiveChange?: (key: string) => void;
+  autosave?: string;
   allowMissingSource?: boolean;
   imageForPost?: (post: number) => File | undefined;
   sourceForPost?: (post: number) => File | undefined;
@@ -53,7 +55,7 @@ type EditorProps = {
   save: () => void;
 };
 
-export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageForPost, initialKey, rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
+export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageForPost, initialKey, onActiveChange, autosave, rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
   const [active, setActive] = useState(initialKey ?? rows[0]?.key);
   const [overview, setOverview] = useState(!rows.length && !!locked?.size);
   const [list, setList] = useState(false);
@@ -80,6 +82,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
 
   function select(key: string) {
     setActive(key);
+    onActiveChange?.(key);
     setOverview(false);
     setList(false);
     setError('');
@@ -231,6 +234,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
       </div> : <div className="hidden flex-1 items-center justify-center md:flex"><Film size={32} aria-hidden="true" /></div>}
     </div>}
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-3 text-xs">
+      {autosave && <span role="status" className="text-pretty text-on-surface-variant">{autosave}</span>}
       {error ? <p role="alert" className="text-pretty text-error">{error}</p> : !single ?
         <span className="tabular-nums text-on-surface-variant">{invalid.length ? invalid.length + ' video thiếu thông tin' : missingSource ? 'Lưu rồi kéo video vào từng bài.' : rows.length + ' video đủ thông tin'} · {free.length} bài chưa gán</span> : null}
       <div className="ml-auto flex gap-2">

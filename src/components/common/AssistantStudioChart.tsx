@@ -1,4 +1,4 @@
-import { useStudioBatch, useStudioPost } from "./StudioPostContext";
+import { useCampaignToolDraft, useStudioBatch, useStudioPost } from "./StudioPostContext";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ChevronRight, LoaderCircle, Paperclip, Plus, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -34,6 +34,7 @@ export function AssistantStudioChart({ onBack, historyId }: { onBack: () => void
   const [chartType, setChartType] = useState<ChartType>(saved?.chartType ?? configured?.chartType ?? "Tự động");
   const [prompt, setPrompt] = useState(saved?.prompt ?? postPrompt ?? "");
   const [attachment, setAttachment] = useState<File | null>(saved?.refs?.[0]?.file ?? null);
+  useCampaignToolDraft(batch ? { post: batch.post, prompt, tool: "chart", ratio: "original", chartType, refs: attachment ? [{kind: "data", name: attachment.name, mime: attachment.type}] : undefined } : undefined);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ChartResult | null>(null);
   const [history, setHistory] = useState<AssistantChartHistoryItem[]>([]);
