@@ -1,6 +1,6 @@
 import { checkDueFacebookPages } from "../../shared/service/facebook-page-health";
 import { CompanyModel } from "../../../../model/company.model";
-import { campaignWorkFilter } from "../campaign-work";
+import { campaignWorkFilter, canPrepareVideo } from "../campaign-work";
 import { includesCompleteFeatures } from "../../../../service/erp-features";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
@@ -141,6 +141,7 @@ export async function canCompanyProcessSlot(companyCode: string): Promise<boolea
  * scans cannot enqueue the same slot and the per-company cap includes queue depth.
  */
 export async function scanAndEnqueueDueSlots(options?: {
+  slotId?: string;
   campaignId?: string;
   limit?: number;
   platform?: MarketingCampaignPlatform;
@@ -185,7 +186,8 @@ export async function scanAndEnqueueDueSlots(options?: {
 
   const dueSlots = await MarketingCampaignSlotModel.find({
     campaignId: { $in: activeCampaignIds },
-    awaitingIgenCut: { $ne:true },
+    ...canPrepareVideo,
+    ...(options?.slotId ? { _id: options.slotId } : {}),
     status: { $in: ["planned", "retrying"] },
     prepareAt: { $lte: now },
     ...(options?.platform ? { platform: options.platform } : {}),
@@ -211,7 +213,7 @@ export async function scanAndEnqueueDueSlots(options?: {
     const reserved = await MarketingCampaignSlotModel.findOneAndUpdate(
       {
         _id: slot._id,
-        awaitingIgenCut: { $ne:true },
+        ...canPrepareVideo,
         status: previousStatus,
         prepareAt: { $lte: now },
         ...(options?.platform ? { platform: options.platform } : {}),

@@ -76,7 +76,7 @@ export function CampaignTimeline({ weeks, labels, onDayChange, children }: {
                     <span className="flex items-center gap-1.5 font-semibold">
                       <Clock3 aria-hidden="true" className="size-4 shrink-0" />{approval}
                     </span>
-                  ) : <span className="text-on-surface-variant">{labels[post.status] || post.status}</span>}
+                  ) : <span className="text-on-surface-variant">{post.awaitingIgenCut && post.status === 'awaiting_assets' ? 'Đã có bài viết · Chờ video iGenCut' : labels[post.status] || post.status}</span>}
                 </button>
               </li>
             );

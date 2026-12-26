@@ -70,6 +70,7 @@ export interface IMarketingCampaignSlot extends Document {
   marketingContentId?: Types.ObjectId;
   realImageDriveUrls?: string[];
   awaitingIgenCut?: boolean;
+  approvedSlideScript?: string;
   realImageDirectUrls?: string[];
   mediaIngestionFingerprint?: string;
   ingestedMedia?: Array<{

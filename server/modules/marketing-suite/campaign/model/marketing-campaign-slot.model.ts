@@ -58,6 +58,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
     marketingContentId: { type: Schema.Types.ObjectId, ref: "MarketingContent" },
     realImageDriveUrls: { type: [String], default: [] },
     awaitingIgenCut: Boolean,
+    approvedSlideScript: String,
     realImageDirectUrls: { type: [String], default: [] },
     mediaIngestionFingerprint: { type: String },
     ingestedMedia: [{

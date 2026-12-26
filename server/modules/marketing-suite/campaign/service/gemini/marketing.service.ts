@@ -624,6 +624,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
       const hasSlides = scheduled.some(slot => slot.slide);
       const slideRule = hasSlides ? [
         "Với slot có slide, đặt mediaType video, viết riêng slideScript theo slide.brief và chủ đề topicBrief của chính bài đó, đúng mẫu slide.style và tỷ lệ slide.ratio.",
+        "Nếu slide.brief để trống, tự soạn kịch bản theo topicBrief của riêng bài đó và mục tiêu chiến dịch. Không yêu cầu người dùng nhập thêm.",
         "Viết kịch bản hoàn chỉnh tối đa 3000 ký tự, không phải lời hướng dẫn. Mỗi slide có số thứ tự, dòng Chữ trên màn hình và dòng Lời đọc. Cách các slide bằng một dòng trống.",
         "Giữ đúng dữ kiện, số lượng và ngôn ngữ được yêu cầu. Không suy diễn số liệu. Không viết lại nội dung của bài khác. Để trống slideScript nếu không có slide.",
       ].join("\n") : "";

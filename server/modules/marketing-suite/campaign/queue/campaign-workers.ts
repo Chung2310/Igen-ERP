@@ -1,6 +1,6 @@
 import { SuiteWorker as Worker } from "../../shared/queue-runtime";
 import { Job } from "bullmq";
-import { campaignWorkFilter } from "../campaign-work";
+import { campaignWorkFilter, canPrepareVideo } from "../campaign-work";
 import { randomUUID } from "crypto";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
@@ -60,7 +60,7 @@ export function initCampaignWorkers() {
         const slotScope = await MarketingCampaignSlotModel.findById(slotId)
             .select("campaignId companyCode awaitingIgenCut")
             .lean();
-        if (slotScope?.awaitingIgenCut) return {status:"waiting_for_igencut"};
+        if (jobName !== "prepare" && slotScope?.awaitingIgenCut) return {status:"waiting_for_igencut"};
         const campaignIsActive = slotScope && await MarketingCampaignModel.exists({
             _id: slotScope.campaignId,
             companyCode: slotScope.companyCode,
@@ -72,6 +72,7 @@ export function initCampaignWorkers() {
           const claimed = await MarketingCampaignSlotModel.findOneAndUpdate(
             { 
               _id: slotId, 
+              ...canPrepareVideo,
               status: { $in: ["queued", "planned", "retrying", "generating", "researching", "writing", "scoring"] },
               $or: [
                 { lockExpiresAt: { $exists: false } }, 

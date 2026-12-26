@@ -125,7 +125,7 @@ export function videoRenderInput(row: VideoDraft, i: number, allowMissingSource 
   if (row.style === 'dao-ly' && row.notes.trim().length < 6) throw new Error('Video ' + (i + 1) + ': nhập ít nhất 6 ký tự lời thoại.');
   if (style?.fromText) {
     const notes = row.prompt?.trim() || '';
-    if (notes.length < 4 || notes.length > 3000) throw new Error('Video ' + (i + 1) + ': nhập từ 4 đến 3000 ký tự cho video slide.');
+    if ((notes.length > 0 && notes.length < 4) || notes.length > 3000) throw new Error('Video ' + (i + 1) + ': nhập từ 4 đến 3000 ký tự cho video slide.');
     return { notes, style: row.style, aspectRatio: row.aspectRatio || '9:16', targetDevice: row.machine?.device };
   }
   if (row.file && row.file.size > 100 * 1024 * 1024) throw new Error(`Video ${i + 1} vượt quá 100 MB.`);
@@ -142,6 +142,7 @@ export function renderInputs(rows: VideoDraft[], count: number) {
 
 export async function prepareStudioVideo(row: VideoDraft) {
   const input = videoRenderInput(row, 0);
+  if (input.aspectRatio && !input.notes) throw new Error('Nhập ít nhất 4 ký tự cho nội dung slide.');
   if (!input.aspectRatio && !input.sourceId) {
     const file = row.driveVideo ? await readDriveMedia(row.driveVideo, true, 100 * 1024 * 1024) : row.file;
     input.sourceId = (file ? await api.uploadRenderSource(file) : await api.importRenderSourceFromMedia(row.sourceMedia!._id)).id;
@@ -608,17 +609,18 @@ function RenderMachinePicker({ machine, select, pairingControls, connection }: {
   </div>;
 }
 
-function SlideContent({ row, brief, update }: {
+function SlideContent({ row, brief, update, standalone }: {
+  standalone: boolean;
   row: VideoDraft;
   brief?: string;
   update: (fields: Partial<VideoDraft>) => void;
 }) {
   const prompt = row.prompt || '';
-  const invalid = !!prompt && prompt.trim().length < 4;
+  const invalid = !!prompt.trim() && prompt.trim().length < 4;
   return <div>
-    <label className="mb-1.5 block font-medium" htmlFor={row.key + '-notes'}>Nội dung slide <span className="text-error" aria-hidden="true">*</span></label>
+    <label className="mb-1.5 block font-medium" htmlFor={row.key + '-notes'}>Nội dung slide {standalone ? <span className="text-error" aria-hidden="true">*</span> : <span className="font-normal text-on-surface-variant">(không bắt buộc)</span>}</label>
     <div className={cn('overflow-hidden rounded-lg border bg-surface-container-lowest focus-within:ring-1 focus-within:ring-primary', invalid ? 'border-error' : 'border-outline-variant focus-within:border-primary')}>
-      <textarea id={row.key + '-notes'} rows={3} required minLength={4} maxLength={3000}
+      <textarea id={row.key + '-notes'} rows={3} required={standalone} minLength={standalone ? 4 : undefined} maxLength={3000}
         value={prompt} onChange={event => update({ prompt: event.target.value })}
         aria-invalid={invalid} aria-describedby={row.key + '-hint'}
         placeholder={row.style === 'podcast-cam-hung' ? 'Nhập nội dung hoặc chủ đề podcast…' : row.style === 'chinese-saying' ? 'Ví dụ: 6 câu tiếng Trung khi gọi món ở nhà hàng.' : 'Ví dụ: 5 câu trắc nghiệm HSK 1 về gia đình, kèm đáp án.'}
@@ -632,7 +634,9 @@ function SlideContent({ row, brief, update }: {
         <span className="ml-auto tabular-nums">{prompt.length}/3000</span>
       </div>
     </div>
-    <p id={row.key + '-hint'} className={invalid ? 'mt-1 text-xs text-error' : 'sr-only'}>Nhập ít nhất 4 ký tự cho nội dung slide.</p>
+    <p id={row.key + '-hint'} className={cn('mt-1 text-pretty text-xs', invalid ? 'text-error' : standalone ? 'sr-only' : 'text-on-surface-variant')}>
+      {invalid || standalone ? 'Nhập ít nhất 4 ký tự cho nội dung slide.' : 'Để trống nếu bạn muốn AI soạn kịch bản theo chủ đề từng bài. Bạn sẽ duyệt trước khi gửi iGenCut.'}
+    </p>
   </div>;
 }
 
@@ -999,7 +1003,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                 if (clip) patch(row.key, { clip, clipId: undefined });
               }} />
           </label>}
-          {mode === 'slide' ? <SlideContent row={row} brief={brief} update={fields => patch(row.key, fields)} /> : row.style === 'dao-ly' ? <div>
+          {mode === 'slide' ? <SlideContent standalone={standalone} row={row} brief={brief} update={fields => patch(row.key, fields)} /> : row.style === 'dao-ly' ? <div>
             <label className="mb-1.5 flex justify-between gap-2" htmlFor={row.key + '-notes'}>
               Lời thoại AI (bắt buộc)
               <span aria-hidden="true" className="tabular-nums">{row.notes.length}/3000</span>
@@ -1164,7 +1168,7 @@ function SlideReview({ campaign, row, close, approved }: {
         value={script} onChange={event => { setScript(event.target.value); setError(''); }}
         className="block w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm leading-6 text-on-surface focus:border-primary focus:outline-none" />
       <div id={id + '-hint'} className="mt-1 flex items-start justify-between gap-2 text-xs text-on-surface-variant">
-        <span>{valid ? 'Chỉ bài này được gửi đi dựng khi bạn duyệt.' : 'Nhập ít nhất 4 ký tự để duyệt.'}</span>
+        <span>{valid ? 'Duyệt để AI viết bài và iGenCut dựng video cùng lúc cho riêng bài này.' : 'Nhập ít nhất 4 ký tự để duyệt.'}</span>
         <span className="tabular-nums">{script.length}/3000</span>
       </div>
     </div>

@@ -810,7 +810,7 @@ export const campaignContentSheetService = {
         canonicalUpdates.marketingContentId = content._id;
         const keepDraftState = campaign.prepareInDraft && (slot.status === "awaiting_assets"
           || (slot.status === "ready_to_publish" && slot.platform !== "TikTok"));
-        canonicalUpdates.status = keepDraftState ? slot.status : "pending_approval";
+        canonicalUpdates.status = slot.awaitingIgenCut || keepDraftState ? slot.status : "pending_approval";
         canonicalUpdates.approvedBy = null;
         canonicalUpdates.approvedAt = null;
         canonicalUpdates.tiktokPublishOptions = null;
