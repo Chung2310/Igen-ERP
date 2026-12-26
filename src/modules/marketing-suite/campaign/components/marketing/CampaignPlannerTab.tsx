@@ -1,9 +1,10 @@
+import { packPlannerDraft, usePlannerAutosave, type DraftRecord, type PlannerSnapshot, type StudioWorkspace } from './campaignPlannerDraft';
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
 import { ConfirmDialog } from '../../../../../components/common/ConfirmDialog';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../student-management/lib/utils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, History, Loader2, Sparkles, Plus, X, Check, ArrowRight } from 'lucide-react';
+import { CalendarClock, History, Loader2, Plus, X, Check, ArrowRight } from 'lucide-react';
 import { socialIntegrationService, SocialIntegration } from '../../../shared/services/socialIntegrationService';
 import { CampaignStatus, marketingCampaignService, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
@@ -14,6 +15,7 @@ import CampaignPromptBox from './CampaignPromptBox';
 import { campaignWeeks } from './CampaignWeeks';
 import { studioMedium, defaultStudioPlan, type CampaignStudioPlan } from '../../../../../../shared/marketing-suite/campaign-studio';
 import { CampaignMediaOverview } from './CampaignMediaOverview';
+import { IgenAiIcon } from './CampaignMediaIllustrations';
 import { planNames, type StudioPlans } from './CampaignStudioPlanForm';
 import { CampaignStudioDialog } from './CampaignStudioDialog';
 import { CampaignCreateAction } from './CampaignCreateAction';
@@ -33,6 +35,7 @@ interface CampaignPlannerTabProps {
   userProfile?: {
     canUseAssistantVisualTools?: boolean;
     uid?: string;
+    companyCode?: string;
     id?: string;
     facebookIntegration?: {
       isConnected?: boolean;
@@ -82,24 +85,58 @@ const toDateInput = (date: Date) => getDateKeyInTimezone(date);
 const CAMPAIGNS_PER_PAGE = 20;
 const CAMPAIGN_RESEARCH_SOURCES = ['google', 'facebook', 'tiktok'];
 
-export default function CampaignPlannerTab({ userProfile, canUseMarketingTools = false }: CampaignPlannerTabProps) {
+export default function CampaignPlannerTab(props: CampaignPlannerTabProps) {
+  const id = props.userProfile?.uid || props.userProfile?.id;
+  return id ? <AccountPlanner key={JSON.stringify([props.userProfile?.companyCode, id])} {...props} /> : <Planner {...props} />;
+}
+
+function AccountPlanner(props: CampaignPlannerTabProps) {
+  const [record, setRecord] = useState<DraftRecord>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void marketingCampaignService.getPlannerDraft().then(result => {
+      if (!active) return;
+      if (result.snapshot && JSON.parse(result.snapshot)?.version !== 1) throw new Error('Phiên bản không hỗ trợ');
+      setRecord(result);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [attempt]);
+  if (failed) return <div className="p-4 text-sm text-on-surface">
+    <p role="alert">Không tải được bản nháp chiến dịch.</p>
+    <button type="button" className="mt-2 rounded-lg border border-outline px-3 py-2 hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"
+      onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Thử lại</button>
+  </div>;
+  if (!record) return <p role="status" className="p-4 text-sm text-on-surface-variant">Đang tải bản nháp…</p>;
+  return <Planner {...props} initial={record} />;
+}
+
+function Planner({ userProfile, canUseMarketingTools = false, initial }: CampaignPlannerTabProps & { initial?: DraftRecord }) {
+  const draft = useMemo<PlannerSnapshot | undefined>(() => initial?.snapshot ? JSON.parse(initial.snapshot) : undefined, [initial]);
+  const [missing, setMissing] = useState<string[]>(draft?.missing ?? []);
+  const [studioDraft, setStudioDraft] = useState<StudioWorkspace | undefined>(draft?.studioDraft);
+  const [accountsReady, setAccountsReady] = useState(!draft);
+
   const today = useMemo(() => toDateInput(new Date()), []);
   const earliestTime = Date.now() + 15 * 60_000;
   const defaultStart = Date.parse(today + 'T09:00:00+07:00') < earliestTime ? addDaysToDateKey(today, 1) : today;
   const nextWeek = addDaysToDateKey(defaultStart, 6);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(draft?.prompt ?? '');
   const [briefWarning, setBriefWarning] = useState<AbortController | null>(null);
   useEffect(() => () => briefWarning?.abort(), [briefWarning]);
-  const [startDate, setStartDate] = useState(defaultStart);
-  const [endDate, setEndDate] = useState(nextWeek);
-  const [postsPerDay, setPostsPerDay] = useState(1);
-  const [postingTimes, setPostingTimes] = useState(['09:00']);
-  const [customSchedule, setCustomSchedule] = useState<Record<string, string[]>>({});
-  const [showCustomSchedule, setShowCustomSchedule] = useState(false);
+  const [startDate, setStartDate] = useState(draft?.startDate ?? defaultStart);
+  const [endDate, setEndDate] = useState(draft?.endDate ?? nextWeek);
+  const [postsPerDay, setPostsPerDay] = useState(draft?.postsPerDay ?? 1);
+  const [postingTimes, setPostingTimes] = useState(draft?.postingTimes ?? ['09:00']);
+  const [customSchedule, setCustomSchedule] = useState<Record<string, string[]>>(draft?.customSchedule ?? {});
+  const [showCustomSchedule, setShowCustomSchedule] = useState(draft?.showCustomSchedule ?? false);
   const [integrations, setIntegrations] = useState<SocialIntegration[]>([]);
-  const [integrationIds, setIntegrationIds] = useState<Partial<Record<'Facebook' | 'TikTok' | 'Zalo', string[]>>>({});
-  const manuallySelectedIntegrations = useRef<Partial<Record<'Facebook' | 'TikTok' | 'Zalo', boolean>>>({});
-  const [selectedPlatforms, setSelectedPlatforms] = useState<Array<'Facebook' | 'TikTok' | 'Zalo'>>(['Facebook']);
+  const [integrationIds, setIntegrationIds] = useState<Partial<Record<'Facebook' | 'TikTok' | 'Zalo', string[]>>>(draft?.integrationIds ?? {});
+  const manuallySelectedIntegrations = useRef<Partial<Record<'Facebook' | 'TikTok' | 'Zalo', boolean>>>(
+    Object.fromEntries(Object.keys(draft?.integrationIds ?? {}).map(platform => [platform, true])),
+  );
+  const [selectedPlatforms, setSelectedPlatforms] = useState<Array<'Facebook' | 'TikTok' | 'Zalo'>>(draft?.selectedPlatforms ?? ['Facebook']);
   const selectedPlatform = selectedPlatforms[0] || 'Facebook';
   const hasSelectedPrimaryAccount = (integrationIds[selectedPlatform] || []).length > 0;
   const togglePlatform = (platform: 'Facebook' | 'TikTok' | 'Zalo') => {
@@ -113,32 +150,39 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const [loadingCampaigns, setLoadingCampaigns] = useState(true);
   const [campaigns, setCampaigns] = useState<MarketingCampaignSummary[]>([]);
   const qualityMode = 'premium';
-  const [publishMode, setPublishMode] = useState<'auto' | 'manual'>('auto');
-  const [isSinglePost, setSinglePost] = useState(false);
+  const [publishMode, setPublishMode] = useState<'auto' | 'manual'>(draft?.publishMode ?? 'auto');
+  const [isSinglePost, setSinglePost] = useState(draft?.isSinglePost ?? false);
   const [showChannels, setShowChannels] = useState(false);
-  const [studioTarget, setStudioTarget] = useState<number | null>(null);
-  const [studioImageRatio, setStudioImageRatio] = useState<'1:1' | '9:16' | '16:9'>('1:1');
+  const [studioTarget, setStudioTarget] = useState<number | null>(draft?.studioTarget ?? null);
+  const [studioImageRatio, setStudioImageRatio] = useState<'1:1' | '9:16' | '16:9'>(draft?.studioImageRatio ?? '1:1');
   const [studioCredits, setStudioCredits] = useState<Record<number, number>>({});
-  const [plansByLabel, setPlansByLabel] = useState<Record<string, CampaignStudioPlan>>({});
-  const [aiChoices, setAiChoices] = useState<Record<string, 'image' | 'video'>>({});
-  const [imageMode, setImageMode] = useState<'ai' | 'order'>('order');
-  const [setupStep, setSetupStep] = useState<'schedule' | 'media' | 'quick'>('schedule');
+  const [plansByLabel, setPlansByLabel] = useState<Record<string, CampaignStudioPlan>>(draft?.plansByLabel ?? {});
+  const [aiChoices, setAiChoices] = useState<Record<string, 'image' | 'video'>>(draft?.aiChoices ?? {});
+  const [imageMode, setImageMode] = useState<'ai' | 'order'>(draft?.imageMode ?? 'order');
+  const [setupStep, setSetupStep] = useState<'schedule' | 'media' | 'quick'>(draft?.setupStep ?? 'schedule');
   const quick = setupStep === 'quick';
-  const [textOnly, setTextOnly] = useState(false);
-  const [quickMedia, setQuickMedia] = useState<'1:1' | '9:16' | '16:9' | 'video'>('1:1');
-  const [videoDrafts,setVideoDrafts] = useState<VideoDraft[]>([]);
-  const [videoKey, setVideoKey] = useState<string>();
-  const [editingVideos, setEditingVideos] = useState<VideoDraft[] | null>(null);
-  const [pendingVideos, setPendingVideos] = useState<VideoDraft[] | null>(null);
-  const [showSetup, setShowSetup] = useState(false);
+  const [textOnly, setTextOnly] = useState(draft?.textOnly ?? false);
+  const [quickMedia, setQuickMedia] = useState<'1:1' | '9:16' | '16:9' | 'video'>(draft?.quickMedia ?? '1:1');
+  const [videoDrafts,setVideoDrafts] = useState<VideoDraft[]>(draft?.videoDrafts ?? []);
+  const [videoKey, setVideoKey] = useState<string | undefined>(draft?.videoKey);
+  const [editingVideos, setEditingVideos] = useState<VideoDraft[] | null>(draft?.editingVideos ?? null);
+  // Open the setup dialog before restoring its native video editor.
+  const [videoReady, setVideoReady] = useState(!draft?.editingVideos);
+  useEffect(() => {
+    if (videoReady) return;
+    const frame = requestAnimationFrame(() => setVideoReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, [videoReady]);
+  const [pendingVideos, setPendingVideos] = useState<VideoDraft[] | null>(draft?.pendingVideos ?? null);
+  const [showSetup, setShowSetup] = useState(draft?.showSetup ?? false);
   const [creationProgress, setCreationProgress] = useState('');
   const [creationError, setCreationError] = useState('');
   const creationStatusAction = useRef<HTMLButtonElement>(null);
   const restoreCreationFocus = useRef(false);
-  const [initialBrief, setInitialBrief] = useState('');
+  const [initialBrief, setInitialBrief] = useState(draft?.initialBrief ?? '');
   const [chatCampaign, setChatCampaign] = useState<MarketingCampaignSummary | null>(null);
   const chatLog = useRef<HTMLDivElement>(null);
-  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string; campaignId?: string; created?: boolean }>>([]);
+  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string; campaignId?: string; created?: boolean }>>(draft?.initialBrief && !quick ? [{ role: 'user', text: draft.initialBrief }] : []);
   const isTikTokCampaign = selectedPlatforms.includes('TikTok');
   const isTikTokOnly = selectedPlatforms.length === 1 && selectedPlatforms[0] === 'TikTok';
   const canUseLocalMockFacebookPage = typeof window !== 'undefined'
@@ -185,8 +229,24 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [sources, setSources] = useState<Record<number, PostSource>>({});
-  const [uploadedFiles, setUploadedFiles] = useState<PostFiles>({});
-  const [studioFiles, setStudioFiles] = useState<PostFiles>({});
+  const [uploadedFiles, setUploadedFiles] = useState<PostFiles>(draft?.uploadedFiles ?? {});
+  const [studioFiles, setStudioFiles] = useState<PostFiles>(draft?.studioFiles ?? {});
+  const packed = initial && !loading ? packPlannerDraft({
+    version: 1, prompt, initialBrief, selectedPlatforms, integrationIds, startDate, endDate, postsPerDay, postingTimes,
+    customSchedule, showCustomSchedule, publishMode, isSinglePost, showSetup, setupStep, quickMedia, textOnly, imageMode,
+    studioImageRatio, studioTarget, studioDraft, plansByLabel, aiChoices, videoDrafts, videoKey, editingVideos, pendingVideos,
+    uploadedFiles, studioFiles, missing,
+  }, sources, uploadedDocName) : undefined;
+  const autosave = usePlannerAutosave(initial, packed?.text ?? (loading ? undefined : null));
+  const draftNotice = initial && !loading && <div className="min-w-0 flex-1 text-pretty text-xs text-on-surface-variant">
+    <span role="status">{autosave}</span>
+    {packed?.needsFiles && !missing.length && <p>Tệp chưa tải lên cần chọn lại khi mở bản nháp.</p>}
+    {missing.length > 0 && <div className="mt-1 text-on-tertiary-container bg-tertiary-container rounded-lg p-2">
+      <p className="max-h-20 overflow-y-auto break-words">Cần chọn lại tệp chưa tải lên: {missing.join(', ')}</p>
+      <button type="button" className="min-h-9 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+        onClick={() => setMissing([])}>Đã kiểm tra tệp</button>
+    </div>}
+  </div>;
   const assigned = mediaAssignments(uploadedFiles, studioFiles, videoDrafts, pendingVideos);
 
   // Pagination states
@@ -322,6 +382,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
         .filter((item) => item.isConnected && (item.platform === 'Facebook' || item.platform === 'TikTok' || (item.platform === 'Zalo' && !!item._id)))
         .sort((first, second) => String(first._id || '').localeCompare(String(second._id || '')));
       setIntegrations(connected);
+      setAccountsReady(true);
     }).catch(() => {
       if (active) setIntegrations([]);
     });
@@ -329,6 +390,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   }, []);
 
   useEffect(() => {
+    if (!accountsReady) return;
     setIntegrationIds((current) => {
       const next = { ...current };
       let changed = false;
@@ -367,7 +429,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       }
       return changed ? next : current;
     });
-  }, [integrations, selectedPlatforms, userProfile?.facebookIntegration?.isConnected, canUseLocalMockFacebookPage, canUseLocalMockTikTokAccount]);
+  }, [accountsReady, integrations, selectedPlatforms, userProfile?.facebookIntegration?.isConnected, canUseLocalMockFacebookPage, canUseLocalMockTikTokAccount]);
 
   useEffect(() => {
     setLoadingCampaigns(true);
@@ -571,6 +633,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   };
 
   const startNewConversation = () => {
+    setMissing([]);
+    setStudioDraft(undefined);
+    setStudioTarget(null);
+    setEditingVideos(null);
+    setTextOnly(false);
+    setShowCustomSchedule(false);
+    setSetupStep('schedule');
     setPendingVideos(null);
 
     setVideoDrafts([]);
@@ -849,6 +918,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const handleCreateCampaign = async (input: Parameters<typeof marketingCampaignService.create>[0]) => {
     if (loading) return;
     setCreationError('');
+    if (missing.length) return toast.warning('Hãy kiểm tra danh sách tệp cần chọn lại trước khi tạo chiến dịch.');
     if (!initialBrief.trim()) return toast.warning('Vui lòng nhập mục tiêu hoặc brief chiến dịch.');
     if ((!isSinglePost && !dayCount) || totalPosts > 450) return toast.warning('Chiến dịch phải có ngày hợp lệ và tối đa 450 bài.');
     if (Object.keys(postFiles).some(key => Number(key) > (isSinglePost ? 1 : totalPosts))) return toast.warning('Có bài đã chọn tệp nằm ngoài lịch. Hãy kiểm tra lại bước chọn media.');
@@ -941,6 +1011,8 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
           ? ' Bạn cần bổ sung video và xác nhận trước khi đăng lên TikTok.'
           : ' Bạn cần xác nhận video trước khi đăng lên TikTok.';
       }
+      setMissing([]);
+      setStudioDraft(undefined);
       setCampaigns(current => [campaign, ...current]);
       setVideoDrafts([]);
       setPendingVideos(null);
@@ -1089,10 +1161,10 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       setEditingVideos(rows.map(row => row === existing ? { ...row, file: videoSource(target) } : row));
     } else setEditingVideos(added ? [...rows, added] : rows);
   }
-  function uploadButton(post: number, chooseSource?: () => void) {
+  function uploadButton(post: number, chooseSource?: () => void, visualCard?: boolean) {
     return <CampaignPostFiles chooseSource={chooseSource} post={post} label={studioPosts[post - 1]}
       platform={selectedPlatforms[(post - 1) % selectedPlatforms.length]} value={uploadedFiles}
-      change={setUploadedFiles} locked={assigned.uploadLocks.get(post)} disabled={loading} />;
+      change={setUploadedFiles} locked={assigned.uploadLocks.get(post)} disabled={loading} visualCard={visualCard} />;
   }
   function saveVideoEditor() {
     if (!editingVideos) return;
@@ -1114,16 +1186,16 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     </label>}
     {pendingVideos && <button type="button" className="min-h-10 text-sm font-medium text-on-surface underline underline-offset-2"
       onClick={() => openVideoEditor()} disabled={loading}>Tiếp tục bản nháp video ({pendingVideos.length})</button>}
-    {studioTarget !== null && <CampaignStudioDialog sources={sources} initialPost={studioTarget} singlePost={isSinglePost} posts={studioPosts} platforms={selectedPlatforms}
+    {studioTarget !== null && <CampaignStudioDialog draft={studioDraft} onDraft={setStudioDraft} autosave={autosave} sources={sources} initialPost={studioTarget} singlePost={isSinglePost} posts={studioPosts} platforms={selectedPlatforms}
       credits={studioCredits} canUseVisualTools={userProfile?.canUseAssistantVisualTools} plans={customPlans} fill={imageMode === 'ai'} ratio={studioImageRatio} types={aiMediaTypes} files={studioFiles} locked={studioLocks} canUseMarketingTools={canUseMarketingTools}
-      close={() => setStudioTarget(null)}
+      close={() => { setStudioDraft(undefined); setStudioTarget(null); }}
       apply={(types, ratio, files, plans = {}, fill, stayOpen) => {
         setImageMode((isSinglePost ? files[1]?.length || plans[1] : fill) ? 'ai' : 'order');
         setPlansByLabel(Object.fromEntries(Object.values(plans).map(plan => [studioPosts[plan.post - 1], plan])));
         setStudioFiles(files);
         setStudioImageRatio(ratio);
         setAiChoices(Object.fromEntries(studioPosts.map((label, i) => [label, types[i]])));
-        if (!stayOpen) setStudioTarget(null);
+        if (!stayOpen) { setStudioDraft(undefined); setStudioTarget(null); }
       }}
       />}
     {Object.keys(uploadedFiles).map(Number).filter(post => post > studioPosts.length).map(post =>
@@ -1221,6 +1293,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest">
         <section className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 pt-5 sm:px-8 sm:pb-5 sm:pt-6', chatMessages.length === 0 ? 'campaign-chat-home-canvas' : 'bg-surface-container-lowest')}>
           <div className="mb-3 flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {!showSetup && draftNotice}
             <button
               type="button"
               onClick={startNewConversation}
@@ -1286,7 +1359,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
               return (
                 <article key={index} className="flex items-start gap-3 text-sm leading-6 text-on-surface">
                   <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-                    <Sparkles size={18} aria-hidden="true" />
+                    <IgenAiIcon size={18} />
                   </span>
                   <div className="min-w-0 max-w-2xl space-y-2 break-words">
                     <h3 className="pt-1 font-semibold">iGen AI</h3>
@@ -1323,7 +1396,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
 
       </div>
 
-      {editingVideos && <CampaignVideoEditor allowMissingSource sourceForPost={videoSource} imageForPost={imageSource} initialKey={videoKey} rows={editingVideos} locked={assigned.videoLocks} labels={studioPosts} brief={initialBrief} busy={loading}
+      {videoReady && editingVideos && <CampaignVideoEditor allowMissingSource sourceForPost={videoSource} imageForPost={imageSource} initialKey={videoKey} onActiveChange={setVideoKey} autosave={autosave} rows={editingVideos} locked={assigned.videoLocks} labels={studioPosts} brief={initialBrief} busy={loading}
         change={rows => setEditingVideos(rows.map(row => {
           const slideImage = imageSource(Number(row.targets.split(',')[0]));
           return row.slideImage === slideImage ? row : {...row, slideImage, preferImage:!!slideImage};
@@ -1332,13 +1405,14 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
         cancel={() => { setPendingVideos(null); setEditingVideos(null); }} />}
       {showSetup && <MarketingDialog open labelledBy="campaign-setup-title" onClose={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} className="p-2 sm:p-4">
         <section className={cn('max-h-full w-full overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary',
-          'flex flex-col', showTimeline ? 'max-w-4xl' : 'max-w-2xl')}>
-          <header className="shrink-0 space-y-4 border-b border-outline-variant p-4 sm:px-6">
+          'flex flex-col', !quick ? 'max-w-4xl' : 'max-w-2xl')}>
+          <header className={cn('shrink-0 border-b border-outline-variant p-4 sm:px-6', showTimeline ? 'space-y-3 py-3' : 'space-y-4')}>
             <div className="flex items-center justify-between gap-3">
               <h2 id="campaign-setup-title" className="text-balance text-lg font-semibold">{quick ? (isSinglePost ? 'Thiết lập nhanh · Một bài' : 'Thiết lập nhanh · Nhiều bài') : isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}</h2>
               <button type="button" onClick={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"><X size={18} aria-hidden="true" /></button>
             </div>
-            {!quick && <ol aria-label="Các bước thiết lập" className="flex gap-2">
+            {draftNotice}
+            {!quick && activeSetupSteps.length > 1 && <ol aria-label="Các bước thiết lập" className="flex gap-2">
               {activeSetupSteps.map((step, index) => (
                 <li key={step} aria-current={step === setupStep ? 'step' : undefined}
                   className={cn('flex flex-1 items-center gap-1.5 border-b-2 pb-2 text-xs font-medium sm:gap-2 sm:text-sm',
@@ -1474,7 +1548,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                 weeks={mediaWeeks()} schedule={schedule} platforms={selectedPlatforms} upload={uploadButton}
                 locked={assigned.studioLocks}
                 posts={studioPosts} owners={assigned.owners} files={postFiles} plans={studioPlans} custom={customPlans}
-                credits={studioCredits} busy={loading} single={isSinglePost} openStudio={setStudioTarget} editVideo={openVideoEditor}
+                credits={studioCredits} busy={loading} single={isSinglePost} textOnly={textOnly} openStudio={setStudioTarget} editVideo={openVideoEditor}
                 remove={post => {
                   const update = uploadedFiles[post] ? setUploadedFiles : setStudioFiles;
                   update(current => { const next = { ...current }; delete next[post]; return next; });
@@ -1499,8 +1573,9 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                 <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-primary"
                   onChange={event => setTextOnly(event.target.checked)} />
                 {isSinglePost ? 'Chỉ đăng văn bản trên Facebook' : (
-                  <span className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="flex flex-wrap items-baseline gap-x-1.5">
                     <span>Chỉ đăng văn bản</span>
+                    <span aria-hidden="true" className="text-outline">·</span>
                     <span className="text-xs text-on-surface-variant">Bài Facebook chưa có ảnh/video</span>
                   </span>
                 )}
@@ -1508,13 +1583,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
             )}
             <div className={cn('flex items-center justify-between gap-2', showTimeline && 'flex-wrap [&>div:last-child]:ml-auto')}>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => loading ? hideSetupDuringCreation() : quick || currentSetupStepIndex === 0 ? closeSetup() : setSetupStep('schedule')}
+                {(loading || (!quick && currentSetupStepIndex > 0)) && <button type="button" onClick={() => loading ? hideSetupDuringCreation() : setSetupStep('schedule')}
                   className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
-                  {loading ? 'Ẩn' : quick ? 'Đóng' : 'Quay lại'}
-                </button>
+                  {loading ? 'Ẩn' : 'Quay lại'}
+                </button>}
                 {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
-                  <Sparkles size={16} aria-hidden="true" />Tạo nội dung AI hàng loạt
+                  className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-on-surface hover:bg-primary/15 disabled:opacity-50">
+                  <IgenAiIcon size={16} className="text-primary" />Tạo nội dung AI hàng loạt
                 </button>}
               </div>
               {setupStep !== 'schedule' ? (
@@ -1660,7 +1735,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
           failed: 'Thất bại',
           cancelled: 'Đã hủy',
           skipped: 'Đã bỏ qua',
-          retrying: 'AI đang thử lại tác vụ...',
+          retrying: 'AI đang viết bài...',
           needs_attention: 'Cần chú ý',
         }}
         onActivate={async (campaignId) => {

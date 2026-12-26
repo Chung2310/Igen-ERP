@@ -26,9 +26,10 @@ export function CampaignTimeline({ weeks, labels, onDayChange, children }: {
   const clock = new Intl.DateTimeFormat('vi-VN', {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: weeks.timezone || 'Asia/Ho_Chi_Minh',
   });
+  const hideSidebar = weeks.sorted.length === 1 && !weeks.day && approvals.size === 0;
   return (
     <div className="flex min-w-0 flex-col items-start gap-4 md:flex-row lg:gap-6">
-      <aside aria-label="Lịch đăng trong ngày" className="w-full shrink-0 space-y-3 md:sticky md:top-0 md:w-56 lg:w-64">
+      {!hideSidebar && <aside aria-label="Lịch đăng trong ngày" className="w-full shrink-0 space-y-3 md:sticky md:top-0 md:w-56 lg:w-64">
         {approvals.size > 0 && (
           <div className="rounded-lg border border-tertiary bg-tertiary-container px-3 py-2 text-sm text-on-tertiary-container">
             <p role="status" className="text-pretty font-semibold tabular-nums">{approvals.size} bài chờ duyệt trong chiến dịch</p>
@@ -82,8 +83,8 @@ export function CampaignTimeline({ weeks, labels, onDayChange, children }: {
             );
           })}
         </ol>
-      </aside>
-      <div className="w-full min-w-0 flex-1">
+      </aside>}
+      <div className={cn('w-full min-w-0 flex-1', hideSidebar && 'mx-auto max-w-3xl')}>
         {weeks.active ? children : (
           <p role="status" className="py-12 text-pretty text-center text-sm text-on-surface-variant">
             {weeks.day ? 'Ngày này chưa có bài viết. Hãy chọn ngày khác.' : 'Chiến dịch chưa có bài viết.'}

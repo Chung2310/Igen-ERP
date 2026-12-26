@@ -1,8 +1,9 @@
+import type { StudioWorkspace } from './campaignPlannerDraft';
 import { sourceForPosting, type PostSource } from './CampaignPostSource';
 import { studioMedium } from '../../../../../../shared/marketing-suite/campaign-studio';
 import { planNames, StudioReferenceImages, type StudioPlans } from './CampaignStudioPlanForm';
 import type { PostLocks } from './campaignMediaAssignments';
-import { lazy, Suspense, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { StyledSelect } from '../../../../../components/common/StyledSelect';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '../../../../student-management/lib/utils';
@@ -40,6 +41,9 @@ export function CampaignStudioDialog(props: {
   locked?: PostLocks;
   posts: string[]; platforms: string[]; types: Medium[]; ratio: Ratio; files: PostFiles;
   initialPost?: number;
+  draft?: StudioWorkspace;
+  onDraft?: (draft: StudioWorkspace) => void;
+  autosave?: string;
   sources?: Record<number, PostSource>;
   singlePost: boolean; canUseVisualTools?: boolean; credits?: Record<number, number>;
   canUseMarketingTools: boolean; close: () => void;
@@ -47,31 +51,39 @@ export function CampaignStudioDialog(props: {
   fill?: boolean;
   apply: (types: Medium[], ratio: Ratio, files: PostFiles, plans?: StudioPlans, fill?: boolean, stayOpen?: boolean) => void;
 }) {
+  const { draft, onDraft, autosave } = props;
   const title = useId();
   const toolTitle = useId();
-  const [plans, setPlans] = useState<StudioPlans>(props.plans || {});
+  const [plans, setPlans] = useState<StudioPlans>(draft?.plans || props.plans || {});
   const { ratio, fill = false } = props;
-  const [types, setTypes] = useState(() => props.types.map((type, i) => {
+  const [types, setTypes] = useState(() => draft?.types ?? props.types.map((type, i) => {
     const first = props.files[i + 1]?.[0];
     return first && props.platforms[i % props.platforms.length] === 'Facebook'
       ? fileType(first) === 'video' ? 'video' as const : 'image' as const : type;
   }));
   const [index, setIndex] = useState(() => {
+    if (draft && props.posts[draft.index]) return draft.index;
     if (props.initialPost && props.posts[props.initialPost - 1]) return props.initialPost - 1;
     const free = props.posts.findIndex((_, i) => !props.locked?.has(i + 1) && !props.files[i + 1]?.length && !plans[i + 1]);
     return free >= 0 ? free : Math.max(0, props.posts.findIndex((_, i) => !props.locked?.has(i + 1)));
   });
   const bulk = !props.singlePost && props.initialPost === 0;
-  const [overrides, setOverrides] = useState(new Set<number>());
-  const [templatePost, setTemplatePost] = useState<number>();
-  const [toolKind, setToolKind] = useState<Medium>('image');
+  const [overrides, setOverrides] = useState(new Set<number>(draft?.overrides));
+  const [templatePost, setTemplatePost] = useState<number | undefined>(draft?.templatePost);
+  const [toolKind, setToolKind] = useState<Medium>(draft?.toolKind ?? 'image');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [files, setFiles] = useState(props.files);
-  const [studio, setStudio] = useState<number | null>(null);
+  const [files, setFiles] = useState(draft?.files ?? props.files);
+  const [studio, setStudio] = useState<number | null>(draft?.toolId ? index : null);
   const [picker, setPicker] = useState<number | null>(null);
   const [tool, setTool] = useState('');
-  const [directToolId, setDirectToolId] = useState<string | null>(null);
+  const [directToolId, setDirectToolId] = useState<string | null>(draft?.toolId ?? null);
+  const [scratch, setScratch] = useState<StudioWorkspace['scratch']>(draft?.scratch);
+  useEffect(() => {
+    onDraft?.({ index, plans, types, files, templatePost, overrides: [...overrides], toolKind,
+      toolId: studio === null ? undefined : directToolId ?? undefined,
+      scratch: studio === null ? undefined : scratch });
+  }, [onDraft, index, plans, types, files, templatePost, overrides, toolKind, studio, directToolId, scratch]);
   const post = index + 1;
   const platform = props.platforms[index % props.platforms.length];
   const locked = props.locked?.get(post);
@@ -151,9 +163,10 @@ export function CampaignStudioDialog(props: {
     }
   }
   return <MarketingDialog open labelledBy={title} onClose={props.close} className="p-2 sm:p-4">
-    <section className="flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl">
+    <section className={cn('flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl max-w-5xl')}>
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-outline-variant p-3 sm:px-5">
         <h2 id={title} className="text-balance text-lg font-semibold">AI Studio</h2>
+        {autosave && <span role="status" className="text-pretty text-xs text-on-surface-variant">{autosave}</span>}
         <button type="button" aria-label="Đóng AI Studio" onClick={props.close} className={action}>
           <X size={18} aria-hidden="true" />
         </button>
@@ -170,7 +183,7 @@ export function CampaignStudioDialog(props: {
           <ChevronRight size={16} aria-hidden="true" />
         </button>
       </div>}
-      <div key={post} className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">
+      <div key={post} className="min-h-0 overflow-y-auto overscroll-contain p-4">
         {locked ? <p role="status" className="text-pretty text-sm">
           Bài {post} · {locked}. {source?.kind === 'video' && !source.reference ? 'Chọn video tối đa 15 MB để dùng AI.' : 'Gỡ trong mục đã gán trước khi chọn media khác.'}
         </p> : attached.length ? <div className="space-y-3">
@@ -199,6 +212,7 @@ export function CampaignStudioDialog(props: {
             videoSourceMime={source?.kind === 'video' ? source.reference?.mime : undefined}
             onSelect={chosen => {
               setToolKind(chosen.category === 'Video' ? 'video' : 'image');
+              setScratch(undefined);
               setDirectToolId(chosen.id);
               setTool(chosen.title);
               setError('');
@@ -212,13 +226,13 @@ export function CampaignStudioDialog(props: {
       </footer>}
     </section>
     {studio !== null && <MarketingDialog open labelledBy={toolTitle} onClose={() => { if (!saving) setStudio(null); }} className="p-2 sm:p-4">
-      <section className={cn('flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-surface-container-lowest text-on-surface', tool && 'h-full')}>
+      <section className={cn('flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-surface-container-lowest text-on-surface', props.singlePost ? 'max-w-4xl' : 'max-w-6xl', tool && 'h-full')}>
         <header className="flex items-center justify-between gap-2 border-b border-outline-variant p-3">
           <h3 id={toolTitle} className="text-balance font-semibold">Bài {studio + 1} · {tool || (types[studio] === 'image' ? 'Chọn công cụ tạo ảnh' : 'Chọn công cụ tạo video')}</h3>
           <button type="button" className={action} disabled={saving} aria-label="Đóng công cụ" onClick={() => setStudio(null)}><X size={18} aria-hidden="true" /></button>
         </header>
         <Suspense fallback={<p className="p-4 text-sm" role="status">Đang mở công cụ…</p>}>
-          <StudioPostContext.Provider value={{ batch: { post, current: appliedPlans[post], source: source?.reference, save: savePlan }, prompt: '',
+          <StudioPostContext.Provider value={{ batch: { post, current: scratch ?? appliedPlans[post], onDraft: setScratch, source: source?.reference, save: savePlan }, prompt: '',
             vertical: props.platforms[studio % props.platforms.length] === 'TikTok', select: selectResult }}>
             <Studio canUseVisualTools={props.canUseVisualTools} campaignMedia campaignKind={toolKind} canUseMarketingTools={props.canUseMarketingTools}
               initialToolRequest={directToolId ? { toolId: directToolId, requestId: 1 } : undefined}

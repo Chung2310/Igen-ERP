@@ -565,7 +565,7 @@ function RenderMachinePicker({ machine, select, pairingControls, connection }: {
   const matches = devices?.filter(item => normalizeSearch(item.name).includes(normalizeSearch(query.trim()))) ?? [];
   const option = 'flex w-full min-w-0 items-center gap-3 rounded-lg border border-outline-variant p-3 text-left text-sm hover:bg-surface-container-low aria-pressed:border-primary aria-pressed:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary';
   return <div>
-    <span className="mb-1.5 block text-xs text-on-surface-variant">Máy dựng iGenCut</span>
+    <span className="mb-1.5 block text-xs text-on-surface-variant">Thiết bị dựng iGenCut</span>
     <button type="button" aria-haspopup="dialog" aria-expanded={open} className={option}
       onClick={() => { setQuery(''); setOpen(true); }}>
       <Monitor size={18} className="shrink-0 text-primary" aria-hidden="true" />
@@ -578,7 +578,7 @@ function RenderMachinePicker({ machine, select, pairingControls, connection }: {
     {!machine && !online.length && !!devices?.length && <p role="status" className="mt-1 text-pretty text-xs text-on-surface-variant">Chưa có máy trực tuyến. Chọn máy để xem các mẫu đã đồng bộ.</p>}
     {!machine && online.length > 1 && <p className="mt-1 text-pretty text-xs text-on-surface-variant">Tổng hợp mẫu từ {online.length} máy trực tuyến.</p>}
     {machine?.online === false && <p role="status" className="mt-1 text-pretty text-xs text-error">Máy ngoại tuyến. Bạn có thể xem mẫu đã đồng bộ hoặc chọn máy khác để dựng.</p>}
-    <ErpModal native isOpen={open} title="Chọn máy dựng iGenCut" maxWidth="max-w-lg" onClose={() => setOpen(false)}>
+    <ErpModal native isOpen={open} title="Chọn thiết bị dựng iGenCut" maxWidth="max-w-lg" onClose={() => setOpen(false)}>
       <input type="search" aria-label="Tìm tên hoặc mã máy" placeholder="Tìm tên hoặc mã máy" value={query}
         onChange={event => setQuery(event.target.value)}
         className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" />
@@ -810,19 +810,6 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               onChange={nextValue => patch(row.key, { targets: nextValue })}
             />
           </div>}
-          {!row.finished && (
-            <RenderMachinePicker connection={connection} pairingControls={pairingControls} machine={row.machine}
-              select={item => {
-                const next = deviceStyles(devices ?? [], item?.device);
-                const sameMode = next.filter(entry => Boolean(entry.fromText) === Boolean(style?.fromText));
-                const template = (row.slideImage ? sameMode.find(entry => entry.openingImage) : undefined) ?? sameMode.find(entry => entry.id === row.style) ?? sameMode[0] ?? (!videoSourceOnly ? next[0] : undefined);
-                patch(row.key, {
-                  machine: item && { device: item.device, name: item.name, online: item.online, version: item.version },
-                  style: template?.id ?? row.style, template, unavailable: !template,
-                  ...(template?.id !== row.style ? { clip: undefined, clipId: undefined } : {}),
-                });
-              }} />
-          )}
           {!videoSourceOnly && <fieldset className="min-w-0 space-y-2">
             <legend className="sr-only">Cách tạo video {i + 1}</legend>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-container-low p-1">
@@ -912,8 +899,8 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-on-surface">{row.file ? 'Video đã chọn' : 'Tải video từ thiết bị'}</span>
-                    <span id={`render-source-help-${row.key}`} className="block min-w-0 text-xs text-on-surface-variant">
-                      {row.file ? <MediaFileName name={row.file.name} /> : (row.finished ? 'Chọn nhiều tệp · Tối đa 200 MB/tệp' : 'MP4, MOV, WebM · Tối đa 100 MB')}
+                    <span id={`render-source-help-${row.key}`} className="block min-w-0 truncate text-xs text-on-surface-variant">
+                      {row.file ? <MediaFileName name={row.file.name} /> : (row.finished ? 'Chọn nhiều tệp · Tối đa 200\u00A0MB/tệp' : 'MP4, MOV, WebM · Tối đa 100\u00A0MB')}
                     </span>
                   </span>
                 </label>
@@ -955,8 +942,9 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                 aria-haspopup="dialog"
                 aria-expanded={stylePickerFor === row.key}
                 onClick={() => { setStyleSearch(''); setStylePickerFor(row.key); }}
-                className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-left text-on-surface hover:bg-surface-container-low focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-left text-on-surface hover:bg-surface-container-low focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary"
               >
+                {style && <StyleThumbnailPreview style={style} />}
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs text-on-surface-variant">{style?.category || 'Thư viện iGenCut'}</span>
                   <span className="block text-balance font-medium">{style?.name || row.style}</span>
@@ -966,7 +954,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
             </div>}
           </div>
           {row.finished ? <FinishedPreview row={row} /> : <>
-            {activeKey && style && <details key={style.id} className="text-xs"
+            {activeKey && style && <details key={style.id} className="group text-xs"
               onToggle={event => {
                 const details = event.currentTarget;
                 const video = details.querySelector('video');
@@ -979,7 +967,10 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                   try { video.pause(); } catch { /* jsdom */ }
                 }
               }}>
-              <summary className="cursor-pointer py-1 font-medium text-on-surface-variant focus-visible:outline-2 focus-visible:outline-primary">Xem trước mẫu {style.name}</summary>
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 py-1 font-medium text-on-surface-variant hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                <ChevronRight size={14} aria-hidden="true" className="shrink-0 group-open:rotate-90" />
+                Xem trước mẫu {style.name}
+              </summary>
               <div className="mt-2 flex items-start gap-3">
                 <div className="w-32 shrink-0">
                   {style.imageOnly ? style.noPoster ? null : <img src={stylePoster(style)} alt={style.name} className="w-full rounded-lg" /> :
@@ -989,6 +980,17 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                 <p className="text-pretty text-on-surface-variant">{style.description}</p>
               </div>
             </details>}
+            <RenderMachinePicker connection={connection} pairingControls={pairingControls} machine={row.machine}
+              select={item => {
+                const next = deviceStyles(devices ?? [], item?.device);
+                const sameMode = next.filter(entry => Boolean(entry.fromText) === Boolean(style?.fromText));
+                const template = (row.slideImage ? sameMode.find(entry => entry.openingImage) : undefined) ?? sameMode.find(entry => entry.id === row.style) ?? sameMode[0] ?? (!videoSourceOnly ? next[0] : undefined);
+                patch(row.key, {
+                  machine: item && { device: item.device, name: item.name, online: item.online, version: item.version },
+                  style: template?.id ?? row.style, template, unavailable: !template,
+                  ...(template?.id !== row.style ? { clip: undefined, clipId: undefined } : {}),
+                });
+              }} />
             {style?.requiresClip && <label className={sourceButtonClass(Boolean(row.clip))}>
               <Upload size={18} aria-hidden="true" className="shrink-0 text-primary" />
               <span className="min-w-0">

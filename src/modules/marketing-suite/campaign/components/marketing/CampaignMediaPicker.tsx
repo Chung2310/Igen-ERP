@@ -123,7 +123,7 @@ export function CampaignMediaPicker({ queueOnSave, chooseSource, title, videoOnl
   return <MarketingDialog open labelledBy={id} onClose={() => { if (!saving) onClose(); }} className="p-2 sm:p-4">
     <section onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
       onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
-      className="flex h-full max-h-176 w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-xl">
+      className="flex h-full max-h-176 w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-xl">
       <header className="flex items-center gap-3 px-4 py-3 sm:px-6 sm:py-4">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Images size={21} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">

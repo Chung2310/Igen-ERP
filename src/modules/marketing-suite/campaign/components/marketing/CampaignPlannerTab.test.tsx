@@ -23,6 +23,8 @@ const estimateAi = vi.hoisted(() => vi.fn(async (_input: import('../../services/
   imageCalls: 0, captionCalls: 0, estimatedCalls: 59, estimatedCredits: 59, usesCredits: false, maximumCalls: 101, remaining: 80,
 })));
 const historyApi = vi.hoisted(() => ({
+  getPlannerDraft: vi.fn<() => Promise<{revision:number; snapshot:string|null}>>(),
+  savePlannerDraft: vi.fn<(revision:number, snapshot:string|null) => Promise<{revision:number}>>(),
   list: vi.fn<() => Promise<unknown>>().mockResolvedValue({ campaigns: [], pagination: { totalPages: 1, total: 0, page: 1 } }),
   remove: vi.fn(),
 }));
@@ -372,7 +374,7 @@ it('sets the schedule before media and keeps daily overrides when returning', as
   expect(screen.getByText('8 bài đăng')).toBeTruthy();
   fireEvent.click(screen.getByText('Chọn ảnh và video'));
   expect(screen.queryByText('8 bài · 7 ngày')).toBeNull();
-  expect(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2').closest('li')?.textContent).toContain('11:00');
+  expect(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2').closest('li')?.textContent).toContain('11:00');
   expect(screen.queryByText('Sửa lịch')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
   expect(screen.getByText('8 bài đăng')).toBeTruthy();
@@ -487,7 +489,7 @@ it.each(['single', 'campaign'] as const)('posts the dropped file directly in %s 
   openSetup(undefined, mode);
   if (mode === 'campaign') fireEvent.click(screen.getByText('Chọn ảnh và video'));
   const photo = new File(['image'], 'photo.png', { type: 'image/png' });
-  fireEvent.drop(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 1'), { dataTransfer: { files: [photo] } });
+  fireEvent.drop(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 1'), { dataTransfer: { files: [photo] } });
   await screen.findByLabelText('Đổi tệp gốc bài 1');
   expect(screen.queryByText('Dùng tệp này')).toBeNull();
   expect(copy).not.toHaveBeenCalled();
@@ -503,7 +505,7 @@ it.each(['single', 'campaign'] as const)('posts the dropped file directly in %s 
 it('uses a dropped photo as a single-post AI reference and keeps it visible after saving', async () => {
   openSetup(undefined, 'single');
   const photo = new File(['image'], 'coffee.png', { type: 'image/png' });
-  fireEvent.drop(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 1'), { dataTransfer: { files: [photo] } });
+  fireEvent.drop(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 1'), { dataTransfer: { files: [photo] } });
   await screen.findByLabelText('Đổi tệp gốc bài 1');
   fireEvent.click(screen.getByLabelText('Dựng video cho bài 1'));
   expect(screen.getByRole<HTMLInputElement>('radio',{name:'Tạo video slide'}).checked).toBe(true);
@@ -558,7 +560,7 @@ it('applies the same AI settings across weeks while keeping each post’s refere
     fireEvent.click(screen.getByLabelText('Chọn ngày ' + new Intl.DateTimeFormat('vi-VN').format(new Date(2030, 3, 9))));
     fireEvent.click(screen.getByText('Chọn ảnh và video'));
     const file = new File(['coffee'], 'coffee.png', { type: 'image/png' });
-    fireEvent.drop(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2'), { dataTransfer: { files: [file] } });
+    fireEvent.drop(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2'), { dataTransfer: { files: [file] } });
     await screen.findByLabelText('Đổi tệp gốc bài 2');
     fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
     fireEvent.click(screen.getByText('Tạo hình ảnh'));
@@ -595,8 +597,8 @@ it('groups posts by seven calendar days and navigates across weeks in Studio', (
     fireEvent.click(screen.getByText('Áp dụng'));
     fireEvent.click(screen.getByText('Chọn ảnh và video'));
     fireEvent.click(screen.getByRole('button', { name: /Tuần 2 .*08\/04 – 09\/04/ }));
-    expect(screen.queryByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 8')).toBeNull();
-    expect(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 9')).toBeTruthy();
+    expect(screen.queryByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 8')).toBeNull();
+    expect(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 9')).toBeTruthy();
     fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
     for (let i = 1; i < 9; i++) fireEvent.click(screen.getByLabelText('Bài sau'));
     expect(screen.getByLabelText('Chọn bài đăng').textContent).toContain('Bài 9');
@@ -614,7 +616,7 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   } as import('../../../../../types/resource').ResourceItem)));
   openSetup();
   fireEvent.click(screen.getByText('Chọn ảnh và video'));
-  fireEvent.click(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 1'));
+  fireEvent.click(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 1'));
   fireEvent.click(await screen.findByText('upload.jpg'));
   fireEvent.click(screen.getByText('Xác nhận'));
   await screen.findByLabelText('Sửa tệp cho bài 1');
@@ -627,7 +629,7 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   fireEvent.click(screen.getByLabelText('Bài sau'));
   expect(screen.queryByLabelText('Gắn tệp cho bài 2')).toBeNull();
   fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
-  fireEvent.click(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2'));
+  fireEvent.click(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2'));
   fireEvent.click(await screen.findByText('studio.jpg'));
   fireEvent.click(screen.getByText('Xác nhận'));
   await screen.findByLabelText('Sửa tệp cho bài 2');
@@ -791,7 +793,7 @@ it('keeps the saved image reference visible in Studio and on the correct campaig
   openSetup();
   fireEvent.click(screen.getByText('Chọn ảnh và video'));
   const image = new File(['image'], 'coffee.png', { type: 'image/png' });
-  fireEvent.drop(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2'), { dataTransfer: { files: [image] } });
+  fireEvent.drop(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2'), { dataTransfer: { files: [image] } });
   await screen.findByLabelText('Đổi tệp gốc bài 2');
   fireEvent.click(screen.getByLabelText('Nhờ AI tạo cho bài 2'));
   fireEvent.click(screen.getByText('Tạo hình ảnh'));
@@ -826,10 +828,10 @@ it('uses the dropped image only on the intended post and stages it after confirm
   openSetup();
   fireEvent.click(screen.getByText('Chọn ảnh và video'));
   const image = new File(['image'], 'coffee.png', { type: 'image/png' });
-  fireEvent.drop(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2'), { dataTransfer: { files: [image] } });
+  fireEvent.drop(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2'), { dataTransfer: { files: [image] } });
   expect(screen.queryByText('Lưu tệp')).toBeNull();
   await screen.findByLabelText('Đổi tệp gốc bài 2');
-  expect(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 1')).toBeTruthy();
+  expect(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 1')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Nhờ AI tạo cho bài 2'));
   fireEvent.click(screen.getByText('Tạo video'));
   expect((await screen.findByAltText('Ảnh tham chiếu 1')).getAttribute('src')).toMatch(/^data:image/);
@@ -854,7 +856,7 @@ it('keeps a saved source after cancelling a replacement and preselects it for ed
   fireEvent.click(screen.getByText('Chọn ảnh và video'));
   const video = new File(['clip'], 'source.mp4', { type: 'video/mp4' });
   expect(screen.queryByText('Ảnh, video có sẵn')).toBeNull();
-  fireEvent.click(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 3'));
+  fireEvent.click(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 3'));
   fireEvent.click(screen.getByText('Chọn tệp tham chiếu'));
   const input = screen.getByLabelText('Tệp gốc bài 3');
   fireEvent.change(input, { target: { files: [video, video] } });
@@ -878,7 +880,7 @@ it('keeps a saved source after cancelling a replacement and preselects it for ed
   expect(within(group).getByText('new.mp4')).toBeTruthy();
   fireEvent.click(screen.getByText('Hủy'));
   fireEvent.click(screen.getByLabelText('Gỡ tệp gốc bài 3'));
-  expect(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 3')).toBeTruthy();
+  expect(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 3')).toBeTruthy();
 });
 
 it('accepts an Explorer file anywhere on the post row, including files without a MIME type', async () => {
@@ -1012,4 +1014,41 @@ it('filters the history dialog and confirms deletion with retry', async () => {
   await dialog.findByText(/Không tìm thấy chiến dịch phù hợp/);
   expect(historyApi.remove).toHaveBeenCalledWith('summer');
   expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it.each(['image','slide'])('resumes unconfirmed %s settings on another device and clears on new campaign', async tool => {
+  const user = { uid: 'case1', companyCode: 'TEST' };
+  let stored: { revision: number; snapshot: string | null } = {revision: 0, snapshot: null};
+  historyApi.getPlannerDraft.mockImplementation(async () => ({ ...stored, scope: 'TEST' }));
+  historyApi.savePlannerDraft.mockImplementation(async (revision, snapshot) => {
+    if (revision !== stored.revision) throw { status: 409 };
+    stored = { revision: revision + 1, snapshot };
+    return {revision: stored.revision};
+  });
+  const first = render(<CampaignPlannerTab userProfile={user} />);
+  fireEvent.change(await screen.findByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...'), {target:{value:'Tạo chiến dịch marketing cho doanh nghiệp'}});
+  fireEvent.click(screen.getByLabelText('Gửi tin nhắn'));
+  fireEvent.click(screen.getByText('Chọn ảnh và video'));
+  if (tool === 'image') {
+    fireEvent.click(screen.getByLabelText('Nhờ AI tạo cho bài 1'));
+    fireEvent.click(screen.getByText('Tạo hình ảnh'));
+  } else {
+    fireEvent.click(screen.getByLabelText('Dựng video cho bài 1'));
+    fireEvent.click(screen.getByText('Tạo video slide'));
+  }
+  const input = await screen.findByLabelText(tool === 'image' ? /Mô tả hình ảnh/ : /Nội dung slide/);
+  fireEvent.change(input, {target:{value:'Lời giới thiệu đang soạn dở'}});
+  await waitFor(() => expect(stored.snapshot).toContain('Lời giới thiệu đang soạn dở'), {timeout:4000});
+  first.unmount();
+  const second = render(<CampaignPlannerTab userProfile={user} />);
+  expect(await screen.findByDisplayValue('Lời giới thiệu đang soạn dở')).toBeTruthy();
+  expect(screen.getAllByText('Tạo chiến dịch marketing cho doanh nghiệp').length).toBeGreaterThan(0);
+  if (tool === 'image') {
+    fireEvent.click(screen.getByLabelText('Đóng công cụ'));
+    fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
+  } else fireEvent.click(screen.getByText('Lưu thiết lập'));
+  fireEvent.click(screen.getByLabelText('Đóng thiết lập'));
+  fireEvent.click(screen.getByRole('button', {name:'Tạo chiến dịch mới'}));
+  await waitFor(() => expect(stored.snapshot).toBeNull());
+  second.unmount();
 });

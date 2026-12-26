@@ -1,4 +1,4 @@
-import { useStudioBatch, studioReference } from "./StudioPostContext";
+import { useCampaignToolDraft, useStudioBatch, studioReference } from "./StudioPostContext";
 import { StudioPostContext } from "./StudioPostContext";
 import { useContext, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { ChevronRight, Download, LoaderCircle, Plus, X } from "lucide-react";
@@ -184,6 +184,7 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
   const [selectedStyleId, setSelectedStyleId] = useState<string | null>(initialStyle?.id ?? null);
   const [referenceImage, setReferenceImage] = useState(initialImage?.dataUrl ?? "");
   const [referenceName, setReferenceName] = useState(initialImage?.name ?? "");
+  useCampaignToolDraft(batch ? { post: batch.post, prompt, tool: "image", ratio: aspectRatio, count, tier, refs: referenceImage ? [{kind: "image", name: referenceName, mime: "image/*"}] : undefined } : undefined);
   const [result, setResult] = useState<StudioImageResponse | null>(() => historyItem?.kind === "create-image" ? historyItem.payload as StudioImageResponse : null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
