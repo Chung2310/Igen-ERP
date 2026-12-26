@@ -1021,9 +1021,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
             channel: this.normalizeMarketingChannel(post.channel),
             contentType: String(post?.contentType || "").trim(),
             outline: String(post?.outline || "").trim(),
-            bodyText: formatCampaignPost(String(post?.bodyText || ""), title, [], "", {
-              platform: this.normalizeMarketingChannel(post.channel), instructions: [suggestedContent, summary].join("\n"),
-            }),
+            bodyText: formatCampaignPost(String(post?.bodyText || ""), title),
             voiceScript: typeof post?.voiceScript === "string" ? post.voiceScript.trim() : "",
             motionText: typeof post?.motionText === "string" ? post.motionText.trim() : "",
             mediaPrompt: post?.mediaPrompt

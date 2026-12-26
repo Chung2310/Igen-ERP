@@ -1067,10 +1067,6 @@ export const campaignContentSheetService = {
       generatedFields.bodyText.value = formatCampaignPost(
         generatedFields.bodyText.value, slot.topicBrief || campaign.title,
         [...(campaign.rules?.requiredHashtags || []), String(sheetTags || "")],
-        "", {
-          platform: slot.platform, forbiddenTerms: campaign.rules?.forbiddenTerms,
-          instructions: [campaign.sourceBrief, input.instruction, allowedColumns.find(column => column.key === "bodyText")?.ai.instruction, knowledge.contextText].join("\n"),
-        },
       );
     }
     const proposalFields = allowedColumns.map((column) => ({

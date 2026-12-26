@@ -133,7 +133,7 @@ it("uses Page-scoped brand and product facts in planning, writing and scoring a 
     expect(config).toMatchObject({ timeoutMs: 300_000, timeoutPerModel: true, maxRetries: 1, beforeAttempt: expect.any(Function) });
   }
   for (const [, prompt] of mocks.generate.mock.calls) expect(prompt).toContain(plan);
-  expect(winner.bodyText).toBe("☕ " + grounded + "\n\n#ThửNgay");
+  expect(winner.bodyText).toBe(grounded + "\n\n#ThửNgay");
   expect(winner.score).toBe(95);
 });
 
@@ -160,7 +160,7 @@ it("allows faithful generic copy when relevant business knowledge is unavailable
       candidateCount: 2, minimumScore: 70, qualityMode: "budget" } as unknown as Parameters<typeof CandidateSelectionService.write>[1],
     "Xu hướng sử dụng thiết bị", undefined, "",
   );
-  expect(winner.bodyText).toBe("💡 " + bodyText + "\n\n#ChọnTheoNhuCầu");
+  expect(winner.bodyText).toBe(bodyText + "\n\n#ChọnTheoNhuCầu");
   expect(winner.selected).toBe(true);
   expect(mocks.generate).toHaveBeenCalled();
   expect(mocks.generate.mock.calls.some(([, prompt]) => prompt.includes("KHO TRI THỨC KHÔNG CÓ DỮ LIỆU LIÊN QUAN"))).toBe(true);
