@@ -10,6 +10,8 @@ import { pipeline } from "node:stream/promises";
 import { assetLinks, catalogSchema, digestPattern, fingerprint, PreviewAsset, RenderCatalog } from "../service/igencut-catalog";
 import { renderStyles, slideStyles, listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
+import { scanAndEnqueueDueSlots } from "../service/campaign-scheduler.service";
+import { campaignQueueService } from "../queue/campaign-queue";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
@@ -215,18 +217,22 @@ renderWeb.post("/:id/render-tasks/:task/approve", express.json({ limit: "32kb" }
       _id: campaign, companyCode: scope.company, createdBy: scope.owner,
       status: { $in: ["draft", "preparing", "active", "paused"] },
     }).session(session)) return false;
-    const slot = await MarketingCampaignSlotModel.exists({
+    const slot = await MarketingCampaignSlotModel.findOneAndUpdate({
       _id: task.slots[0], campaignId: campaign, companyCode: scope.company, awaitingIgenCut: true,
       status: "planned", mediaType: "video", mediaSource: "drive",
       "realImageDirectUrls.0": { $exists: false }, "realImageDriveUrls.0": { $exists: false },
-    }).session(session);
+    }, { $set: { approvedSlideScript: notes, prepareAt: new Date() } }, { session });
     if (!slot) return false;
     const result = await RenderTask.updateOne(filter, {
       $set: { notes, status: "waiting", approvedAt: new Date() },
     }, { session });
-    return result.modifiedCount === 1;
+    if (!result.modifiedCount) throw new Error("Không thể lưu duyệt kịch bản.");
+    return String(slot._id);
   });
   if (!approved) return res.status(409).json({ message: "Bài đã được duyệt hoặc không còn chờ dựng slide. Hãy tải lại chi tiết chiến dịch." });
+  // The scheduled scan retries if dispatch is unavailable after the transaction.
+  await scanAndEnqueueDueSlots({ campaignId: campaign, slotId: approved })
+    .catch(error => console.error("[iGenCut] Chưa xếp hàng viết bài", error));
   return res.json({ data: true });
 }));
 renderWeb.post("/:id/render-tasks/:task/retry", route(async (req,res) => {
@@ -391,16 +397,35 @@ renderWorker.post("/:task/result", route(async (req,res) => {
       throw new Error("Bài đang lưu thay đổi. Vui lòng thử lại.");
     }
     const eligible = await MarketingCampaignSlotModel.find({
-      ...targets, status:"planned", mediaType:"video", mediaSource:"drive",
+      ...targets, mediaType:"video", mediaSource:"drive",
+      $or: [
+        { status: "planned" },
+        { approvedSlideScript: { $exists: true }, awaitingIgenCut: true,
+          status: { $in: ["queued", "generating", "researching", "writing", "scoring", "awaiting_assets", "retrying", "needs_attention", "failed"] } },
+      ],
       "realImageDirectUrls.0":{$exists:false}, "realImageDriveUrls.0":{$exists:false},
-    }).select("_id").session(session).lean();
+    }).select("_id status").session(session).lean();
     const ids = new Set(eligible.map(slot => String(slot._id)));
     await MarketingCampaignSlotModel.updateMany({...targets,_id:{$in:[...ids]}},
       {$set:{mediaSource:"upload",realImageDirectUrls:[url]}},{session});
     await MarketingCampaignSlotModel.updateMany(targets,{$set:{awaitingIgenCut:false}},{session});
+    // If the text arrived first, resume at media without writing over the user's edits.
+    const ready = eligible.filter(slot => slot.status === "awaiting_assets").map(slot => String(slot._id));
+    if (ready.length) await MarketingCampaignSlotModel.updateMany({
+      ...targets, _id: { $in: ready }, status: "awaiting_assets",
+    }, {
+      $set: { status: "generating_media" },
+      $push: { transitions: { from: "awaiting_assets", to: "generating_media", reason: "Đã nhận video iGenCut.", at: new Date() } },
+    }, { session });
     const skippedPosts = job.posts.filter((_,index) => !ids.has(job.slots[index]));
     if (skippedPosts.length) await RenderTask.updateOne({_id:job._id},{$set:{skippedPosts}},{session});
-    return true;
+    return ready;
   });
+  if (accepted) {
+    for (const slotId of accepted) {
+      await campaignQueueService.addMediaJob(slotId)
+        .catch(error => console.error("[iGenCut] Chờ khôi phục tác vụ gắn video", error));
+    }
+  }
   return res.sendStatus(accepted || await completed() ? 200 : 409);
 }));

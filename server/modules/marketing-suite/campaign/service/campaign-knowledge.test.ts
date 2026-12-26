@@ -124,7 +124,7 @@ it("uses Page-scoped brand and product facts in planning, writing and scoring a 
     return { text: JSON.stringify(result) };
   });
   const winner = await CandidateSelectionService.write(
-    { ...strategy.slots[0], _id: "slot", companyCode: "ACME", platform: "Facebook", mediaType: "image" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
+    { ...strategy.slots[0], approvedSlideScript: "Slide 1 – Cà phê sáng cùng Bình Trúc", _id: "slot", companyCode: "ACME", platform: "Facebook", mediaType: "image" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
     { _id: "campaign", sourceBrief: brief, candidateCount: 2, minimumScore: 70 } as unknown as Parameters<typeof CandidateSelectionService.write>[1],
     "Xu hướng trên mạng", undefined, knowledge,
   );
@@ -135,6 +135,7 @@ it("uses Page-scoped brand and product facts in planning, writing and scoring a 
   for (const [, prompt] of mocks.generate.mock.calls) expect(prompt).toContain(plan);
   expect(winner.bodyText).toBe(grounded + "\n\n#ThửNgay");
   expect(winner.score).toBe(95);
+  for (const [, prompt] of mocks.generate.mock.calls.slice(1)) expect(prompt).toContain("Cà phê sáng cùng Bình Trúc");
 });
 
 it("does not use a Facebook Page for TikTok or invent missing knowledge", async () => {

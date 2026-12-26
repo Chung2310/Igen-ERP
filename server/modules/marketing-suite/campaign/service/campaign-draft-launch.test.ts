@@ -144,3 +144,55 @@ it("stops automatic preparation after a provider timeout and waits for manual re
     await mongo.stop();
   }
 }, 120000);
+
+it("writes approved slide posts while rendering and resumes media if video arrives during writing", async () => {
+  vi.clearAllMocks();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  vi.stubEnv("DISABLE_LOCAL_MOCKS", "true");
+  try {
+    await mongoose.connect(mongo.getUri());
+    const { campaign } = await marketingCampaignService.create("TEST", "tester", {
+      campaignType: "campaign", startDate: "2099-01-01", endDate: "2099-01-01", postingTimes: ["09:00"],
+      postsPerDay: 1, platforms: ["Facebook"], sourceBrief: "Bình Trúc", imageMode: "order", publishMode: "auto",
+      renderVideos: [{ posts: [1], style: "chinese-saying", aspectRatio: "9:16", notes: "" }],
+    });
+    const campaignId = String(campaign._id);
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    const slot = await MarketingCampaignSlotModel.findOneAndUpdate({ campaignId }, {
+      $set: { approvedSlideScript: "Slide 1 – Vệ sinh bình", prepareAt: new Date(0) },
+    });
+    const id = String(slot!._id);
+    await scanAndEnqueueDueSlots({ campaignId, slotId: id });
+    expect(mocks.prepare).toHaveBeenCalledWith(id);
+    const lease = { lockId: "writer", lockExpiresAt: new Date(Date.now()+60000), status: "generating" };
+    await MarketingCampaignSlotModel.updateOne({ _id: id, status: "queued" }, { $set: lease });
+    await CampaignOrchestratorService.orchestratePrepare(id, lease.lockId);
+    expect(await MarketingCampaignSlotModel.findById(id).lean()).toMatchObject({ status: "awaiting_assets", awaitingIgenCut: true });
+    expect(await MarketingContentModel.findOne({ campaignSlotId: id }).lean()).toMatchObject({ bodyText: "Cách vệ sinh bình giữ nhiệt." });
+    expect(mocks.publish).not.toHaveBeenCalled();
+
+    // Exercise the reverse ordering on a second slot with an independent writing lease.
+    const secondId = new mongoose.Types.ObjectId();
+    await MarketingCampaignSlotModel.collection.insertOne({
+      ...slot!.toObject(), _id: secondId, publishIdempotencyKey: String(secondId), ...lease,
+      approvedSlideScript: "Slide 2 – Nắp bình",
+    } as never);
+    mocks.prepare.mockClear();
+    mocks.prepare(String(secondId));
+    mocks.write.mockImplementationOnce(async () => {
+      await MarketingCampaignSlotModel.updateOne({ _id: secondId }, { $set: {
+        mediaSource: "upload", realImageDirectUrls: ["https://example.invalid/slide.mp4"], awaitingIgenCut: false,
+      } });
+      return { title: "Nắp bình", bodyText: "Hướng dẫn vệ sinh nắp.", outline: "", mediaPrompt: "", voiceScript: "" };
+    });
+    await CampaignOrchestratorService.orchestratePrepare(String(secondId), lease.lockId);
+    expect(await MarketingCampaignSlotModel.findById(secondId).lean()).toMatchObject({
+      status: "generating_media", awaitingIgenCut: false, realImageDirectUrls: ["https://example.invalid/slide.mp4"],
+    });
+    expect(mocks.write).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllEnvs();
+    await mongoose.disconnect();
+    await mongo.stop();
+  }
+}, 120000);

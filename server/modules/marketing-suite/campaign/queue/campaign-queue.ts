@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Queue } from "bullmq";
 import net from "net";
-import { campaignWorkFilter } from "../campaign-work";
+import { campaignWorkFilter, canPrepareVideo } from "../campaign-work";
 import { randomUUID } from "crypto";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
@@ -126,7 +126,7 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
     const claimed = await MarketingCampaignSlotModel.findOneAndUpdate(
       {
         _id: slotId,
-        awaitingIgenCut: { $ne:true },
+        ...(type === "prepare" ? canPrepareVideo : { awaitingIgenCut: { $ne: true } }),
         status: { $in: fromStatuses },
         $or: [
           { lockExpiresAt: { $exists: false } },
