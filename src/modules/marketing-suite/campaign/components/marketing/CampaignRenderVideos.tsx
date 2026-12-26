@@ -1103,6 +1103,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
 
 const SlotRenders = createContext<{
   bySlot: ReadonlyMap<string, RenderVideoState>;
+  review: (id: string) => void;
   preview: (id: string) => void;
 } | null>(null);
 
@@ -1123,7 +1124,58 @@ function RenderedVideo({ src, posts, expanded = false }: { src: string; posts: n
   </div>;
 }
 
+function SlideReview({ campaign, row, close, approved }: {
+  campaign: string;
+  row: RenderVideoState;
+  close: () => void;
+  approved: (script: string) => void;
+}) {
+  const [script, setScript] = useState(row.notes || '');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const id = useId();
+  const valid = script.trim().length >= 4 && script.length <= 3000;
+  async function approve() {
+    if (!valid || pending) return;
+    setPending(true);
+    setError('');
+    try {
+      await api.approveSlide(campaign, row._id, script.trim());
+      approved(script.trim());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Chưa gửi được kịch bản. Vui lòng thử lại.');
+      setPending(false);
+    }
+  }
+  return <ErpModal native title={'Duyệt video slide · Bài ' + row.posts[0]} maxWidth="max-w-2xl" onClose={close} closeDisabled={pending}>
+    <p className="text-pretty text-sm text-on-surface-variant">{[row.styleName, row.aspectRatio, row.targetDeviceName].filter(Boolean).join(' · ')}</p>
+    {row.slideBrief && <details className="rounded-lg border border-outline-variant p-3 text-sm">
+      <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-primary">Nội dung đã nhập</summary>
+      <p className="mt-2 whitespace-pre-wrap break-words text-pretty text-on-surface-variant">{row.slideBrief}</p>
+    </details>}
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">Kịch bản từng slide</label>
+      {!row.notes && <p role="status" className="mb-2 text-pretty text-sm text-on-surface-variant">AI chưa soạn được kịch bản. Bạn có thể nhập nội dung bên dưới.</p>}
+      <textarea id={id} rows={11} maxLength={3000} disabled={pending} aria-describedby={id + '-hint'}
+        value={script} onChange={event => { setScript(event.target.value); setError(''); }}
+        className="block w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm leading-6 text-on-surface focus:border-primary focus:outline-none" />
+      <div id={id + '-hint'} className="mt-1 flex items-start justify-between gap-2 text-xs text-on-surface-variant">
+        <span>{valid ? 'Chỉ bài này được gửi đi dựng khi bạn duyệt.' : 'Nhập ít nhất 4 ký tự để duyệt.'}</span>
+        <span className="tabular-nums">{script.length}/3000</span>
+      </div>
+    </div>
+    {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" disabled={pending} onClick={close} className="rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">Để sau</button>
+      <button type="button" disabled={!valid || pending} onClick={() => void approve()} className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+        {pending ? 'Đang gửi…' : 'Duyệt và gửi iGenCut'}
+      </button>
+    </div>
+  </ErpModal>;
+}
+
 function renderStatus(row: RenderVideoState) {
+  if (row.status === 'awaiting_approval') return 'Chờ duyệt kịch bản';
   if (row.status === 'waiting') return 'Chờ máy nhận lệnh';
   if (row.status === 'running') return row.delivering ? 'Đang gửi video về ERP' : 'Đang dựng';
   if (row.status === 'done') return 'Hoàn tất';
@@ -1132,7 +1184,7 @@ function renderStatus(row: RenderVideoState) {
 }
 
 function machineLabel(row: RenderVideoState) {
-  if (row.status === 'waiting') return row.targetDeviceName || 'Tự động chọn máy';
+  if (row.status === 'awaiting_approval' || row.status === 'waiting') return row.targetDeviceName || 'Tự động chọn máy';
   return row.workerDeviceName || row.targetDeviceName || 'iGenCut';
 }
 
@@ -1140,6 +1192,11 @@ export function SlotRenderProgress({ slotId }: { slotId: string }) {
   const renders = useContext(SlotRenders);
   const row = renders?.bySlot.get(slotId);
   if (!renders || !row) return null;
+  if (row.status === 'awaiting_approval') return <button type="button" aria-haspopup="dialog"
+    className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
+    onClick={event => { event.stopPropagation(); renders.review(row._id); }}>
+    <Presentation size={16} aria-hidden="true" />Xem và duyệt kịch bản slide
+  </button>;
   if (row.status === 'done') return <button type="button" aria-haspopup="dialog"
     className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2 py-2 text-left text-xs font-semibold text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
     onClick={event => { event.stopPropagation(); renders.preview(row._id); }}>
@@ -1160,6 +1217,8 @@ export function SlotRenderProgress({ slotId }: { slotId: string }) {
 export function RenderProgress({ campaign, children }: { campaign?: string; children: ReactNode }) {
   const [rows, setRows] = useState<RenderVideoState[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const reviewRow = rows.find(row => row._id === reviewId && row.status === 'awaiting_approval');
   const previewRow = rows.find(row => row._id === previewId && row.status === 'done');
   const summary = useRef<HTMLElement>(null);
   const [online, setOnline] = useState<number | null>(null);
@@ -1187,7 +1246,7 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
 
   const bySlot = new Map<string, RenderVideoState>();
   for (const row of rows) {
-    if (row.status !== 'running' && row.status !== 'waiting' && !(row.status === 'done' && row.result)) continue;
+    if (row.status !== 'awaiting_approval' && row.status !== 'running' && row.status !== 'waiting' && !(row.status === 'done' && row.result)) continue;
     row.slots?.forEach((id, index) => {
       if (!row.skippedPosts?.includes(row.posts[index])) bySlot.set(id, row);
     });
@@ -1196,7 +1255,7 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
     summary.current?.querySelectorAll('video').forEach(video => { if (!video.paused) video.pause(); });
     setPreviewId(id);
   }
-  return <SlotRenders.Provider value={{ bySlot, preview }}>
+  return <SlotRenders.Provider value={{ bySlot, preview, review: setReviewId }}>
     {campaign && (online === null || rows.length > 0 || error) && <section ref={summary} aria-label="Tiến độ dựng video" className="mb-5 space-y-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs text-on-surface sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-balance text-sm font-semibold"><Film size={16} aria-hidden="true" className="text-primary" />Edit video · iGenCut</h3>
@@ -1210,6 +1269,13 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
             <span className="break-words">Bài {row.posts.join(', ')}</span>
             <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
           </div>
+          {row.status === 'awaiting_approval' && <>
+            <p className="line-clamp-3 whitespace-pre-line break-words text-pretty text-sm leading-5">{row.notes || row.slideBrief}</p>
+            <button type="button" aria-haspopup="dialog" onClick={() => setReviewId(row._id)}
+              className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary">
+              Xem và duyệt bài {row.posts[0]}
+            </button>
+          </>}
           {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
           <div className="flex items-center gap-2 text-on-surface-variant">
             <Monitor size={15} className="shrink-0" aria-hidden="true" />
@@ -1222,6 +1288,13 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
       </div>
     </section>}
     {children}
+    {campaign && reviewRow && <SlideReview key={reviewRow._id} campaign={campaign} row={reviewRow}
+      close={() => setReviewId(null)} approved={script => {
+        setRows(current => current.map(item => item._id === reviewRow._id && item.status === 'awaiting_approval'
+          ? { ...item, status: 'waiting', notes: script } : item));
+        setReviewId(null);
+        setReload(value => value + 1);
+      }} />}
     {previewRow?.result && <ErpModal native isOpen title={'Video đã dựng · Bài ' + previewRow.posts.join(', ')}
       maxWidth="max-w-3xl" onClose={() => setPreviewId(null)}>
       <RenderedVideo key={previewRow.result} src={previewRow.result} posts={previewRow.posts} expanded />

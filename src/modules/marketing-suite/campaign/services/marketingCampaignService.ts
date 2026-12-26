@@ -629,6 +629,7 @@ export type RenderSourceMedia = {
   metadata?: { status?: string; title?: string; thumbnailUrl?: string };
 };
 export type RenderVideoState = {
+  notes?: string; slideBrief?: string; styleName?: string; aspectRatio?: string;
   _id: string; posts: number[]; slots?: string[]; skippedPosts?: number[];
   status: string; progress: number; delivering?: boolean; error?: string; result?: string;
   targetDeviceName?: string; workerDeviceName?: string | null;
@@ -752,13 +753,27 @@ export const marketingCampaignService = {
     return request<boolean>('/api/v1/marketing-media/igencut/tasks/' + encodeURIComponent(id) + '/retry', {method:'POST'});
   },
   renderTasks(id: string) { return request<{tasks:RenderVideoState[];online:number;busy:number}>('/api/v1/marketing-campaigns/' + id + '/render-tasks'); },
+  approveSlide(id: string, task: string, notes: string) {
+    return request<boolean>('/api/v1/marketing-campaigns/' + id + '/render-tasks/' + task + '/approve', {
+      method: 'POST', body: JSON.stringify({ notes }),
+    });
+  },
   retryRender(id: string, task: string) { return request<boolean>('/api/v1/marketing-campaigns/' + id + '/render-tasks/' + task + '/retry', {method:'POST'}); },
   estimateAi(input: CreateMarketingCampaignInput): Promise<CampaignAiEstimate> {
     return request<CampaignAiEstimate>('/api/v1/marketing-campaigns/estimate-ai', { method: 'POST', body: JSON.stringify(input) });
   },
-  list(page: number = 1, limit: number = 10) {
+  remove(id: string) {
+    return request<boolean>('/api/v1/marketing-campaigns/' + encodeURIComponent(id), { method: 'DELETE' });
+  },
+
+  list(page: number = 1, limit: number = 10, search = '', status: CampaignStatus | 'all' = 'all', createdFrom = '', createdTo = '') {
+    const query = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (search.trim()) query.set('search', search.trim());
+    if (status !== 'all') query.set('status', status);
+    if (createdFrom) query.set('createdFrom', createdFrom);
+    if (createdTo) query.set('createdTo', createdTo);
     return request<{ campaigns: MarketingCampaignSummary[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>(
-      `/api/v1/marketing-campaigns?page=${page}&limit=${limit}`
+      `/api/v1/marketing-campaigns?${query}`
     );
   },
 

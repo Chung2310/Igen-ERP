@@ -27,3 +27,9 @@ it("rejects duplicate targets, mismatched presenter ratios and inline file bytes
   expect(studioPlansSchema.validate([{ post: 1, tool: "edit-image", mode: "erase", ratio: "original", prompt: "remove",
     refs: [{ ...image, dataUrl: "data:..." }] }]).error).toBeDefined();
 });
+
+it("allows AI to write the edit prompt but still requires the original image", () => {
+  const plan = { post: 2, tool: "edit-image", mode: "change-background", ratio: "original" };
+  expect(studioPlansSchema.validate([{ ...plan, refs: [image] }]).error).toBeUndefined();
+  expect(studioPlansSchema.validate([plan]).error).toBeDefined();
+});

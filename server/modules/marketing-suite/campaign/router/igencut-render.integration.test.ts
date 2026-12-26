@@ -13,7 +13,7 @@ import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { renderWeb, renderWorker, studioRender } from "./igencut-render.router";
 import { fingerprint } from "../service/igencut-catalog";
-import { RenderDevice, RenderTask, validateAssignments, listRenderDevices, validateSources, waitingRenderCampaigns } from "../service/igencut-render";
+import { RenderDevice, RenderTask, campaignRenderJobs, validateAssignments, listRenderDevices, validateSources, waitingRenderCampaigns } from "../service/igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
 import { scanAndEnqueueDuePublishSlots } from "../service/campaign-scheduler.service";
@@ -116,12 +116,25 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     await MarketingCampaignSlotModel.collection.insertMany(slots.map((_id,index)=>({_id,campaignId:campaign,companyCode:company,awaitingIgenCut:true,status:"planned",mediaType:"video",mediaSource:index?"upload":"drive",realImageDirectUrls:index?["https://example.invalid/manual.mp4"]:[],publishIdempotencyKey:String(_id)} as never)));
     const slide = {posts:[1],style:"chinese-saying",notes:"Đi ăn",aspectRatio:"16:9" as const};
     await validateSources([slide],owner,company);
-    const slideJob = await RenderTask.create({...slide,owner,company,campaign:String(campaign),slots:[String(slots[0])]});
+    const drafts = campaignRenderJobs([{...slide,posts:[1,2]}],[]);
+    assert.deepEqual(drafts.map(d=>d.posts),[[1],[2]]);
+    await MarketingCampaignModel.collection.insertOne({_id:campaign,companyCode:company,createdBy:owner,status:"draft"} as never);
+    const slideJob = await RenderTask.create({...drafts[0],owner,company,campaign:String(campaign),slots:[String(slots[0])]});
+    assert.equal(await (await worker("claim",owner,{body:JSON.stringify({ready:true,slides:true})})).json(),null);
+    const edited = "Slide 1 – Đi ăn sáng";
+    const approve = (id:string,notes=edited)=>web(campaign+"/render-tasks/"+slideJob.id+"/approve",id,{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({notes}),
+    });
+    assert.equal((await approve(other)).status,409);
+    assert.equal((await approve(owner,"   ")).status,400);
+    const approvals=await Promise.all([approve(owner),approve(owner)]);
+    assert.deepEqual(approvals.map(a=>a.status).sort(),[200,409]);
+    await MarketingCampaignModel.deleteOne({_id:campaign});
     assert.equal(await (await worker("claim",owner)).json(),null);
     const slideClaim = await (await worker("claim",owner,{body:JSON.stringify({ready:true,slides:true})})).json();
     assert.equal(slideClaim.id,slideJob.id);
     assert.equal(slideClaim.aspectRatio,slide.aspectRatio);
-    assert.equal(slideClaim.notes,slide.notes);
+    assert.equal(slideClaim.notes,edited);
     const resumedSlide = await (await worker("claim",owner,{body:JSON.stringify({ready:false,slides:true,resume:{id:slideJob.id,lease:slideClaim.lease}})})).json();
     assert.equal(resumedSlide.aspectRatio,slide.aspectRatio);
     await RenderTask.deleteOne({_id:slideJob.id});

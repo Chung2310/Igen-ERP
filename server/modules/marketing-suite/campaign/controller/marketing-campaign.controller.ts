@@ -166,7 +166,11 @@ export const marketingCampaignController = {
       const { companyCode } = getIdentity(req);
       const page = req.query.page ? parseInt(req.query.page as string, 10) : undefined;
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
-      const result = await marketingCampaignService.list(companyCode, { page, limit });
+      const search = typeof req.query.search === "string" ? req.query.search : undefined;
+      const status = typeof req.query.status === "string" ? req.query.status : undefined;
+      const createdFrom = typeof req.query.createdFrom === "string" ? req.query.createdFrom : undefined;
+      const createdTo = typeof req.query.createdTo === "string" ? req.query.createdTo : undefined;
+      const result = await marketingCampaignService.list(companyCode, { page, limit, search, status, createdFrom, createdTo });
       return res.status(200).json({ status: "success", data: result });
     } catch (error: unknown) {
       return res.status(400).json({ status: "error", message: error instanceof Error ? error.message : "Không thể tải chiến dịch." });
@@ -789,6 +793,16 @@ export const marketingCampaignController = {
     } catch (error: unknown) {
       const statusCode = Number((error as { statusCode?: number })?.statusCode || 400);
       return res.status(statusCode).json({ status: "error", message: error instanceof Error ? error.message : "Không thể hoàn tác phiên bản." });
+    }
+  },
+
+  async remove(req: AuthenticatedRequest, res: Response) {
+    try {
+      const { companyCode } = getIdentity(req);
+      const data = await marketingCampaignService.remove(companyCode, req.params.id);
+      return res.status(200).json({ status: "success", data });
+    } catch (error: unknown) {
+      return res.status(409).json({ status: "error", message: error instanceof Error ? error.message : "Không thể xóa chiến dịch." });
     }
   },
 

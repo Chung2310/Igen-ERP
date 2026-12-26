@@ -10,6 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { assetLinks, catalogSchema, digestPattern, fingerprint, PreviewAsset, RenderCatalog } from "../service/igencut-catalog";
 import { renderStyles, slideStyles, listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
+import { MarketingCampaignModel } from "../model/marketing-campaign.model";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
 import { AIMediaModel } from "../../shared/model/ai-media.model.ts";
@@ -192,11 +193,41 @@ studioRender.post("/tasks/:task/retry", route(async (req,res) => {
   return result.modifiedCount ? res.json({data:true}) : res.sendStatus(409);
 }));
 renderWeb.get("/:id/render-tasks", route(async (req,res) => {
-  const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("slots posts skippedPosts status progress error result delivering until targetDeviceName workerDeviceName").sort({ _id: 1 }).lean();
+  const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("slots posts skippedPosts status progress error result delivering until targetDeviceName workerDeviceName notes slideBrief styleName aspectRatio").sort({ _id: 1 }).lean();
   const devices = await listRenderDevices(ownerScope(req).owner);
   const states = tasks.map(({until,...task}) => task.status === "running" && until && until <= new Date()
     ? {...task,status:"waiting",progress:0,delivering:false,workerDeviceName:undefined} : task);
   return res.json({ data: {tasks:states,online:devices.length,busy:devices.filter(device=>device.busy).length} });
+}));
+renderWeb.post("/:id/render-tasks/:task/approve", express.json({ limit: "32kb" }), route(async (req,res) => {
+  const campaign = String(req.params.id);
+  const taskId = String(req.params.task);
+  const notes = typeof req.body?.notes === "string" ? req.body.notes.trim() : "";
+  if (!objectId.test(campaign) || !objectId.test(taskId) || notes.length < 4 || notes.length > 3000) {
+    return res.status(400).json({ message: "Nội dung slide cần từ 4 đến 3.000 ký tự." });
+  }
+  const scope = ownerScope(req);
+  const filter = { ...scope, _id: taskId, campaign, status: "awaiting_approval", studio: { $ne: true },
+    aspectRatio: { $in: ["9:16", "16:9"] }, slots: { $size: 1 }, posts: { $size: 1 } };
+  const approved = await mongoose.connection.transaction(async session => {
+    const task = await RenderTask.findOne(filter).session(session).lean();
+    if (!task || !await MarketingCampaignModel.exists({
+      _id: campaign, companyCode: scope.company, createdBy: scope.owner,
+      status: { $in: ["draft", "preparing", "active", "paused"] },
+    }).session(session)) return false;
+    const slot = await MarketingCampaignSlotModel.exists({
+      _id: task.slots[0], campaignId: campaign, companyCode: scope.company, awaitingIgenCut: true,
+      status: "planned", mediaType: "video", mediaSource: "drive",
+      "realImageDirectUrls.0": { $exists: false }, "realImageDriveUrls.0": { $exists: false },
+    }).session(session);
+    if (!slot) return false;
+    const result = await RenderTask.updateOne(filter, {
+      $set: { notes, status: "waiting", approvedAt: new Date() },
+    }, { session });
+    return result.modifiedCount === 1;
+  });
+  if (!approved) return res.status(409).json({ message: "Bài đã được duyệt hoặc không còn chờ dựng slide. Hãy tải lại chi tiết chiến dịch." });
+  return res.json({ data: true });
 }));
 renderWeb.post("/:id/render-tasks/:task/retry", route(async (req,res) => {
   if (!objectId.test(String(req.params.task))) return res.sendStatus(400);

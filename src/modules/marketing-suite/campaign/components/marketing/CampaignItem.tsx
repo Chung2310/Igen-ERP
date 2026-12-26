@@ -1,4 +1,4 @@
-import { ChevronRight, MessageCircle, Pause, Play, Settings2, XCircle } from 'lucide-react';
+import { Trash2, ChevronRight, MessageCircle, Pause, Play, Settings2, XCircle } from 'lucide-react';
 import { CampaignStatus, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 
 interface CampaignItemProps {
@@ -7,6 +7,7 @@ interface CampaignItemProps {
   onOpenDetail: (campaignId: string) => void;
   onOpenChat?: (campaignId: string) => void;
   onLifecycle: (campaign: MarketingCampaignSummary, action: 'pause' | 'resume' | 'cancel') => void;
+  onDelete?: () => void;
   compact?: boolean;
   selected?: boolean;
 }
@@ -17,6 +18,7 @@ export default function CampaignItem({
   onOpenDetail,
   onOpenChat,
   onLifecycle,
+  onDelete,
   compact = false,
   selected = false,
 }: CampaignItemProps) {
@@ -39,15 +41,34 @@ export default function CampaignItem({
   );
 
   if (compact) {
+    const created = new Date(campaign.createdAt);
+    const actionClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
     return (
-      <div className={`campaign-side-item group !block !p-2 ${selected ? 'is-active' : ''}`}>
+      <div className={`campaign-side-item rounded-xl border border-l-4 border-l-error p-3 hover:bg-error/10 focus-within:bg-error/10 ${selected ? 'border-error bg-error/10' : 'border-error/25 bg-error/5'}`}>
         <div className="flex items-start gap-1">
-          <button type="button" onClick={() => (onOpenChat || onOpenDetail)(campaign._id)} className="min-w-0 flex-1 cursor-pointer text-left">
-            <span className="campaign-side-label block truncate text-sm font-medium text-on-surface" title={campaign.title}>{campaign.title}</span>
-            <span className="mt-0.5 block text-xs font-normal text-on-surface-variant">{campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]} · {campaign.statistics.totalSlots} bài</span>
+          <button type="button" onClick={() => (onOpenChat || onOpenDetail)(campaign._id)} className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary">
+            <span className="line-clamp-2 break-words text-pretty text-sm font-semibold text-on-surface" title={campaign.title}>{campaign.title}</span>
+            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-error-container px-2 py-0.5 font-semibold text-on-error-container">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-error" />
+                {campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]}
+              </span>
+              <span className="font-semibold text-on-surface">{total} bài</span>
+              {Number.isFinite(created.getTime()) && (
+                <time dateTime={campaign.createdAt} className="text-on-surface-variant">
+                  Tạo ngày {created.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+                </time>
+              )}
+            </span>
           </button>
-          {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Pause size={14} /></button>}
-          {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Play size={14} /></button>}
+          {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className={actionClass}><Pause size={16} aria-hidden="true" /></button>}
+          {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className={actionClass}><Play size={16} aria-hidden="true" /></button>}
+          {onDelete && (
+            <button type="button" title="Xóa chiến dịch" aria-label={'Xóa chiến dịch ' + campaign.title}
+              onClick={onDelete} className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-primary">
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
         {progress}
       </div>

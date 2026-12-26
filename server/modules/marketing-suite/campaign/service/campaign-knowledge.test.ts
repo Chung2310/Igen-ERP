@@ -172,3 +172,49 @@ it("allows faithful generic copy when relevant business knowledge is unavailable
   expect(scoringPrompt).toContain("gợi mở cách chọn thiết bị phù hợp");
   expect(scoringPrompt).toContain("Không trừ điểm fidelity vì bài bỏ qua tuyên bố");
 });
+
+it("keeps each Studio request attached to its scheduled post even if AI reorders the response", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-only");
+  const { studioPromptSpec, resolveStudioPrompts } = await import("../../../../../shared/marketing-suite/campaign-studio-prompt");
+  const { defaultStudioPlan } = await import("../../../../../shared/marketing-suite/campaign-studio");
+  const plans = [
+    defaultStudioPlan(1, "image", "1:1"),
+    { post: 2, tool: "chart", ratio: "original", chartType: "Biểu đồ cột" } as const,
+    { post: 3, tool: "edit-image", ratio: "original", mode: "change-background" } as const,
+    defaultStudioPlan(4, "infographic", "9:16"),
+    defaultStudioPlan(5, "video", "9:16"),
+  ];
+  const times = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00"];
+  const slots = times.map((scheduledTime, i) => ({
+    scheduledDate: "2026-12-20", scheduledTime, topicBrief: "Chủ đề " + i,
+    studioImagePrompt: "Hình " + i, studioVideoPrompt: "Phim " + i,
+  }));
+  mocks.generate.mockResolvedValueOnce({ text: JSON.stringify({ campaignTitle: "Mộc Lam", contentPillars: ["A"], slots: slots.reverse() }) });
+  const strategy = await geminiMarketingService.generateScheduledCampaign({
+    prompt: "Giới thiệu sản phẩm", startDate: "2026-12-20", endDate: "2026-12-20",
+    postingTimes: times, postsPerDay: times.length, channels: ["Facebook"],
+    studioRequests: [...plans.map(plan => studioPromptSpec(plan)!), null],
+  });
+  const prompt = JSON.stringify(mocks.generate.mock.calls[0]);
+  for (const term of ["Tạo ảnh 1:1", "Biểu đồ cột", "nền mới", "infographic 9:16", "Tạo video 9:16"]) expect(prompt).toContain(term);
+  expect(strategy.slots.map(slot => [slot.studioImagePrompt, slot.studioVideoPrompt])).toEqual([
+    ["Hình 0", ""], ["Hình 1", ""], ["Hình 2", ""], ["Hình 3", ""], ["", "Phim 4"], ["", ""],
+  ]);
+  expect(resolveStudioPrompts(plans[1], "So sánh").studioImagePrompt).toContain("Biểu đồ cột");
+  expect(resolveStudioPrompts({ ...plans[1], prompt: "Giữ nguyên" }, "So sánh", "AI").studioImagePrompt).toBe("Giữ nguyên");
+});
+
+it("assigns a slide script only to the requested post after AI reorders slots", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-only");
+  const times = ["09:00", "10:00"];
+  const slots = times.map((scheduledTime,i)=>({
+    scheduledDate:"2026-12-20", scheduledTime, topicBrief:"Chủ đề "+i, slideScript:"Kịch bản "+i,
+  }));
+  mocks.generate.mockResolvedValueOnce({text:JSON.stringify({campaignTitle:"Mộc Lam",contentPillars:["A"],slots:slots.reverse()})});
+  const result = await geminiMarketingService.generateScheduledCampaign({
+    prompt:"Giới thiệu", startDate:"2026-12-20",endDate:"2026-12-20",postingTimes:times,postsPerDay:2,channels:["Facebook"],
+    slideRequests:new Map([[2,{brief:"Hướng dẫn pha trà",style:"Quiz",ratio:"9:16"}]]),
+  });
+  expect(JSON.stringify(mocks.generate.mock.calls[0])).toContain("Hướng dẫn pha trà");
+  expect(result.slots.map(slot=>slot.slideScript)).toEqual([undefined,"Kịch bản 1"]);
+});

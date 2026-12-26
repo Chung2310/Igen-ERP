@@ -1,3 +1,4 @@
+import { SlotRenderProgress } from './CampaignRenderVideos';
 import { CampaignPostEditor } from './CampaignPostEditor';
 import { CampaignPostPreview } from './CampaignPostPreview';
 import React, { useState } from 'react';
@@ -53,6 +54,7 @@ const DEFAULT_SLOT_STATUS_LABEL: Record<string, string> = {
 };
 
 interface CampaignSlotDetailProps {
+  canUseVisualTools?: boolean;
   canUseMarketingTools?: boolean;
   campaign: MarketingCampaignSummary;
   activeSlot: CampaignSlot;
@@ -68,6 +70,7 @@ const slotAction = 'inline-flex min-h-10 items-center justify-center gap-1 white
 
 export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   campaign,
+  canUseVisualTools,
   canUseMarketingTools,
   activeSlot,
   onRefresh,
@@ -225,6 +228,8 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   const copy = {
     mediaPrompt: activeSlot.content?.mediaPrompt,
     mediaType: activeSlot.content?.mediaType || activeSlot.mediaType,
+    studioPlan: activeSlot.studioPlan,
+    mediaSource: activeSlot.mediaSource,
     studioImagePrompt: activeSlot.studioImagePrompt,
     studioVideoPrompt: activeSlot.studioVideoPrompt,
     title: activeSlot.content?.title || activeSlot.draftContent?.title,
@@ -246,8 +251,9 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   return (
     <div className="min-w-0 space-y-4">
       <div className="@container mx-auto min-w-0 max-w-3xl space-y-3">
+        {activeSlot.awaitingIgenCut && <SlotRenderProgress slotId={activeSlot._id} />}
         <CampaignPostEditor key={activeSlot._id} campaign={campaign} preview={copy} post={activeSlot} images={images}
-          canUseMarketingTools={canUseMarketingTools} awaitingIgenCut={activeSlot.awaitingIgenCut}
+          canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} awaitingIgenCut={activeSlot.awaitingIgenCut}
           onChooseMedia={activeSlot.updatedAt && !activeSlot.awaitingIgenCut && canChooseMedia(activeSlot.status)
             ? () => setMediaTarget(activeSlot) : undefined}
           video={!!video || !!activeSlot.awaitingIgenCut || activeSlot.mediaType === 'video' || activeSlot.mediaType === 'human-video'}

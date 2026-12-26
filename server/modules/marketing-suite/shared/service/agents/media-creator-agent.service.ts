@@ -166,11 +166,11 @@ export class MediaCreatorAgentService {
         await walletService.checkBalance(campaign.createdBy, imageCost);
 
         const images = custom
-          ? [await (await import("../../../campaign/service/campaign-studio-tools")).processImage(custom, campaign.createdBy, campaign.companyCode)]
+          ? [await (await import("../../../campaign/service/campaign-studio-tools")).processImage({ ...custom, prompt: slot.studioImagePrompt?.trim() || custom.prompt }, campaign.createdBy, campaign.companyCode)]
           : (await generateStudioImages({
           ...(plan?.refs?.length && { referenceImage: (await refs())[0].dataUrl }),
           prompt: plan?.tool === "infographic"
-            ? plan.instruction || "Thiết kế một infographic dễ đọc, có tiêu đề, phân cấp thông tin và hình minh họa. Giữ đúng dữ kiện, không tự thêm số liệu.\n" + prompt
+            ? [plan.instruction?.split("Nội dung: ")[0] || "Thiết kế infographic theo bố cục " + (plan.layout || "tự động") + ". Giữ đúng dữ kiện, không tự thêm số liệu.", prompt].join("\n")
             : prompt!,
           aspectRatio: plan?.ratio || campaign.studioImageRatio || "1:1", count: plan?.count ?? 1,
           ...(plan && { tier: plan.tier }),

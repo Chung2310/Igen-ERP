@@ -1,3 +1,4 @@
+import { useStudioPost } from "./StudioPostContext";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis, Area, AreaChart } from "recharts";
 import { ChevronDown, Download, FileImage, FileSpreadsheet, LoaderCircle, Sparkles, X } from "lucide-react";
@@ -278,6 +279,7 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
   const sparkleGradientId = useId().replace(/:/g, "");
   const editWasOpen = useRef(false);
   const [exportStatus, setExportStatus] = useState("");
+  const post = useStudioPost();
   const [pngExportBusy, setPngExportBusy] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -379,7 +381,7 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
     }
   }
 
-  function downloadPng() {
+  function downloadPng(forPost = false) {
     if (pngExportBusy) return;
     setPngExportBusy(true);
     setExportStatus("Đang dựng ảnh biểu đồ…");
@@ -405,6 +407,12 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
         context.fillStyle = background;
         context.fillRect(0, 0, 1600, 1000);
         context.drawImage(image, 0, 0, 1600, 1000);
+        if (forPost && post) {
+          setPngExportBusy(false);
+          setExportStatus("");
+          post.select({ kind: "image", url: canvas.toDataURL("image/png") });
+          return;
+        }
         canvas.toBlob((blob) => {
           if (!blob) {
             setExportStatus("Không thể xuất ảnh biểu đồ.");
@@ -451,6 +459,11 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
     <div className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 pointer-events-none">
       <div className="pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg">
         <button ref={editTriggerRef} type="button" onClick={openEdit} className={cn("inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-medium hover:bg-surface-container-low", focusClass)}><FilledGradientSparkles gradientId={sparkleGradientId} /><span className="bg-[linear-gradient(90deg,#00adfc_0%,#199bff_55%,#7567ff_100%)] bg-clip-text text-transparent">Chỉnh sửa bằng AI</span></button>
+        {post && <button type="button" onClick={() => downloadPng(true)} disabled={pngExportBusy} aria-busy={pngExportBusy}
+          aria-label="Dùng biểu đồ cho bài viết"
+          className={cn("min-h-10 shrink-0 rounded-full bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50", focusClass)}>
+          Dùng<span className="hidden sm:inline"> biểu đồ</span> cho bài
+        </button>}
         <details
           ref={exportMenuRef}
           className="group relative"

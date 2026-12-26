@@ -1,4 +1,4 @@
-import { useStudioBatch } from "./StudioPostContext";
+import { useStudioBatch, useStudioPost } from "./StudioPostContext";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ChevronRight, LoaderCircle, Paperclip, Plus, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -26,10 +26,13 @@ function ChartStars({ className }: { className?: string }) {
 
 export function AssistantStudioChart({ onBack, historyId }: { onBack: () => void; historyId?: string | null }) {
   const batch = useStudioBatch();
+  const post = useStudioPost();
+  const configured = post?.plan?.tool === "chart" ? post.plan : undefined;
+  const postPrompt = configured ? post?.prompt : undefined;
   const saved = batch?.current?.tool === "chart" ? batch.current : undefined;
   const [screen, setScreen] = useState<Screen>("input");
-  const [chartType, setChartType] = useState<ChartType>(saved?.chartType ?? "Tự động");
-  const [prompt, setPrompt] = useState(saved?.prompt ?? "");
+  const [chartType, setChartType] = useState<ChartType>(saved?.chartType ?? configured?.chartType ?? "Tự động");
+  const [prompt, setPrompt] = useState(saved?.prompt ?? postPrompt ?? "");
   const [attachment, setAttachment] = useState<File | null>(saved?.refs?.[0]?.file ?? null);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ChartResult | null>(null);

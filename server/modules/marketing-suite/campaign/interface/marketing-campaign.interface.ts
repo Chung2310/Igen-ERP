@@ -16,6 +16,7 @@ export interface IMarketingCampaign extends Document {
   renderCount?: number;
   renderOnApproval?: boolean;
   companyCode: string;
+  deletedAt?: Date;
   createdBy: string;
   title: string;
   sourceBrief: string;

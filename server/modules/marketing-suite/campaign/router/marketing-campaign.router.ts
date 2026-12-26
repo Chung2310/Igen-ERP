@@ -543,6 +543,7 @@ marketingCampaignRouter.get("/:id/sheet/revisions", marketingCampaignController.
 marketingCampaignRouter.post("/:id/sheet/revisions/:revisionId/revert", validateRequest({
   params: Joi.object({ id: objectId, revisionId: objectId }),
 }), marketingCampaignController.revertSheetRevision as never);
+marketingCampaignRouter.delete("/:id", marketingCampaignController.remove as never);
 marketingCampaignRouter.get("/:id", marketingCampaignController.detail as never);
 marketingCampaignRouter.post("/:id/retry-all", marketingCampaignController.retryAllSlots as never);
 marketingCampaignRouter.post("/:id/slots/:slotId/retry", marketingCampaignController.retrySlot as never);

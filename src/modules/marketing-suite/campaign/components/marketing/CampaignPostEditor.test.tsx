@@ -223,3 +223,25 @@ it.each(['TikTok', 'Zalo'])('only shows the applicable prompt for legacy %s post
   expect(input(video ? /^Prompt tạo video/ : /^Prompt tạo ảnh/).value).toContain('Bản cũ');
   expect(screen.queryByLabelText(video ? /^Prompt tạo ảnh/ : /^Prompt tạo video/)).toBeNull();
 });
+
+it("shows and rewrites only the configured chart prompt", async () => {
+  render(<CampaignPostEditor campaign={campaign} post={post} images={[]} onSaved={vi.fn()} row={row}
+    preview={{ mediaSource: 'ai', studioPlan: { post: 1, tool: 'chart', ratio: 'original', chartType: 'Biểu đồ cột' },
+      studioImagePrompt: 'So sánh doanh thu', studioVideoPrompt: 'Không dùng' }} />);
+  click('Sửa bài viết');
+  fireEvent.click(screen.getByText('Prompt AI'));
+  expect(input(/^Prompt tạo biểu đồ/).value).toBe('So sánh doanh thu');
+  expect(screen.queryByLabelText(/^Prompt tạo video/)).toBeNull();
+  expect(screen.queryByLabelText(/^Prompt tạo ảnh/)).toBeNull();
+  suggest({ studioImagePrompt: 'Doanh thu theo tháng' });
+  click('AI viết lại prompt tạo biểu đồ');
+  await screen.findByDisplayValue('Doanh thu theo tháng');
+  expect(api.previewSheetAI.mock.calls[0][1].instruction).toContain('Biểu đồ cột');
+});
+
+it("does not offer generation prompts for an uploaded file", () => {
+  render(<CampaignPostEditor campaign={campaign} post={post} images={[]} onSaved={vi.fn()} row={row}
+    preview={{ mediaSource: 'upload', mediaType: 'image' }} />);
+  click('Sửa bài viết');
+  expect(screen.queryByText('Prompt AI')).toBeNull();
+});
