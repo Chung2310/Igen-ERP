@@ -1063,11 +1063,14 @@ export const campaignContentSheetService = {
       },
     ]);
     if (allowedColumns.some(column => column.key === "bodyText") && typeof generatedFields.bodyText?.value === "string") {
-      const sheetTags = fields.get("hashtags")?.value || (allowedColumns.some(column => column.key === "hashtags") && generatedFields.hashtags?.value);
+      const sheetTags = fields.get("hashtags")?.value;
+      const aiTags = !sheetTags && allowedColumns.some(column => column.key === "hashtags") && generatedFields.hashtags?.value;
+      const generatedTags = aiTags ? (String(aiTags).match(/[\p{L}\p{M}\p{N}_]+/gu) || []).map(tag => "#" + tag).join(" ") : "";
       generatedFields.bodyText.value = formatCampaignPost(
-        generatedFields.bodyText.value, slot.topicBrief || campaign.title,
-        [...(campaign.rules?.requiredHashtags || []), String(sheetTags || "")],
+        [generatedFields.bodyText.value, generatedTags].filter(Boolean).join("\n\n"), slot.topicBrief || campaign.title,
+        [...(campaign.rules?.requiredHashtags || []), String(sheetTags || "")], "", campaign.title,
       );
+      if (aiTags) generatedFields.hashtags.value = String(generatedFields.bodyText.value).split("\n").pop()?.match(/^(?:#[\p{L}\p{M}\p{N}_]+\s*)+$/u)?.[0] || "";
     }
     const proposalFields = allowedColumns.map((column) => ({
       key: column.key,

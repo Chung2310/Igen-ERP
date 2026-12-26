@@ -70,7 +70,67 @@ function paragraphs(line: string) {
   }).join("\n\n");
 }
 
-export function formatCampaignPost(text: string, topic: string, required: string[] = [], context = "") {
+// The writer supplies ordinary words so it need not spell Vietnamese while joining them.
+function joinHashtag(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const phrase = value.normalize("NFC").trim().replace(/^#/, "");
+  if (!/^[\p{L}\p{M}\p{N}_]+(?:[ \t]+[\p{L}\p{M}\p{N}_]+)*$/u.test(phrase)) return "";
+  const words = phrase.split(/[ \t]+/);
+  const joined = words.length === 1 ? phrase : words.map(word =>
+    word.replace(/^\p{Ll}/u, letter => letter.toLocaleUpperCase("vi"))).join("");
+  return "#" + joined;
+}
+
+// Correct only generated tags after separating required spellings and inline text.
+function correctHashtag(tag: string) {
+  return tag
+    .replace(/[Tt]ối[UuƯư]y(?=\p{Lu}|_|$)/gu, "TốiƯu")
+    .replace(/[Tt]oi[Uu]y(?=\p{Lu}|_|$)/gu, "ToiUu")
+    .replace(/chiếnlộch/giu, "ChiếnLược")
+    .replace(/nộidung/giu, "NộiDung");
+}
+
+function foldVietnamese(text: string) {
+  return text.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+}
+
+// A generated tag must be traceable to words in the post. Never fuzzy-match a brand
+// or substitute a different word just because the spelling is close.
+function hashtagLookup(source: string) {
+  const words = new Map<string, Set<string>>();
+  const cleaned = source.normalize().replace(/(?:https?:\/\/|www\.|#)\S+/giu, " ");
+  for (const word of cleaned.match(/[\p{L}\p{N}]+/gu) || []) {
+    const key = foldVietnamese(word);
+    const forms = words.get(key) ?? new Set<string>();
+    forms.add(word.toLocaleLowerCase("vi"));
+    words.set(key, forms);
+  }
+  function verify(word: string) {
+    const forms = words.get(foldVietnamese(word));
+    if (!forms) return "";
+    if (/^[a-z0-9]+$/i.test(word) || forms.has(word.toLocaleLowerCase("vi"))) return word;
+    if (forms.size !== 1) return "";
+    const [canonical] = forms;
+    return canonical.replace(/^\p{Ll}/u, letter => letter.toLocaleUpperCase("vi"));
+  }
+  return (tag: string) => {
+    const groups: string[] = [];
+    for (const group of tag.slice(1).split("_")) {
+      const direct = verify(group);
+      if (direct) {
+        groups.push(direct);
+        continue;
+      }
+      const parts = group.split(/(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/u);
+      const checked = parts.map(verify);
+      if (checked.some(word => !word)) return "";
+      groups.push(checked.join(""));
+    }
+    return "#" + groups.join("_");
+  };
+}
+
+export function formatCampaignPost(text: string, topic: string, required: string[] = [], context = "", hashtagSource?: string) {
   const body = text.trim().replace(/\r\n?/g, "\n").replace(/\\n/g, "\n");
   if (!body) return "";
   const tags = new Map<string, string>();
@@ -84,11 +144,17 @@ export function formatCampaignPost(text: string, topic: string, required: string
   const ending = body.match(/(?:^|\s)(?:#[\p{L}\p{M}\p{N}_]+[,\s]*)+$/u);
   const prose = ending ? body.slice(0, ending.index).trim() : body;
   if (!prose) return "";
-  for (const tag of ending?.[0].match(/#[\p{L}\p{M}\p{N}_]+/gu) || []) add(tag);
+  const verify = hashtagSource === undefined ? undefined : hashtagLookup([topic, prose, hashtagSource].join("\n"));
+  for (const tag of ending?.[0].match(/#[\p{L}\p{M}\p{N}_]+/gu) || []) {
+    if (tags.has(tag.normalize().toLocaleLowerCase("vi"))) continue;
+    const corrected = correctHashtag(tag.normalize());
+    const checked = verify ? verify(corrected) : corrected;
+    if (checked) add(checked);
+  }
   const inline = [...prose.matchAll(/(?:^|\s)(#[\p{L}\p{M}\p{N}_]+)/gu)];
   if (!tags.size && !inline.length) {
     const words = topic.match(/[\p{L}\p{M}\p{N}]+/gu)?.slice(0, 5) || [];
-    add("#" + (words.map(word => word[0].toUpperCase() + word.slice(1)).join("") || "Marketing"));
+    add(correctHashtag("#" + (words.map(word => word[0].toUpperCase() + word.slice(1)).join("") || "Marketing")));
   }
   for (const match of inline) tags.delete(match[1].normalize().toLocaleLowerCase("vi"));
   const formatted = prose.split("\n").map(line => paragraphs(line.trimEnd())).join("\n").replace(/\n{3,}/g, "\n\n");
@@ -131,8 +197,7 @@ export function renderCampaignBlocks(raw: Record<string, unknown>) {
   // Keep accepting plain captions returned by older providers.
   const body = parts.join("\n\n") || plain(raw.bodyText);
   if (!body) return "";
-  const tags = Array.isArray(raw.hashtags) ? raw.hashtags.flatMap(tag =>
-    typeof tag === "string" && /^#?[\p{L}\p{M}\p{N}_]+$/u.test(tag.trim()) ? ["#" + tag.trim().replace(/^#/, "")] : []) : [];
+  const tags = Array.isArray(raw.hashtags) ? raw.hashtags.map(joinHashtag).filter(Boolean) : [];
   const caption = withOpeningEmoji(body, typeof raw.openingEmoji === "string" ? raw.openingEmoji : "");
   return tags.length ? caption + "\n\n" + tags.join(" ") : caption;
 }
