@@ -756,9 +756,16 @@ export const marketingCampaignService = {
   estimateAi(input: CreateMarketingCampaignInput): Promise<CampaignAiEstimate> {
     return request<CampaignAiEstimate>('/api/v1/marketing-campaigns/estimate-ai', { method: 'POST', body: JSON.stringify(input) });
   },
-  list(page: number = 1, limit: number = 10) {
+  remove(id: string) {
+    return request<boolean>('/api/v1/marketing-campaigns/' + encodeURIComponent(id), { method: 'DELETE' });
+  },
+
+  list(page: number = 1, limit: number = 10, search = '', status: CampaignStatus | 'all' = 'all') {
+    const query = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (search.trim()) query.set('search', search.trim());
+    if (status !== 'all') query.set('status', status);
     return request<{ campaigns: MarketingCampaignSummary[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>(
-      `/api/v1/marketing-campaigns?page=${page}&limit=${limit}`
+      `/api/v1/marketing-campaigns?${query}`
     );
   },
 

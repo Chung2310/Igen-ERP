@@ -23,12 +23,16 @@ const estimateAi = vi.hoisted(() => vi.fn(async (_input: import('../../services/
   totalSlots: 7, planningCalls: 3, researchCalls: 7, verificationCalls: 7, candidateCalls: 42,
   imageCalls: 0, captionCalls: 0, estimatedCalls: 59, estimatedCredits: 59, usesCredits: false, maximumCalls: 101, remaining: 80,
 })));
+const historyApi = vi.hoisted(() => ({
+  list: vi.fn<() => Promise<unknown>>().mockResolvedValue({ campaigns: [], pagination: { totalPages: 1, total: 0, page: 1 } }),
+  remove: vi.fn(),
+}));
 vi.mock('../../services/marketingCampaignService', () => ({
   marketingCampaignService: { estimateAi, uploadStudioReference: vi.fn(async () => ({ id: 'ref1' })), create: vi.fn(async () => ({
     campaign: { _id: 'example', title: 'Mùa hè xanh', campaignType: 'campaign', platforms: ['Facebook', 'TikTok'],
       startDate: '2026-06-01', endDate: '2026-06-07', statistics: { totalSlots: 7 }, status: 'draft' },
     preparation: { enqueued: 0, deferred: 0 },
-  })), detail: async () => ({ campaign: {}, slots: [] }), list: async () => ({ campaigns: [], pagination: { totalPages: 1, total: 0, page: 1 } }) },
+  })), detail: async () => ({ campaign: {}, slots: [] }), ...historyApi },
 }));
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -991,4 +995,33 @@ it('saves editing settings first, then adds, changes and removes the source on o
   expect(screen.getByLabelText('Thêm video nguồn bài 2')).toBeTruthy();
   expect(create.hasAttribute('disabled')).toBe(true);
   expect(screen.getByLabelText('Dựng video cho bài 1')).toBeTruthy();
+});
+
+it('filters the history dialog and confirms deletion with retry', async () => {
+  render(<CampaignPlannerTab userProfile={null} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Lịch sử chiến dịch' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Lịch sử chiến dịch' }));
+  await dialog.findByText(/Chưa có chiến dịch nào/);
+  fireEvent.click(dialog.getByLabelText('Lọc theo trạng thái'));
+  fireEvent.click(await screen.findByRole('option', { name: 'Bản nháp' }));
+  await waitFor(() => expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, '', 'draft'));
+  historyApi.list.mockResolvedValueOnce({
+    campaigns: [{ _id: 'summer', title: 'Mùa hè', statistics: { totalSlots: 2, publishedSlots: 0 }, status: 'draft' }],
+    pagination: { totalPages: 1, total: 1, page: 1 },
+  });
+  fireEvent.change(dialog.getByRole('searchbox'), { target: { value: 'Mùa' } });
+  const remove = await dialog.findByRole('button', { name: 'Xóa chiến dịch Mùa hè' });
+  expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, 'Mùa', 'draft');
+  fireEvent.click(remove);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Hủy'));
+  expect(historyApi.remove).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  historyApi.remove.mockRejectedValueOnce(new Error('Xóa thất bại')).mockResolvedValueOnce(true);
+  const confirm = within(screen.getByRole('alertdialog')).getByText('Xóa chiến dịch');
+  fireEvent.click(confirm);
+  await screen.findByText('Xóa thất bại');
+  fireEvent.click(confirm);
+  await dialog.findByText(/Không tìm thấy chiến dịch phù hợp/);
+  expect(historyApi.remove).toHaveBeenCalledWith('summer');
+  expect(screen.queryByRole('alertdialog')).toBeNull();
 });

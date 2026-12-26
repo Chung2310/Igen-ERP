@@ -1,8 +1,9 @@
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
+import { ConfirmDialog } from '../../../../../components/common/ConfirmDialog';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../student-management/lib/utils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, History, Loader2, Sparkles, Plus, X, Check, ArrowRight } from 'lucide-react';
+import { CalendarClock, History, Loader2, Sparkles, Plus, Trash2, X, Check, ArrowRight } from 'lucide-react';
 import { socialIntegrationService, SocialIntegration } from '../../../shared/services/socialIntegrationService';
 import { CampaignStatus, marketingCampaignService, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
@@ -193,8 +194,14 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const [totalPages, setTotalPages] = useState(1);
   const [totalCampaigns, setTotalCampaigns] = useState(0);
   const [filterStatus, setFilterStatus] = useState<'all' | CampaignStatus>('all');
-  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
-  const historyToggleRef = useRef<HTMLButtonElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [listError, setListError] = useState('');
+  const [toDelete, setToDelete] = useState<MarketingCampaignSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const listRequest = useRef(0);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   // Detail Modal states
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
@@ -216,27 +223,33 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     onConfirm: () => { },
   });
 
-  const closeHistoryDrawer = () => {
-    setShowHistoryDrawer(false);
-    historyToggleRef.current?.focus();
+  const resetFilters = () => {
+    setSearch('');
+    setFilterStatus('all');
   };
 
-  useEffect(() => {
-    if (!showHistoryDrawer) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (selectedCampaignId || editingVideos || showSetup || confirmConfig.isOpen) return;
-      event.preventDefault();
-      closeHistoryDrawer();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showHistoryDrawer, selectedCampaignId, editingVideos, showSetup, confirmConfig.isOpen]);
+  const closeHistory = () => {
+    setHistoryOpen(false);
+    resetFilters();
+  };
 
-  const filteredCampaigns = useMemo(() => {
-    if (filterStatus === 'all') return campaigns;
-    return campaigns.filter((item) => item.status === filterStatus);
-  }, [campaigns, filterStatus]);
+  async function deleteCampaign() {
+    if (!toDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await marketingCampaignService.remove(toDelete._id);
+      setCampaigns(items => items.filter(item => item._id !== toDelete._id));
+      setChatCampaign(item => item?._id === toDelete._id ? null : item);
+      setToDelete(null);
+      searchRef.current?.focus();
+      void loadCampaigns(campaigns.length === 1 ? Math.max(1, currentPage - 1) : currentPage);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Không thể xóa chiến dịch.');
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   useEffect(() => {
     const log = chatLog.current;
@@ -254,7 +267,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     }, 120000); // 2 minutes
 
     return () => clearInterval(interval);
-  }, [currentPage, campaigns]);
+  }, [currentPage, campaigns, search, filterStatus]);
 
   // Polling for campaign detail modal
   useEffect(() => {
@@ -279,17 +292,20 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   }, [selectedCampaignId, campaignDetail]);
 
   async function loadCampaigns(page = 1) {
+    const request = ++listRequest.current;
+    setListError('');
     setLoadingCampaigns(true);
     try {
-      const result = await marketingCampaignService.list(page, CAMPAIGNS_PER_PAGE);
+      const result = await marketingCampaignService.list(page, CAMPAIGNS_PER_PAGE, search, filterStatus);
+      if (request !== listRequest.current) return;
       setCampaigns(result.campaigns);
       setTotalPages(result.pagination.totalPages);
       setTotalCampaigns(result.pagination.total);
       setCurrentPage(result.pagination.page);
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : 'Không thể tải danh sách chiến dịch.');
+      if (request === listRequest.current) setListError(error instanceof Error ? error.message : 'Không thể tải danh sách chiến dịch.');
     } finally {
-      setLoadingCampaigns(false);
+      if (request === listRequest.current) setLoadingCampaigns(false);
     }
   }
 
@@ -349,8 +365,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   }, [integrations, selectedPlatforms, userProfile?.facebookIntegration?.isConnected, canUseLocalMockFacebookPage, canUseLocalMockTikTokAccount]);
 
   useEffect(() => {
-    void loadCampaigns(1);
-  }, []);
+    setLoadingCampaigns(true);
+    const timer = setTimeout(() => void loadCampaigns(1), search ? 250 : 0);
+    return () => {
+      clearTimeout(timer);
+      listRequest.current++;
+    };
+  }, [search, filterStatus, historyOpen]);
 
   const loadScript = (src: string, globalVar: string): Promise<unknown> => {
     return new Promise((resolve, reject) => {
@@ -953,6 +974,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       const updated = await marketingCampaignService.lifecycle(campaign._id, action);
       setCampaigns((current) => current.map((item) => item._id === updated._id ? updated : item));
       setChatCampaign((current) => current?._id === updated._id ? updated : current);
+      if (filterStatus !== 'all') void loadCampaigns(campaigns.length === 1 ? Math.max(1, currentPage - 1) : currentPage);
       toast.success(action === 'pause' ? 'Đã tạm dừng chiến dịch.' : action === 'resume' ? 'Đã tiếp tục chiến dịch.' : 'Đã hủy chiến dịch.');
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : 'Không thể cập nhật chiến dịch.');
@@ -995,7 +1017,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     : duplicateDay ? 'Giờ đăng bị trùng vào ngày ' + displayDate(duplicateDay) + '. Hãy sửa trong lịch từng ngày.'
     : '';
   const statusFilterOptions: StyledSelectOption[] = [
-    { value: 'all', label: 'Tất cả' },
+    { value: 'all', label: 'Tất cả trạng thái' },
     { value: 'draft', label: 'Bản nháp' },
     { value: 'preparing', label: 'Đang chuẩn bị nội dung' },
     { value: 'active', label: 'Đang chạy' },
@@ -1201,16 +1223,15 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
               Tạo chiến dịch mới
             </button>
             <button
-              ref={historyToggleRef}
               type="button"
-              onClick={() => setShowHistoryDrawer((prev) => !prev)}
-              aria-expanded={showHistoryDrawer}
-              aria-controls="campaign-history-panel"
+              onClick={() => setHistoryOpen((prev) => !prev)}
+              aria-expanded={historyOpen}
+              aria-haspopup="dialog"
               aria-label="Lịch sử chiến dịch"
               title="Lịch sử chiến dịch"
               className={cn(
                 'inline-flex min-h-9 cursor-pointer items-center whitespace-nowrap gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-xs focus-visible:outline-2 focus-visible:outline-primary',
-                showHistoryDrawer
+                historyOpen
                   ? 'border-primary bg-primary/10 text-primary'
                   : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low',
               )}
@@ -1503,102 +1524,80 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
         </section>
       </MarketingDialog>}
 
-      {showHistoryDrawer && (
-        <>
-          <div
-            aria-hidden="true"
-            onClick={closeHistoryDrawer}
-            className="absolute inset-0 z-30 rounded-xl bg-on-surface/35 lg:hidden"
-          />
-          <aside
-            id="campaign-history-panel"
-            aria-label="Lịch sử chiến dịch"
-            className="absolute inset-y-0 right-0 z-40 flex w-80 max-w-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-lg lg:static lg:z-auto lg:h-full lg:w-72 lg:shrink-0 lg:shadow-none"
-          >
-            <div className="flex items-center justify-between gap-2 pb-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <h3 className="truncate text-balance text-sm font-semibold text-on-surface">Lịch sử chiến dịch</h3>
-                {loadingCampaigns ? (
-                  <Loader2 size={14} aria-hidden="true" className="shrink-0 animate-spin text-primary" />
-                ) : (
-                  <span className="rounded-full bg-surface-container-low px-2 py-0.5 text-xs tabular-nums text-on-surface-variant">
-                    {totalCampaigns}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={closeHistoryDrawer}
-                aria-label="Đóng lịch sử chiến dịch"
-                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
+      {historyOpen && (
+        <ErpModal native title="Lịch sử chiến dịch" maxWidth="max-w-2xl" onClose={closeHistory}>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <input ref={searchRef} type="search" maxLength={100} aria-label="Tìm theo tên chiến dịch"
+              placeholder="Tìm theo tên chiến dịch" value={search} onChange={event => setSearch(event.target.value)}
+              className="h-9 min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none sm:col-span-2" />
+            <StyledSelect ariaLabel="Lọc theo trạng thái" value={filterStatus} options={statusFilterOptions}
+              onChange={value => setFilterStatus(value as 'all' | CampaignStatus)} className="h-9" />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-sm text-on-surface-variant">
+            <span role="status" className="tabular-nums">
+              {loadingCampaigns ? 'Đang tải chiến dịch…' : listError ? '' : totalCampaigns + ' chiến dịch'}
+            </span>
+            {(search || filterStatus !== 'all') && (
+              <button type="button" onClick={resetFilters} className="rounded-lg px-2 py-1 font-medium text-on-surface hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary">Xóa bộ lọc</button>
+            )}
+          </div>
+          {listError ? (
+            <div role="alert" className="text-pretty text-sm text-error">{listError}
+              <button type="button" className="ml-2 underline" onClick={() => void loadCampaigns(1)}>Thử lại</button>
             </div>
-
-            {/* Filter Status Tabs */}
-            {campaigns.length > 0 && (
-              <div className="mt-2.5">
-                <StyledSelect
-                  ariaLabel="Lọc chiến dịch"
-                  value={filterStatus}
-                  options={statusFilterOptions}
-                  onChange={(value) => setFilterStatus(value as 'all' | CampaignStatus)}
-                  className="h-9"
-                />
-              </div>
-            )}
-
-            {!loadingCampaigns && campaigns.length === 0 ? (
-              <p className="px-3 py-8 text-center text-pretty text-xs leading-relaxed text-on-surface-variant">
-                Chưa có chiến dịch nào. Nhập ý tưởng ở khung tạo chiến dịch để bắt đầu.
-              </p>
-            ) : !loadingCampaigns && filteredCampaigns.length === 0 ? (
-              <div className="px-3 py-6 text-center text-pretty text-xs leading-relaxed text-on-surface-variant">
-                Không tìm thấy chiến dịch nào với trạng thái này.
-              </div>
-            ) : (
-              <div className="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
-                {filteredCampaigns.map((campaign) => (
-                  <CampaignItem
-                    key={campaign._id}
-                    campaign={campaign}
-                    statusLabel={statusLabel}
-                    onOpenDetail={(campaignId) => setSelectedCampaignId(campaignId)}
-                    onLifecycle={handleLifecycle}
-                    compact
-                    selected={chatCampaign?._id === campaign._id}
-                  />
+          ) : !loadingCampaigns && (campaigns.length === 0 ? (
+            <p className="py-8 text-center text-pretty text-sm text-on-surface-variant">
+              {search || filterStatus !== 'all' ? 'Không tìm thấy chiến dịch phù hợp. Hãy thử xóa bộ lọc.' : 'Chưa có chiến dịch nào. Nhập ý tưởng ở khung tạo chiến dịch để bắt đầu.'}
+            </p>
+          ) : (
+            <>
+              <ul className="max-h-[50dvh] space-y-1 overflow-y-auto overscroll-contain">
+                {campaigns.map(campaign => (
+                  <li key={campaign._id} className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <CampaignItem campaign={campaign} statusLabel={statusLabel} onOpenDetail={setSelectedCampaignId}
+                        onLifecycle={handleLifecycle} compact selected={chatCampaign?._id === campaign._id} />
+                    </div>
+                    <button type="button" title="Xóa chiến dịch" aria-label={'Xóa chiến dịch ' + campaign.title}
+                      onClick={() => { setDeleteError(''); setToDelete(campaign); }}
+                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-primary">
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </li>
                 ))}
+              </ul>
+              {totalPages > 1 && (
+                <div className="mt-3 flex select-none items-center justify-center gap-2 border-t border-outline-variant pt-3">
+                  <button
+                    type="button"
+                    onClick={() => void loadCampaigns(currentPage - 1)}
+                    disabled={currentPage === 1}
+                    className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                  >
+                    Trang trước
+                  </button>
+                  <span className="text-xs font-medium tabular-nums text-on-surface-variant">
+                    Trang {currentPage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void loadCampaigns(currentPage + 1)}
+                    disabled={currentPage === totalPages}
+                    className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                  >
+                    Trang sau
+                  </button>
+                </div>
+              )}
+            </>
+          ))}
+        </ErpModal>
+      )}
 
-                {/* Pagination Controls */}
-                {totalPages > 1 && (
-                  <div className="mt-3 flex select-none items-center justify-center gap-2 border-t border-outline-variant pt-3">
-                    <button
-                      type="button"
-                      onClick={() => void loadCampaigns(currentPage - 1)}
-                      disabled={currentPage === 1}
-                      className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-                    >
-                      Trang trước
-                    </button>
-                    <span className="text-xs font-medium tabular-nums text-on-surface-variant">
-                      Trang {currentPage} / {totalPages}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void loadCampaigns(currentPage + 1)}
-                      disabled={currentPage === totalPages}
-                      className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-                    >
-                      Trang sau
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </aside>
-        </>
+      {toDelete && (
+        <ConfirmDialog native appearance="erp" isOpen title="Xóa chiến dịch?" confirmLabel="Xóa chiến dịch"
+          description={'Chiến dịch “' + toDelete.title + '” sẽ bị xóa khỏi lịch sử. Các lịch chưa đăng sẽ bị hủy. Bài đã đăng trên mạng xã hội vẫn được giữ nguyên.'}
+          error={deleteError} isSubmitting={deleting} onClose={() => setToDelete(null)} onConfirm={deleteCampaign} />
       )}
 
       <CampaignDetailModal

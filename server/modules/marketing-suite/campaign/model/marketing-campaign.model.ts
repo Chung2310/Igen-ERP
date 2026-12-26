@@ -4,6 +4,7 @@ import { IMarketingCampaign } from "../interface/marketing-campaign.interface.ts
 const MarketingCampaignSchema = new Schema<IMarketingCampaign>(
   {
     companyCode: { type: String, required: true, index: true },
+    deletedAt: Date,
     renderCount: Number,
     renderOnApproval: Boolean,
     createdBy: { type: String, required: true, index: true },
@@ -111,5 +112,10 @@ const MarketingCampaignSchema = new Schema<IMarketingCampaign>(
 
 MarketingCampaignSchema.index({ companyCode: 1, status: 1, createdAt: -1 });
 MarketingCampaignSchema.index({ companyCode: 1, createdBy: 1, createdAt: -1 });
+
+// Keep deleted campaigns for audit, outside normal reads and lifecycle updates.
+MarketingCampaignSchema.pre(["find", "findOne", "findOneAndUpdate", "countDocuments"], function () {
+  this.where({ deletedAt: null });
+});
 
 export const MarketingCampaignModel = model<IMarketingCampaign>("SocialMarketingCampaign", MarketingCampaignSchema, "social_marketing_campaigns");

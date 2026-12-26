@@ -29,7 +29,7 @@ import { assertCampaignMediaReady } from "./agents/campaign-media-readiness";
 import { nextCalendarDate, publicCampaignSlotScope, rememberPublicApprovalState, savePublicSlotDecision } from "./public-campaign-approval";
 import { withCampaignSlotEdit, syncCampaignSheetFields } from "./campaign-slot-edit";
 import { resolveFacebookCredentials, syncCampaignContentReady } from "./agents/campaign-utils";
-import { listAssistantCampaignSummaries } from "./marketing-campaign-assistant-list.service";
+import { escapeRegex, listAssistantCampaignSummaries } from "./marketing-campaign-assistant-list.service";
 
 interface CreateCampaignInput {
   sourceBrief: string;
@@ -618,17 +618,25 @@ export const marketingCampaignService = {
     return campaign;
   },
 
-  async list(companyCode: string, query?: { page?: number; limit?: number }) {
+  async list(companyCode: string, query?: { page?: number; limit?: number; search?: string; status?: string }) {
     const page = Math.max(1, Number(query?.page || 1));
     const limit = Math.max(1, Math.min(100, Number(query?.limit || 10)));
     const skip = (page - 1) * limit;
 
+    const search = query?.search?.trim().slice(0, 100);
+    const statuses: MarketingCampaignStatus[] = ["draft", "preparing", "active", "paused", "completed", "cancelled", "failed"];
+    const status = statuses.find(value => value === query?.status);
+    const filter = {
+      companyCode,
+      ...(status ? { status } : {}),
+      ...(search ? { title: { $regex: escapeRegex(search), $options: "i" } } : {}),
+    };
     const [campaignDocs, total] = await Promise.all([
-      MarketingCampaignModel.find({ companyCode })
+      MarketingCampaignModel.find(filter)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
-      MarketingCampaignModel.countDocuments({ companyCode }),
+      MarketingCampaignModel.countDocuments(filter),
     ]);
 
     const waiting = await waitingRenderCampaigns(companyCode,campaignDocs.filter(c=>c.renderCount).map(c=>String(c._id)));
@@ -683,7 +691,7 @@ export const marketingCampaignService = {
 
     return {
       timezone,
-      slots: slots.filter((slot) => campaignById.get(String(slot.campaignId))?.status !== "draft").map((slot) => {
+      slots: slots.filter((slot) => campaignById.has(String(slot.campaignId)) && campaignById.get(String(slot.campaignId))?.status !== "draft").map((slot) => {
         const campaign = campaignById.get(String(slot.campaignId));
         return {
           _id: String(slot._id),
@@ -769,6 +777,22 @@ export const marketingCampaignService = {
 
     const waiting = await waitingRenderCampaigns(companyCode,campaign.renderCount ? [campaignId] : []);
     return { campaign: {...campaign,waitingForIgenCut:waiting.has(campaignId)}, slots: transformedSlots };
+  },
+
+  async remove(companyCode: string, campaignId: string) {
+    if (!mongoose.Types.ObjectId.isValid(campaignId)) throw new Error("ID chiến dịch không hợp lệ.");
+    const scope = { _id: campaignId, companyCode };
+    const campaign = await MarketingCampaignModel.findOne(scope);
+    if (!campaign) throw new Error("Không tìm thấy chiến dịch.");
+    if (campaign.status !== "completed" && campaign.status !== "cancelled") {
+      await this.changeStatus(companyCode, campaignId, "cancel");
+    }
+    const removed = await MarketingCampaignModel.findOneAndUpdate(
+      { ...scope, status: { $in: ["completed", "cancelled"] } },
+      { $set: { deletedAt: new Date() } }
+    );
+    if (!removed) throw new Error("Không thể xóa chiến dịch. Vui lòng tải lại danh sách.");
+    return true;
   },
 
   async changeStatus(companyCode: string, campaignId: string, action: "pause" | "resume" | "cancel") {
