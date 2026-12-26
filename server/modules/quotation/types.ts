@@ -121,6 +121,8 @@ export interface SessionUser {
 }
 
 export interface CatalogItem {
+  inventoryProductId?: string;
+  inventoryVariantId?: string;
   _id?: ObjectId;
   companyId: string;
   sku: string;

@@ -1,7 +1,10 @@
+import { inventoryChoices, inventoryReview } from "./inventory-links";
 import type { Router, Request, Response } from "express";
 import { applyCatalogBulk, changeCatalogState, createCatalogProduct, listCatalog, previewCatalogBulk, updateCatalogProduct } from "./catalog.service";
 
 export function registerCatalogRoutes(router: Router) {
+  router.get("/catalog/inventory", async (req, res) => { res.json(await inventoryChoices(req.query.q)); });
+  router.get("/catalog/inventory/review", async (req, res) => { res.json(await inventoryReview(Number(req.query.page ?? 1))); });
   router.get("/catalog", async (req, res) => { res.json(await listCatalog(req.query)); });
   router.post("/catalog", async (req, res) => { res.status(201).json(await createCatalogProduct(req.body, req.header("Idempotency-Key"))); });
   router.post("/catalog/bulk/preview", async (req, res) => { res.json(await previewCatalogBulk(req.body)); });

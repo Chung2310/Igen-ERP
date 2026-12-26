@@ -1,3 +1,6 @@
+import { requiresInventoryCatalog } from "../inventory/product-catalog/company-catalog";
+import { resolveInventoryVariant } from "../inventory/inventory-scope";
+import { ProductCatalogLegacyMappingModel } from "../../model/product-catalog-legacy-mapping.model";
 import { RepairPartModel } from "./repair-part.model";
 import type { RepairActor, RepairScope } from "./repair-ticket.service";
 import { RepairTicketModel } from "./repair-ticket.model";
@@ -57,13 +60,27 @@ export async function issueRepairPart(scope: RepairScope, ticketId: string, inpu
   if (!["approved", "repairing"].includes(ticket.status)) throw Object.assign(new Error("Chỉ được xuất linh kiện khi phiếu đã được duyệt hoặc đang sửa."), { statusCode: 409 });
   const quantity = Number(input.quantity); if (!Number.isInteger(quantity) || quantity <= 0) throw Object.assign(new Error("Số lượng linh kiện không hợp lệ."), { statusCode: 400 });
   const manual = Boolean(input.manual);
-  const productId = manual ? `manual:${key}` : input.productId;
+  let productId = manual ? `manual:${key}` : input.productId;
+  let variantId: string | undefined;
+  if (!manual && requiresInventoryCatalog(scope)) {
+    const mapping = await ProductCatalogLegacyMappingModel.findOne({ companyCode: scope.companyCode, legacyProductId: productId }).lean();
+    if (mapping?.legacyBranchId && mapping.legacyBranchId !== scope.branchId) {
+      throw Object.assign(new Error("Linh kiện không thuộc chi nhánh."), { statusCode: 409 });
+    }
+    productId = mapping?.productId || productId;
+    const { variant, product } = await resolveInventoryVariant(scope.companyCode, { productId, variantId: mapping?.variantId, sku: input.sku }, null);
+    if (product.status !== "active" || product.productType !== "physical" || variant.trackingMode !== "quantity") {
+      throw Object.assign(new Error("Chọn linh kiện đang hoạt động và quản lý theo số lượng trong Kho."), { statusCode: 409 });
+    }
+    variantId = String(variant._id);
+    input = { ...input, productId, sku: variant.sku, productName: product.name };
+  }
   if (!manual) {
-    await writeStockMovement({ ...scope, direction: "out", purpose: "other", sourceType: "repair-ticket", sourceId: ticketId, idempotencyKey: key, operatorName: actor.name, items: [{ productId: input.productId, sku: input.sku, productName: input.productName, quantity, unitCost: Number(input.unitCost), unitPrice: Number(input.unitPrice), lineTotal: quantity * Number(input.unitPrice) }], reason: `Xuất linh kiện cho phiếu ${ticket.ticketCode}` });
+    await writeStockMovement({ ...scope, direction: "out", purpose: "other", sourceType: "repair-ticket", sourceId: ticketId, idempotencyKey: key, operatorName: actor.name, items: [{ productId, variantId, sku: input.sku, productName: input.productName, quantity, unitCost: Number(input.unitCost), unitPrice: Number(input.unitPrice), lineTotal: quantity * Number(input.unitPrice) }], reason: `Xuất linh kiện cho phiếu ${ticket.ticketCode}` });
   }
   const billing: RepairPartBilling = input.billing || defaultPartBilling(ticket.coverage?.costBearer);
   const chargeable = billing === "customer";
-  const part = await RepairPartModel.create({ ...input, productId, manual, billing, chargeable, companyCode: scope.companyCode, branchId: scope.branchId, ticketId, quantity, lineTotal: chargeable ? quantity * Number(input.unitPrice) : 0, status: "issued", issuedBy: actor.id, issuedByName: actor.name, issuedAt: new Date() });
+  const part = await RepairPartModel.create({ ...input, productId, variantId, manual, billing, chargeable, companyCode: scope.companyCode, branchId: scope.branchId, ticketId, quantity, lineTotal: chargeable ? quantity * Number(input.unitPrice) : 0, status: "issued", issuedBy: actor.id, issuedByName: actor.name, issuedAt: new Date() });
   const amounts = await recomputeRepairTicketAmounts(ticket);
   return { ...part.toObject(), ticketAmounts: amounts };
 }
@@ -76,7 +93,7 @@ export async function returnRepairPart(scope: RepairScope, ticketId: string, par
   if (part.status === "returned" && part.returnReason === note) return part.toObject();
   if (part.status !== "issued") throw Object.assign(new Error("Linh kiện đã được hoàn hoặc hủy."), { statusCode: 409 });
   if (!part.manual) {
-    await writeStockMovement({ ...scope, direction: "in", purpose: "other", sourceType: "repair-ticket", sourceId: ticketId, idempotencyKey: `repair:${ticketId}:part:${partId}:return`, operatorName: actor.name, items: [{ productId: part.productId, sku: part.sku, productName: part.productName, quantity: part.quantity, unitCost: part.unitCost, unitPrice: part.unitPrice, lineTotal: part.lineTotal }], reason: `Hoàn linh kiện phiếu ${ticketId}` });
+    await writeStockMovement({ ...scope, direction: "in", purpose: "other", sourceType: "repair-ticket", sourceId: ticketId, idempotencyKey: `repair:${ticketId}:part:${partId}:return`, operatorName: actor.name, items: [{ productId: part.productId, variantId: part.variantId, sku: part.sku, productName: part.productName, quantity: part.quantity, unitCost: part.unitCost, unitPrice: part.unitPrice, lineTotal: part.lineTotal }], reason: `Hoàn linh kiện phiếu ${ticketId}` });
   }
   part.status = "returned"; part.returnedAt = new Date(); part.returnReason = note; part.updatedBy = actor.id; part.returnedByName = actor.name; await part.save();
   const ticket: any = await RepairTicketModel.findOne({ _id: ticketId, ...scope });

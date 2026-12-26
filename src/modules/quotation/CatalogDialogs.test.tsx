@@ -11,6 +11,18 @@ describe("quotation catalog dialogs", () => {
   beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.open = true; }; HTMLDialogElement.prototype.close = function () { this.open = false; }; });
   beforeEach(() => { vi.clearAllMocks(); });
   afterEach(cleanup);
+  it("selects a branch SKU and preserves an existing negotiated price", async () => {
+    client.api.mockResolvedValueOnce({ items: [{ ...item, variantId: "6aed00000000000000000002", price: 777 }], more: false }).mockResolvedValueOnce({ item });
+    render(<CatalogProductDialog inventoryRequired item={item} mode="edit" onClose={vi.fn()} onSaved={vi.fn()} onToast={vi.fn()} />);
+    const save = screen.getByRole("button", { name: "Lưu thay đổi" });
+    expect(save).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "Tìm sản phẩm" }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Sản phẩm trong Kho" }), { target: { value: "6aed00000000000000000002" } });
+    expect(screen.getByLabelText("Mã hàng")).toHaveProperty("readOnly", true);
+    fireEvent.click(save);
+    await waitFor(() => expect(client.api).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(client.api.mock.calls[1][1].body)).toMatchObject({ price: 101, inventoryVariantId: "6aed00000000000000000002" });
+  });
   it("keeps the create form and request key after an interrupted save", async () => {
     client.api.mockRejectedValueOnce(new Error("Mất kết nối")).mockResolvedValueOnce({ item });
     const saved = vi.fn();

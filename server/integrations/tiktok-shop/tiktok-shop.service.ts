@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- TikTok product/token payloads vary by market and API version. */
 import { randomBytes } from "node:crypto";
+import { requiresInventoryCatalog } from "../../modules/inventory/product-catalog/catalog-policy";
 import { decryptSecret, encryptSecret, hashOpaque } from "../../security/crypto";
 import { ProductVariantModel } from "../../model/product-variant.model";
 import { ProductPriceModel } from "../../model/product-price.model";
@@ -916,6 +917,9 @@ export const TikTokShopService = {
     if (!branchId) throw Object.assign(new Error("Cần chọn chi nhánh nhận sản phẩm và tồn kho từ TikTok Shop."), { statusCode: 400 });
     if (!actor) throw Object.assign(new Error("Không xác định được người thực hiện nhập dữ liệu."), { statusCode: 401 });
 
+    if (requiresInventoryCatalog({ companyCode, branchId })) {
+      throw Object.assign(new Error("Chi nhánh dùng danh mục Kho tập trung. Hãy tạo SKU tại Kho rồi đồng bộ sản phẩm TikTok Shop để liên kết, tránh nhập đè giá và tồn."), { statusCode: 409 });
+    }
     await this.syncProducts(companyCode);
     const products: any[] = await TikTokShopProductModel.find({ companyCode }).sort({ createdAt: 1 });
     const connections = await connectionsWithSecrets(companyCode);

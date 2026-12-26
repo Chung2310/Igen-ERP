@@ -161,6 +161,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
 
 export default function PriceListPanel({ onToast }: { onToast: Notify }) {
   const [files, setFiles] = useState<StoredPriceList[]>([]);
+  const [inventoryRequired, setInventoryRequired] = useState(false);
   const [products, setProducts] = useState<CatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -369,6 +370,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
     ]).then(([priceLists, catalog]) => {
       if (!active) return;
       setFiles(priceLists.files);
+      setInventoryRequired(Boolean(catalog.inventoryRequired));
       setProducts(catalog.items);
       setLoadError("");
     }).catch((cause) => { if (active) setLoadError(cause instanceof Error ? cause.message : "Không thể tải bảng giá."); })
@@ -666,7 +668,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
         </div>
       ) : (
         <>
-        {canManage && selectedIds.size > 0 && <div className="catalog-selection-bar" role="region" aria-label="Thao tác sản phẩm đã chọn"><strong aria-live="polite">Đã chọn {selectedIds.size}/200 sản phẩm</strong>{(statusFilter === "deleted" ? ["restore"] : ["activate", "deactivate", "price", "delete"]).map(action => <button key={action} type="button" className="button button-soft button-compact" onClick={() => setBulk({ action: action as CatalogAction, items: products.filter(item => selectedIds.has(item._id)) })}>{catalogActionLabels[action as CatalogAction]}</button>)}<button type="button" className="button button-soft button-compact" disabled={exporting} onClick={() => void exportExcel(true)}>Xuất đã chọn</button><button type="button" className="text-button" onClick={() => setSelectedIds(new Set())}>Bỏ chọn</button></div>}
+        {canManage && selectedIds.size > 0 && <div className="catalog-selection-bar" role="region" aria-label="Thao tác sản phẩm đã chọn"><strong aria-live="polite">Đã chọn {selectedIds.size}/200 sản phẩm</strong>{(statusFilter === "deleted" ? ["restore"] : ["link", "activate", "deactivate", "price", "delete"]).map(action => <button key={action} type="button" className="button button-soft button-compact" onClick={() => setBulk({ action: action as CatalogAction, items: products.filter(item => selectedIds.has(item._id)) })}>{catalogActionLabels[action as CatalogAction]}</button>)}<button type="button" className="button button-soft button-compact" disabled={exporting} onClick={() => void exportExcel(true)}>Xuất đã chọn</button><button type="button" className="text-button" onClick={() => setSelectedIds(new Set())}>Bỏ chọn</button></div>}
         <div className="table-scroll" role="region" aria-label="Bảng giá sản phẩm, cuộn ngang để xem thêm cột" tabIndex={0}>
           <table className="data-table price-list-table">
             <colgroup>
@@ -699,6 +701,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
                       <strong title={item.name}>
                         <HighlightMatch text={item.name} query={query} />
                       </strong>
+                      {item.inventoryVariantId ? <span className="table-subtext">Đã liên kết Kho</span> : inventoryRequired && <span className="table-subtext">Cần liên kết Kho</span>}
                       <span className="table-subtext" title={item.sku}>
                         <HighlightMatch text={item.sku} query={query} />
                       </span>
@@ -776,7 +779,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
     </details>}
     {products.length > 0 && <p className="catalog-note">CSV / XLSX / XLS · Tối đa 5 MB mỗi file · Có thể chọn nhiều file cùng lúc.</p>}
     <FilePreview file={preview} onClose={() => setPreview(null)} />
-    {editingProduct && <CatalogProductDialog key={`${productMode}-${editingProduct._id}`} mode={productMode} item={editingProduct} onToast={onToast} onClose={() => setEditingProduct(null)} onSaved={(item) => {
+    {editingProduct && <CatalogProductDialog inventoryRequired={inventoryRequired} key={`${productMode}-${editingProduct._id}`} mode={productMode} item={editingProduct} onToast={onToast} onClose={() => setEditingProduct(null)} onSaved={(item) => {
       setProducts((current) => [item, ...current.filter(entry => entry._id !== item._id)]);
       setEditingProduct(null);
       setSelectedIds(new Set());

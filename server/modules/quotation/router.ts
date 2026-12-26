@@ -6,6 +6,7 @@ import { documentInfoGroups, type DocumentInfo } from "../../../src/shared/quota
 import { quoteCreatedRange } from "./created-range";
 import { acceptanceFinancials, settlementContractContext } from "./acceptance-export";
 import { publicErrorMessage } from "./public-errors";
+import { availableInventoryFilter } from "./inventory-links";
 import { registerCatalogRoutes } from "./catalog.routes";
 import { createCatalogProduct, importCatalogProducts } from "./catalog.service";
 import { mapCatalogRow, type CatalogImportRow } from "./catalog-validation";
@@ -362,13 +363,14 @@ function isDuplicateKey(error: unknown): boolean {
 }
 
 
-function currentCatalogFilter(companyId: string): Document {
+async function currentCatalogFilter(companyId: string): Promise<Document> {
   const today = new Date().toISOString().slice(0, 10);
   return {
     companyId,
     deletedAt: null,
     active: true,
     $and: [
+      await availableInventoryFilter(),
       { $or: [{ effectiveFrom: { $exists: false } }, { effectiveFrom: null }, { effectiveFrom: { $lte: today } }] },
       { $or: [{ effectiveTo: { $exists: false } }, { effectiveTo: null }, { effectiveTo: { $gte: today } }] },
     ],
@@ -1249,7 +1251,7 @@ app.post("/quote-requests/:id/analyze", async (request, response) => {
   if (!quoteRequest) return fail(response, "Không tìm thấy yêu cầu.", 404);
   if (quoteRequest.analyzedAt) {
     const ids = [...quoteRequest.items.map(item => asId(item.catalogItemId)), ...(quoteRequest.candidates ?? []).map(item => asId(String(item._id)))].filter(Boolean);
-    const currentProducts = await db.collection<CatalogItem>("catalogItems").find({ ...currentCatalogFilter(user.companyId), _id: { $in: ids } }).toArray();
+    const currentProducts = await db.collection<CatalogItem>("catalogItems").find({ ...await currentCatalogFilter(user.companyId), _id: { $in: ids } }).toArray();
     if (quoteRequest.items.some(item => !currentProducts.some(product => String(product._id) === item.catalogItemId))) return fail(response, "Danh mục sản phẩm đã thay đổi. Hãy sửa yêu cầu và phân tích lại.", 409);
     if (quoteRequest.items.some(item => currentProducts.find(product => String(product._id) === item.catalogItemId)?.unit !== item.unit)) return fail(response, "Đơn vị sản phẩm đã thay đổi. Hãy sửa yêu cầu và phân tích lại.", 409);
     const shippingRequested = isShippingInformation(quoteRequest.requestText);
@@ -1300,7 +1302,7 @@ app.post("/quote-requests/:id/analyze", async (request, response) => {
     ? await db.collection<PriceList>("priceLists").find({ companyId: user.companyId, _id: new ObjectId(quoteRequest.priceListId) }).toArray()
     : [];
   if (quoteRequest.priceListId && !priceLists.length) return fail(response, "Không tìm thấy bảng giá đã chọn.", 404);
-  const catalog = await db.collection<CatalogItem>("catalogItems").find(currentCatalogFilter(user.companyId)).limit(5000).toArray();
+  const catalog = await db.collection<CatalogItem>("catalogItems").find(await currentCatalogFilter(user.companyId)).limit(5000).toArray();
   if (!catalog.length) return fail(response, "Chưa có sản phẩm trong danh mục. Hãy thêm bảng giá trước khi tạo báo giá.", 422);
   const requestFile = quoteRequest.requestFile ? await db.collection<RequestFile>("requestFiles").findOne({ _id: new ObjectId(quoteRequest.requestFile.id), companyId: user.companyId, uploadedBy: quoteRequest.createdBy }) : null;
   if (quoteRequest.requestFile && !requestFile) return fail(response, "Không tìm thấy file yêu cầu.", 404);
@@ -1432,7 +1434,7 @@ app.post("/customer-quotes/suggest", async (request, response) => {
   const inputs = parseCustomerQuotePrompt(prompt);
   const db = await connectDatabase();
   const user = userOf(request);
-  const catalog = await db.collection<CatalogItem>("catalogItems").find(currentCatalogFilter(user.companyId)).sort({ sku: 1 }).limit(1000).toArray();
+  const catalog = await db.collection<CatalogItem>("catalogItems").find(await currentCatalogFilter(user.companyId)).sort({ sku: 1 }).limit(1000).toArray();
   try { response.json(await withAiUsage(db, user, "customer_quote_suggest", () => suggestCustomerQuote(inputs, catalog))); }
   catch (error) { fail(response, error instanceof Error ? error.message : "Không thể đề xuất hạng mục.", error instanceof AiQuotaExceededError ? 429 : 422); }
 });
@@ -1486,7 +1488,7 @@ app.patch("/budget-plans/:id", async (request, response) => {
     } else if (result.questions.length > 0) {
       return fail(response, "Hãy trả lời đầy đủ tất cả câu hỏi trước khi tính lại.", 422);
     }
-    const catalog = await db.collection<CatalogItem>("catalogItems").find(currentCatalogFilter(user.companyId)).sort({ sku: 1 }).limit(1000).toArray();
+    const catalog = await db.collection<CatalogItem>("catalogItems").find(await currentCatalogFilter(user.companyId)).sort({ sku: 1 }).limit(1000).toArray();
     if (!catalog.length) return fail(response, "Bảng giá chưa có sản phẩm đang áp dụng.", 422);
     try {
       const updatedResult = await withAiUsage(db, user, body.action === "answer" || body.action === "answers" ? "budget_plan_answer" : "budget_plan_recalculate", async () => {
@@ -1520,7 +1522,7 @@ app.patch("/budget-plans/:id", async (request, response) => {
     if (body.catalogItemId) {
       const itemId = asId(body.catalogItemId);
       if (!itemId) return fail(response, "Sản phẩm thay thế không hợp lệ.", 422);
-      item = await catalog.findOne({ _id: itemId, ...currentCatalogFilter(user.companyId) });
+      item = await catalog.findOne({ _id: itemId, ...await currentCatalogFilter(user.companyId) });
       if (!item) return fail(response, "Sản phẩm thay thế không còn trong bảng giá.", 422);
     } else if (isRecord(body.newProduct)) {
       assertQuotationPermission("quotation-price-book:manage");
@@ -1602,7 +1604,7 @@ app.post("/budget-plans/suggest", async (request, response) => {
   }
   const db = await connectDatabase();
   const catalog = await db.collection<CatalogItem>("catalogItems")
-    .find(currentCatalogFilter(userOf(request).companyId)).sort({ sku: 1 }).limit(1000).toArray();
+    .find(await currentCatalogFilter(userOf(request).companyId)).sort({ sku: 1 }).limit(1000).toArray();
   if (!catalog.length) return fail(response, "Bảng giá chưa có sản phẩm đang áp dụng.", 422);
   try {
     const user = userOf(request);
@@ -1686,7 +1688,7 @@ async function createCatalogDocument(request: express.Request, response: express
   }
   if (new Set(requested.map((item) => item.catalogItemId)).size !== requested.length) return fail(response, "Sản phẩm bị trùng trong báo giá.");
   const catalogIds = requested.map((item) => asId(item.catalogItemId)!);
-  const catalog = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: catalogIds }, ...currentCatalogFilter(user.companyId) }).toArray();
+  const catalog = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: catalogIds }, ...await currentCatalogFilter(user.companyId) }).toArray();
   const catalogById = new Map(catalog.map((item) => [String(item._id), item]));
   if (catalogById.size !== requested.length) return fail(response, "Một số sản phẩm không còn trong bảng giá.");
   try { assertCatalogSelection(catalog, requested); }
@@ -1738,7 +1740,7 @@ async function cloneReview(db: Db, source: Quote) {
   const ids = source.lines.map(line => asId(line.catalogItemId)).filter((id): id is ObjectId => !!id);
   const canReadPrices = canQuotation("quotation-price-book:read");
   const catalog = ids.length && canReadPrices
-    ? await db.collection<CatalogItem>("catalogItems").find({ ...currentCatalogFilter(source.companyId), _id: { $in: ids } }).toArray() : [];
+    ? await db.collection<CatalogItem>("catalogItems").find({ ...await currentCatalogFilter(source.companyId), _id: { $in: ids } }).toArray() : [];
   const products = new Map(catalog.map(item => [String(item._id), item]));
   const changes = source.lines.flatMap((line, index) => {
     if (!asId(line.catalogItemId) || line.source === "supplemental") return [];
@@ -1931,7 +1933,7 @@ app.post("/quotes", async (request, response) => {
     if (item.note !== undefined && (typeof item.note !== "string" || item.note.length > 500)) return fail(response, "Ghi chú sản phẩm không hợp lệ.", 422);
   }
   const catalogIds = [...new Set(requestedItems.map((item: { catalogItemId: string }) => asId(item.catalogItemId)).filter(Boolean))] as ObjectId[];
-  const catalog = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: catalogIds }, ...currentCatalogFilter(user.companyId) }).toArray();
+  const catalog = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: catalogIds }, ...await currentCatalogFilter(user.companyId) }).toArray();
   try { assertCatalogSelection(catalog, requestedItems); }
   catch (error) { return fail(response, (error as Error).message, (error as { statusCode: number }).statusCode); }
   let totals;
@@ -2254,7 +2256,7 @@ app.patch("/quotes/:id", async (request, response) => {
         used.add(String(productId));
         ids.push(productId);
       }
-      const products = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: ids }, ...currentCatalogFilter(user.companyId) }).toArray();
+      const products = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: ids }, ...await currentCatalogFilter(user.companyId) }).toArray();
       try { assertCatalogSelection(products, additions); }
       catch (error) { return fail(response, (error as Error).message, (error as { statusCode: number }).statusCode); }
       const byId = new Map(products.map(product => [String(product._id), product]));
@@ -2299,7 +2301,7 @@ app.patch("/quotes/:id", async (request, response) => {
       assertQuotationPermission("quotation-price-book:read");
       const ids = additions.map(row => asId(row.catalogItemId));
       if (ids.some(id => !id)) return fail(response, "Mã sản phẩm không hợp lệ.", 422);
-      const products = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: ids as ObjectId[] }, ...currentCatalogFilter(user.companyId) }).toArray();
+      const products = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: ids as ObjectId[] }, ...await currentCatalogFilter(user.companyId) }).toArray();
       try { assertCatalogSelection(products, additions); }
       catch (error) { return fail(response, (error as Error).message, (error as { statusCode: number }).statusCode); }
       for (const product of products) {

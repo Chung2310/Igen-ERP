@@ -6,8 +6,17 @@ import type { CatalogItem } from "./types";
 import type { Notify } from "./Feedback";
 import { catalogIdempotencyKeyFor, type CatalogRequestAttempt } from "./catalog-idempotency";
 
-export default function CatalogProductDialog({ item, mode, onClose, onSaved, onToast }: { item: CatalogItem; mode: "create" | "edit" | "duplicate"; onClose: () => void; onSaved: (item: CatalogItem) => void; onToast: Notify }) {
+type InventoryChoice = { variantId: string; sku: string; name: string; unit: string; price: number; description: string };
+
+export default function CatalogProductDialog({ item, inventoryRequired = false, mode, onClose, onSaved, onToast }: { item: CatalogItem; inventoryRequired?: boolean; mode: "create" | "edit" | "duplicate"; onClose: () => void; onSaved: (item: CatalogItem) => void; onToast: Notify }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [inventoryVariantId, setInventoryVariantId] = useState(mode === "edit" ? item.inventoryVariantId : undefined);
+  const [query, setQuery] = useState(mode === "edit" ? item.sku : "");
+  const [choices, setChoices] = useState<InventoryChoice[]>();
+  const [searching, setSearching] = useState(false);
+  const [more, setMore] = useState(false);
+  const searchRequest = useRef<AbortController | null>(null);
+  const locked = inventoryRequired || Boolean(inventoryVariantId);
   const [sku, setSku] = useState(item.sku);
   const [name, setName] = useState(item.name);
   const [description, setDescription] = useState(item.description);
@@ -23,13 +32,36 @@ export default function CatalogProductDialog({ item, mode, onClose, onSaved, onT
   const [error, setError] = useState("");
   const report = (message: string) => { setError(message); onToast(message, "error"); };
 
+  async function searchInventory(event: FormEvent) {
+    event.preventDefault();
+    searchRequest.current?.abort();
+    const request = new AbortController();
+    searchRequest.current = request;
+    setSearching(true); setChoices(undefined); setError("");
+    try {
+      const result = await api<{ items: InventoryChoice[]; more: boolean }>("/api/catalog/inventory?q=" + encodeURIComponent(query.trim()), { signal: request.signal });
+      if (!request.signal.aborted) { setChoices(result.items); setMore(result.more); }
+    } catch (cause) {
+      if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : "Không tải được danh mục Kho.");
+    } finally { if (!request.signal.aborted) setSearching(false); }
+  }
+
+  function chooseInventory(choice: InventoryChoice) {
+    setInventoryVariantId(choice.variantId);
+    setSku(choice.sku); setName(choice.name); setUnit(choice.unit);
+    if (mode !== "edit") {
+      setPrice(String(choice.price)); setCurrency("VND"); setDescription(choice.description);
+    }
+    setError("");
+  }
+
   useEffect(() => {
     const element = dialog.current!;
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     element.showModal();
     document.body.style.overflow = "hidden";
-    return () => { element.close(); document.body.style.overflow = previousOverflow; previousFocus?.focus(); };
+    return () => { searchRequest.current?.abort(); element.close(); document.body.style.overflow = previousOverflow; previousFocus?.focus(); };
   }, []);
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -53,7 +85,7 @@ export default function CatalogProductDialog({ item, mode, onClose, onSaved, onT
       return;
     }
     const customAttributes = Object.fromEntries(filledAttributes.map((attribute) => [attribute.key.trim(), attribute.value.trim()]));
-    const payload = { ...(mode === "duplicate" ? { sourceUpdatedAt: item.updatedAt } : {}), sku, name, description, unit, price: Number(price), currency, active, effectiveFrom, effectiveTo, attributes: customAttributes };
+    const payload = { inventoryVariantId, ...(mode === "duplicate" ? { sourceUpdatedAt: item.updatedAt } : {}), sku, name, description, unit, price: Number(price), currency, active, effectiveFrom, effectiveTo, attributes: customAttributes };
     const requestKey = catalogIdempotencyKeyFor(requestAttempt.current, {
       mode,
       itemId: item._id,
@@ -76,14 +108,35 @@ export default function CatalogProductDialog({ item, mode, onClose, onSaved, onT
   return <dialog ref={dialog} className="template-dialog price-list-edit-dialog" aria-labelledby="edit-product-title" onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="settings-card-heading"><h2 id="edit-product-title">{mode === "create" ? "Thêm sản phẩm" : mode === "duplicate" ? "Nhân bản sản phẩm" : "Sửa sản phẩm"}</h2><button type="button" className="icon-button" aria-label="Đóng cửa sổ sửa sản phẩm" disabled={busy} onClick={onClose}>×</button></div>
     {error && <p className="form-error" id="catalog-product-error" role="alert">{error}</p>}
+    <form className="email-settings-form" onSubmit={searchInventory} aria-label="Chọn sản phẩm từ Kho">
+      <div className="price-list-edit-grid">
+        <label>Tìm trong Kho<input type="search" value={query} maxLength={100} placeholder="Tên, SKU hoặc mã vạch" disabled={busy}
+          onChange={event => { searchRequest.current?.abort(); setSearching(false); setChoices(undefined); setQuery(event.target.value); }} /></label>
+        <button className="button button-soft" type="submit" disabled={busy || searching}>{searching ? "Đang tìm…" : "Tìm sản phẩm"}</button>
+      </div>
+      <span role="status" className="table-subtext">{searching ? "Đang tìm sản phẩm…" : choices?.length === 0 ? "Không tìm thấy sản phẩm có giá bán tại chi nhánh. Hãy kiểm tra SKU và bảng giá Kho." :
+        more && choices ? "Hiển thị 30 kết quả đầu. Nhập thêm từ khóa để tìm chính xác hơn." :
+        inventoryVariantId ? "Đã liên kết Kho · " + sku : inventoryRequired ? "Chọn sản phẩm từ Kho để lập bảng giá." : "Chọn từ Kho để điền mã hàng, tên và đơn vị."}</span>
+      {choices && choices.length > 0 && <label>Sản phẩm trong Kho
+        <select disabled={busy} value="" onChange={event => {
+          const choice = choices.find(v => v.variantId === event.target.value);
+          if (choice) { chooseInventory(choice); setChoices(undefined); }
+        }}>
+          <option value="">Chọn trong {choices.length} kết quả</option>
+          {choices.map(v => <option key={v.variantId} value={v.variantId} disabled={mode === "edit" && Boolean(item.inventoryVariantId) && item.inventoryVariantId !== v.variantId}>
+            {v.sku} · {v.name} · {v.unit} · {v.price.toLocaleString("vi-VN")} ₫
+          </option>)}
+        </select>
+      </label>}
+    </form>
     <form aria-describedby={error ? "catalog-product-error" : undefined} className="email-settings-form price-list-edit-form" onSubmit={(event) => void save(event)} aria-busy={busy}>
       <div className="price-list-edit-grid">
-        <label>Mã hàng<input autoFocus required maxLength={100} value={sku} disabled={busy} onChange={(event) => setSku(event.target.value)} /></label>
-        <label>Tên sản phẩm<input required maxLength={250} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
+        <label>Mã hàng<input autoFocus required maxLength={100} value={sku} readOnly={locked} disabled={busy} onChange={(event) => setSku(event.target.value)} /></label>
+        <label>Tên sản phẩm<input required maxLength={250} value={name} readOnly={locked} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
       </div>
       <label>Quy cách / thông số<textarea maxLength={2000} rows={3} value={description} disabled={busy} onChange={(event) => setDescription(event.target.value)} /></label>
       <div className="price-list-edit-grid">
-        <label>Đơn vị<input required maxLength={50} value={unit} disabled={busy} onChange={(event) => setUnit(event.target.value)} /></label>
+        <label>Đơn vị<input required maxLength={50} value={unit} readOnly={locked} disabled={busy} onChange={(event) => setUnit(event.target.value)} /></label>
         <label>Đơn giá<MoneyInput required value={price} currency={currency} disabled={busy} onChange={setPrice} /></label>
         <label>Tiền tệ<input required maxLength={3} minLength={3} value={currency} disabled={busy} onChange={(event) => setCurrency(event.target.value.toUpperCase())} /></label>
         <div className="price-list-date-field"><label htmlFor="product-effective-from">Hiệu lực từ</label><VietnameseDatePicker id="product-effective-from" label="Hiệu lực từ" value={effectiveFrom} disabled={busy} onChange={setEffectiveFrom} /></div>
@@ -98,7 +151,7 @@ export default function CatalogProductDialog({ item, mode, onClose, onSaved, onT
         </div>)}
       </section>
       <label className="price-list-active-toggle"><input type="checkbox" checked={active} disabled={busy} onChange={(event) => setActive(event.target.checked)} /><span>Sản phẩm đang áp dụng báo giá</span></label>
-      <div className="preview-actions"><button type="button" className="button button-soft" disabled={busy} onClick={onClose}>Hủy</button><button type="submit" className="button button-primary" disabled={!hasQuotationCapability("quotation-price-book:manage") || (busy)}>{busy ? "Đang lưu…" : mode === "edit" ? "Lưu thay đổi" : "Tạo sản phẩm"}</button></div>
+      <div className="preview-actions"><button type="button" className="button button-soft" disabled={busy} onClick={onClose}>Hủy</button><button type="submit" className="button button-primary" disabled={(inventoryRequired && !inventoryVariantId) || !hasQuotationCapability("quotation-price-book:manage") || (busy)}>{busy ? "Đang lưu…" : mode === "edit" ? "Lưu thay đổi" : "Tạo sản phẩm"}</button></div>
     </form>
   </dialog>;
 }

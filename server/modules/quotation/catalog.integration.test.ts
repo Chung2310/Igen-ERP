@@ -1,3 +1,8 @@
+import { auditCompanyCatalog } from "../../../tools/audit-company-catalog";
+import { ProductCatalogModel } from "../../model/product-catalog.model";
+import { ProductVariantModel } from "../../model/product-variant.model";
+import { ProductPriceModel } from "../../model/product-price.model";
+import { inventoryChoices, inventoryReview } from "./inventory-links";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
@@ -23,6 +28,47 @@ describe("quotation product management", () => {
   let mongo: MongoMemoryReplSet;
   beforeAll(async () => { mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, dbName: "quotation_catalog" } }); await mongoose.connect(mongo.getUri()); await ensureQuotationIndexes(); }, 120_000);
   afterAll(async () => { await mongoose.disconnect(); await mongo?.stop(); });
+  it("links only available branch variants, retains quote prices and rejects invalid imports atomically", async () => {
+    const ctx = context("PILOT");
+    const companyCode = ctx.companyCode;
+    const productId = new ObjectId(), variantId = new ObjectId();
+    const sku = "WAREHOUSE-1";
+    const product = data(sku);
+    await ProductCatalogModel.collection.insertOne({ _id: productId, companyCode, name: product.name, productType: "service", serviceBranchIds: [branch], status: "active" });
+    await ProductVariantModel.collection.insertOne({ _id: variantId, companyCode, productId: String(productId), sku, barcode: "987654321", unitCode: product.unit, status: "active" });
+    await ProductPriceModel.collection.insertMany([branch, "outside"].map(branchId => ({
+      companyCode, branchId, productId: String(productId), variantId: String(variantId), sku, sellingPrice: 788, costPrice: 555, status: "active"
+    })));
+    const legacy = await run(() => createCatalogProduct(product, randomUUID()), ctx);
+    expect((await run(() => inventoryReview(1), ctx)).items[0].state).toBe("candidate");
+    expect((await run(() => inventoryChoices("987654"), ctx)).items[0]).toMatchObject({ sku, price: 788 });
+    expect((await run(() => inventoryChoices("WARE"), ctx)).items[0]).not.toHaveProperty("costPrice");
+    expect((await run(() => inventoryChoices(""), context(companyCode, "outside"))).items).toEqual([]);
+    expect((await run(() => inventoryChoices(""), context("ANOTHER"))).items).toEqual([]);
+    await expect(run(() => inventoryChoices(""), context(companyCode, branch, []))).rejects.toMatchObject({ statusCode: 403 });
+    vi.stubEnv("INVENTORY_CATALOG_SCOPES", companyCode + ":" + branch);
+    try {
+      expect((await run(() => listCatalog({ status: "active" }), ctx)).total).toBe(0);
+      await expect(run(() => createCatalogProduct(data("UNKNOWN"), randomUUID()), ctx)).rejects.toMatchObject({ statusCode: 409 });
+      await expect(run(() => importCatalogProducts([product, data("UNKNOWN")], "test.xlsx"), ctx)).rejects.toMatchObject({ statusCode: 409 });
+      expect((await run(() => inventoryReview(1), ctx)).items[0].state).toBe("candidate");
+      const link = { action: "link" as const, selection: selected([legacy.item]) };
+      const preview = await run(() => previewCatalogBulk(link), ctx);
+      const result = await run(() => applyCatalogBulk({ ...link, previewHash: preview.previewHash }, randomUUID()), ctx);
+      expect(result.items[0]).toMatchObject({ price: 101, inventoryVariantId: String(variantId) });
+      const saved = await run(() => updateCatalogProduct(String(legacy.item._id), { ...product, inventoryVariantId: String(variantId) }, result.items[0].updatedAt.toISOString()), ctx);
+      expect(saved.item).toMatchObject({ price: 101, inventoryProductId: String(productId), inventoryVariantId: String(variantId) });
+      expect((await run(() => listCatalog({ status: "active" }), ctx)).total).toBe(1);
+      const report = [];
+      for await (const row of auditCompanyCatalog(mongoose.connection.db!, companyCode)) report.push(row);
+      expect(report).toHaveLength(2);
+      expect(report).toContainEqual(expect.objectContaining({ source: "quotation", sku, state: "linked" }));
+      await expect(run(() => importCatalogProducts([{ ...product, unit: "kg" }], "test.xlsx"), ctx)).rejects.toMatchObject({ statusCode: 409 });
+      await ProductVariantModel.collection.updateOne({ _id: variantId }, { $set: { status: "inactive" } });
+      expect((await run(() => listCatalog({ status: "active" }), ctx)).total).toBe(0);
+      expect((await run(() => listCatalog({}), ctx)).total).toBe(1);
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("creates a normalized product once when a request is retried", async () => {
     const key = randomUUID(), input = data(" manual-sku ");
     const first = await run(() => createCatalogProduct(input, key)), second = await run(() => createCatalogProduct(input, key));

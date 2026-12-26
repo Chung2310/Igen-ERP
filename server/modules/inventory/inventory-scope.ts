@@ -32,7 +32,7 @@ export async function resolveInventoryWarehouse(scope: InventoryScope, warehouse
   return warehouse;
 }
 
-export async function resolveInventoryVariant(companyCode: string, input: { productId?: unknown; variantId?: unknown; sku?: unknown }, session: ClientSession) {
+export async function resolveInventoryVariant(companyCode: string, input: { productId?: unknown; variantId?: unknown; sku?: unknown }, session: ClientSession | null) {
   const productId = String(input.productId || "").trim();
   const variantId = String(input.variantId || "").trim();
   const sku = String(input.sku || "").trim().toUpperCase();

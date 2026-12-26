@@ -1,3 +1,5 @@
+import { requiresInventoryCatalog } from "../inventory/product-catalog/company-catalog";
+import { availableInventoryFilter, bindInventory } from "./inventory-links";
 import { createHash } from "node:crypto";
 import mongoose, { type ClientSession } from "mongoose";
 import { ObjectId, type Document, type AnyBulkWriteOperation } from "mongodb";
@@ -24,7 +26,9 @@ function values(input: unknown) {
   if (mapped.ok === false) throw error(422, mapped.error.replace(/^Dòng 1: /, ""));
   const body = input as Record<string, unknown>;
   if (body.active !== undefined && typeof body.active !== "boolean") throw error(422, "Trạng thái sản phẩm không hợp lệ.");
-  return { ...mapped.value, attributes: mapped.value.attributes || {}, active: body.active === undefined ? true : body.active as boolean };
+  const inventoryVariantId = body.inventoryVariantId;
+  if (inventoryVariantId !== undefined && (typeof inventoryVariantId !== "string" || !/^[a-f0-9]{24}$/i.test(inventoryVariantId))) throw error(422, "Mã biến thể Kho không hợp lệ.");
+  return { ...mapped.value, ...(typeof inventoryVariantId === "string" ? { inventoryVariantId } : {}), attributes: mapped.value.attributes || {}, active: body.active === undefined ? true : body.active as boolean };
 }
 async function audit(action: string, before: unknown, after: unknown, session: ClientSession) {
   const ctx = quotationContext();
@@ -80,12 +84,13 @@ export async function listCatalog(query: Record<string, unknown>) {
     const pattern = new RegExp(query.q.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     filter.$or = [{ sku: pattern }, { name: pattern }, { description: pattern }];
   }
+  if (query.status === "active") filter.$and.push(await availableInventoryFilter());
   const paged = query.page !== undefined;
   const page = Number(query.page || 1), pageSize = Number(query.pageSize || 100);
   if (!Number.isSafeInteger(page) || page < 1 || page > 100000 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 1000) throw error(400, "Phân trang không hợp lệ.");
   const sorts: Record<string, Record<string, 1 | -1>> = { name_asc: { name: 1, _id: 1 }, name_desc: { name: -1, _id: 1 }, price_asc: { price: 1, _id: 1 }, price_desc: { price: -1, _id: 1 } };
   const [items, total] = await Promise.all([catalog().find(filter).sort(sorts[String(query.sort)] || { sku: 1, _id: 1 }).skip(paged ? (page - 1) * pageSize : 0).limit(paged ? pageSize : 5000).toArray(), catalog().countDocuments(filter)]);
-  return { items: items.map(row => ({ ...row, updatedAt: revision(row) })), total, page, pageSize: paged ? pageSize : 5000, nextPage: paged && page * pageSize < total ? page + 1 : null, truncated: !paged && total > 5000, currency: "VND" };
+  return { inventoryRequired: requiresInventoryCatalog(scope()), items: items.map(row => ({ ...row, updatedAt: revision(row) })), total, page, pageSize: paged ? pageSize : 5000, nextPage: paged && page * pageSize < total ? page + 1 : null, truncated: !paged && total > 5000, currency: "VND" };
 }
 
 export async function createCatalogProduct(input: unknown, key: unknown, sourceId?: string, sourceVersion?: unknown) {
@@ -98,6 +103,7 @@ export async function createCatalogProduct(input: unknown, key: unknown, sourceI
       assertRevision(source, sourceVersion);
       if (source.sku === data.sku) throw error(409, "Bản sao phải có mã SKU mới.");
     }
+    await bindInventory([data], new Map(), session);
     const now = new Date();
     const item: CatalogItem & Record<string, unknown> = { ...data, ...scope(), _id: new ObjectId(), companyId: quotationContext().scopeId, ...(sourceId ? { copiedFromId: sourceId } : {}), createdAt: now, updatedAt: now };
     await catalog().insertOne(item, { session });
@@ -114,6 +120,8 @@ export async function updateCatalogProduct(id: string, input: unknown, expected:
       const item = await catalog().findOne({ ...scope(), _id: idOf(id), deletedAt: null }, { session });
       if (!item) throw error(404, "Không tìm thấy sản phẩm đang quản lý.");
       assertRevision(item, expected);
+      if (item.inventoryVariantId && item.sku !== data.sku) throw error(409, "Không thể đổi SKU đã liên kết với Kho.");
+      await bindInventory([data], new Map([[item.sku, item]]), session);
       const { effectiveFrom, effectiveTo, ...fields } = data;
       const updated = await catalog().findOneAndUpdate({ ...scope(), _id: item._id, ...revisionFilter(item) }, { $set: { ...fields, ...(effectiveFrom ? { effectiveFrom } : {}), ...(effectiveTo ? { effectiveTo } : {}), updatedAt: nextRevision(item) }, $unset: { ...(!effectiveFrom ? { effectiveFrom: "" } : {}), ...(!effectiveTo ? { effectiveTo: "" } : {}) } }, { session, returnDocument: "after" });
       if (!updated) throw error(409, "Sản phẩm đã thay đổi. Hãy tải lại.");
@@ -123,17 +131,23 @@ export async function updateCatalogProduct(id: string, input: unknown, expected:
   } catch (cause) { if ((cause as { code?: number }).code === 11000) throw error(409, "SKU đã tồn tại, kể cả trong danh sách đã xóa."); throw cause; }
 }
 
-export type CatalogAction = "activate" | "deactivate" | "delete" | "restore" | "price";
+export type CatalogAction = "activate" | "deactivate" | "delete" | "restore" | "price" | "link";
 type Selection = { id: string; updatedAt: string };
 export type CatalogBulkInput = { action: CatalogAction; selection: Selection[]; adjustment?: { mode: "amount" | "percent"; value: number }; previewHash?: string };
 async function preview(input: CatalogBulkInput, session?: ClientSession) {
   assertQuotationPermission("quotation-price-book:manage");
-  if (!input || !["activate", "deactivate", "delete", "restore", "price"].includes(input.action) || !Array.isArray(input.selection) || !input.selection.length || input.selection.length > 200) throw error(422, "Chọn từ 1 đến 200 sản phẩm và thao tác hợp lệ.");
+  if (!input || !["activate", "deactivate", "delete", "restore", "price", "link"].includes(input.action) || !Array.isArray(input.selection) || !input.selection.length || input.selection.length > 200) throw error(422, "Chọn từ 1 đến 200 sản phẩm và thao tác hợp lệ.");
   const ids = input.selection.map(entry => idOf(String(entry?.id)));
   if (new Set(ids.map(String)).size !== ids.length) throw error(422, "Danh sách sản phẩm bị trùng.");
   const items = await catalog().find({ ...scope(), _id: { $in: ids } }, { session }).toArray();
   if (items.length !== ids.length) throw error(404, "Có sản phẩm không còn tồn tại trong phạm vi đang làm việc.");
   if (input.action === "price" && input.adjustment?.mode === "amount" && new Set(items.map(item => item.currency)).size > 1) throw error(422, "Điều chỉnh theo số tiền cần chọn các sản phẩm cùng tiền tệ. Có thể dùng phần trăm cho nhiều tiền tệ.");
+  const links = items.map(item => ({ ...item }));
+  if (input.action === "link") await bindInventory(links, new Map(), session, true);
+  if (input.action === "activate") {
+    if (requiresInventoryCatalog(scope()) && items.some(item => !item.inventoryVariantId)) throw error(409, "Liên kết sản phẩm với Kho trước khi bật áp dụng.");
+    await bindInventory(links, new Map(), session);
+  }
   const rows = input.selection.map(entry => {
     const item = items.find(row => String(row._id) === String(idOf(entry.id)))!;
     assertRevision(item, entry.updatedAt);
@@ -147,7 +161,8 @@ async function preview(input: CatalogBulkInput, session?: ClientSession) {
       price = Math.round((price + Number.EPSILON) * factor) / factor;
       if (!Number.isFinite(price) || price < 0 || price > 1e12) throw error(422, `Giá mới của ${item.sku} phải từ 0 đến 1.000.000.000.000.`);
     }
-    return { id: String(item._id), sku: item.sku, name: item.name, currency: item.currency, updatedAt: new Date(revision(item)).toISOString(), before: { price: item.price, active: item.active, deleted: Boolean(item.deletedAt) }, after: { price, active: input.action === "activate" ? true : input.action === "deactivate" || input.action === "restore" ? false : item.active, deleted: input.action === "delete" } };
+    const linked = input.action === "link" ? links.find(row => row.sku === item.sku) : undefined;
+    return { ...(linked ? { inventoryProductId: linked.inventoryProductId, inventoryVariantId: linked.inventoryVariantId, unit: linked.unit } : {}), id: String(item._id), sku: item.sku, name: item.name, currency: item.currency, updatedAt: new Date(revision(item)).toISOString(), before: { price: item.price, active: item.active, deleted: Boolean(item.deletedAt) }, after: { price, active: input.action === "activate" ? true : input.action === "deactivate" || input.action === "restore" ? false : item.active, deleted: input.action === "delete" } };
   });
   return { rows, previewHash: hash({ scope: scope(), action: input.action, adjustment: input.adjustment, rows }), items };
 }
@@ -165,7 +180,7 @@ async function writePreview(input: CatalogBulkInput, result: Awaited<ReturnType<
   const updatedItems: CatalogItem[] = [];
   for (const [index, item] of result.items.entries()) {
     const change = result.rows.find(row => row.id === String(item._id))!;
-    const update = { $set: { price: change.after.price, active: change.after.active, updatedAt: nextRevision(item), ...(input.action === "delete" ? { deletedAt: new Date(), deletedBy: quotationContext().actorId } : {}) }, ...(input.action === "restore" ? { $unset: { deletedAt: "" as const, deletedBy: "" as const } } : {}) };
+    const update = { $set: { ...(input.action === "link" ? { inventoryProductId: change.inventoryProductId, inventoryVariantId: change.inventoryVariantId } : {}), price: change.after.price, active: change.after.active, updatedAt: nextRevision(item), ...(input.action === "delete" ? { deletedAt: new Date(), deletedBy: quotationContext().actorId } : {}) }, ...(input.action === "restore" ? { $unset: { deletedAt: "" as const, deletedBy: "" as const } } : {}) };
     const updated = await catalog().findOneAndUpdate({ ...scope(), _id: item._id, ...revisionFilter(item) }, update, { session, returnDocument: "after" });
     if (!updated) throw error(409, `Sản phẩm thứ ${index + 1} đã thay đổi. Chưa áp dụng thao tác.`);
     updatedItems.push(updated);
@@ -193,6 +208,7 @@ export async function importCatalogProducts(rows: unknown[], source: string) {
       const deleted = existing.find(row => row.deletedAt);
       if (deleted) throw error(409, `SKU ${deleted.sku} đã xóa. Hãy khôi phục sản phẩm trước khi nhập lại bảng giá.`);
       const bySku = new Map(existing.map(row => [row.sku, row]));
+      await bindInventory(products, bySku, session);
       const mutations = products.map((data, index): AnyBulkWriteOperation<CatalogItem> => {
         const previous = bySku.get(data.sku);
         if (previous) {

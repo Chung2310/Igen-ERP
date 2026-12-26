@@ -1,5 +1,6 @@
 ﻿import { ProductModel } from "../model/product.model";
 import { ProductCatalogModel } from "../model/product-catalog.model";
+import { assertLegacyCatalogWritable } from "../modules/inventory/product-catalog/catalog-policy";
 import { CategoryModel } from "../model/category.model";
 import { StockLogModel } from "../model/stock-log.model";
 import { ProjectModel } from "../model/project.model";
@@ -569,6 +570,7 @@ export const crudService = {
       throw new Error(`Model '${modelName}' không được hỗ trợ.`);
     }
     assertWritable(modelName);
+    if (modelName === "products") assertLegacyCatalogWritable(companyCode, branchId);
     assertNoLegacyInventoryMutation(modelName, data);
 
     // Ép buộc gán companyCode để bảo mật dữ liệu doanh nghiệp
@@ -699,6 +701,7 @@ export const crudService = {
     }
 
     assertWritable(modelName);
+    if (modelName === "products") assertLegacyCatalogWritable(companyCode, branchId);
     assertNoLegacyInventoryMutation(modelName, data);
 
     const query: any = { _id: id };
@@ -886,6 +889,7 @@ export const crudService = {
       throw new Error(`Model '${modelName}' không được hỗ trợ.`);
     }
     assertWritable(modelName);
+    if (modelName === "products") assertLegacyCatalogWritable(companyCode, branchId);
 
     const query: any = { _id: id };
     if (userRole !== "superadmin" || (companyCode && companyCode !== "SYSTEM")) {

@@ -25,6 +25,8 @@ export interface User {
 }
 
 export interface CatalogItem {
+  inventoryProductId?: string;
+  inventoryVariantId?: string;
   _id: string;
   sku: string;
   name: string;

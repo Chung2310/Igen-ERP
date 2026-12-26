@@ -1,3 +1,4 @@
+import { requiresInventoryCatalog } from "../../../inventory/product-catalog/company-catalog";
 import { BranchModel } from "../../../../model/branch.model";
 import { ProductCatalogModel } from "../../../../model/product-catalog.model";
 import { ProductPriceModel } from "../../../../model/product-price.model";
@@ -32,6 +33,11 @@ async function ensureRetailItem(companyCode: string, branchId: string, item: any
     throw error(`Mã ${sku} đang liên kết với sản phẩm không hoạt động trong Bán hàng.`);
   }
 
+  const centralized = requiresInventoryCatalog({ companyCode, branchId });
+  if (centralized && (!variant || !product || product.productType === "bundle" ||
+      (product.productType === "service" && product.serviceBranchIds?.length && !product.serviceBranchIds.includes(branchId)))) {
+    throw error("Hãy khai báo SKU " + sku + " trong Kho cho chi nhánh trước khi nhận đơn.");
+  }
   if (!variant) {
     const productValues = {
       companyCode, productCode: sku, name,
@@ -66,6 +72,9 @@ async function ensureRetailItem(companyCode: string, branchId: string, item: any
   const desiredPrice = Number(item.unitPrice);
   if (!Number.isSafeInteger(desiredPrice) || desiredPrice < 0) throw error(`Giá của ${sku} không hợp lệ.`);
   let price = await ProductPriceModel.findOne({ companyCode, branchId, variantId: String(variant._id) }).lean();
+  if (centralized && (!price || price.productId !== variant.productId || price.sku !== sku)) {
+    throw error("Hãy thiết lập giá bán của " + sku + " trong Kho cho chi nhánh.");
+  }
   if (!price) {
     try {
       price = await ProductPriceModel.findOneAndUpdate({ companyCode, branchId, variantId: String(variant._id) }, { $setOnInsert: {
