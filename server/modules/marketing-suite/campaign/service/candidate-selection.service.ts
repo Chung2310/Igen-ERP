@@ -36,7 +36,7 @@ export class CandidateSelectionService {
     const businessKnowledgeAvailable = Boolean(knowledge.trim());
     const scriptedVideo = slot.mediaType === "video" && slot.mediaSource === "ai" && (!slot.studioPlan || slot.studioPlan.tool === "video");
     const videoDirection = scriptedVideo ? slot.studioVideoPrompt || slot.topicBrief || brief : undefined;
-    const inputHash = createHash("sha256").update(JSON.stringify({ brief, videoDirection, rules: campaign.rules, topic: slot.topicBrief, objective: slot.objective, mediaType: slot.mediaType, platform: slot.platform, context })).digest("hex");
+    const inputHash = createHash("sha256").update(JSON.stringify({ brief, videoDirection, rules: campaign.rules, topic: slot.topicBrief, writingStyle: slot.writingStyle, objective: slot.objective, mediaType: slot.mediaType, platform: slot.platform, context })).digest("hex");
     const scope = { companyCode: slot.companyCode, slotId: slot._id, inputHash };
     const existing = await MarketingCandidateModel.findOne({ ...scope, selected: true });
     if (existing && existing.score >= campaign.minimumScore && !existing.rejectionReasons.length) return existing;
@@ -76,7 +76,7 @@ export class CandidateSelectionService {
             sourceBrief: `${brief}\n\nBỐI CẢNH BỔ SUNG (web chỉ dùng để tham khảo xu hướng, không xác định thương hiệu):\n${context}`,
             businessKnowledgeAvailable,
             campaignTitle: campaign.title, pillar: slot.pillar, objective: slot.objective,
-            topicBrief: slot.topicBrief, platform: slot.platform, mediaType: slot.mediaType,
+            writingStyle: slot.writingStyle, topicBrief: slot.topicBrief, platform: slot.platform, mediaType: slot.mediaType,
             videoDirection, variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
             recentOpenings: recent.slice(0, 4).map((item) => item.bodyText || ""),
           });

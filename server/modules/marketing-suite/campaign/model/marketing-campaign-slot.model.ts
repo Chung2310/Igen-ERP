@@ -28,6 +28,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
       _id: false,
     },
     pillar: { type: String, default: "" },
+    writingStyle: String,
     objective: { type: String, required: true },
     topicBrief: { type: String, required: true },
     studioPlan: { type: Schema.Types.Mixed },

@@ -51,7 +51,7 @@ export function estimateCampaignAi(input: CampaignAiEstimateInput, durations = n
     generationLeadMinutes: input.generationLeadMinutes ?? 60, verificationLeadMinutes: input.verificationLeadMinutes ?? 15 });
   const candidates = Math.min(5, Math.max(2, input.candidateCount ?? 3));
   const batches = Math.ceil(slots.length / STRATEGY_BATCH_SIZE);
-  const planningCalls = 2 + batches; // Research, strategy batches, content matrix.
+  const planningCalls = input.campaignType === "single" && slots.length === 1 ? 1 : 2 + batches;
   const researchCalls = slots.length;
   const verificationCalls = 0; // Readiness checks do not call an AI model.
   const candidateCalls = slots.length * candidates * 2; // Generate and score each candidate.
