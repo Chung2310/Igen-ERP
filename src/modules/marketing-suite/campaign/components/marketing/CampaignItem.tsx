@@ -1,3 +1,4 @@
+import { cn } from '../../../../student-management/lib/utils';
 import { Trash2, ChevronRight, MessageCircle, Pause, Play, Settings2, XCircle } from 'lucide-react';
 import { CampaignStatus, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 
@@ -41,16 +42,33 @@ export default function CampaignItem({
   );
 
   if (compact) {
+    const status = campaign.waitingForIgenCut ? 'waiting' : campaign.status;
+    const tone = status === 'active' ? {
+      card: 'border-l-primary hover:bg-primary/10 focus-within:bg-primary/10',
+      border: selected ? 'border-primary bg-primary/10' : 'border-primary/25 bg-primary/5',
+      badge: 'bg-primary-container text-on-primary-container',
+      dot: 'bg-primary',
+    } : status === 'completed' ? {
+      card: 'border-l-change-up hover:bg-change-up/10 focus-within:bg-change-up/10',
+      border: selected ? 'border-change-up bg-change-up/10' : 'border-change-up/25 bg-change-up/5',
+      badge: 'bg-surface-container-lowest text-change-up',
+      dot: 'bg-change-up',
+    } : {
+      card: 'border-l-error hover:bg-error/10 focus-within:bg-error/10',
+      border: selected ? 'border-error bg-error/10' : 'border-error/25 bg-error/5',
+      badge: 'bg-error-container text-on-error-container',
+      dot: 'bg-error',
+    };
     const created = new Date(campaign.createdAt);
     const actionClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
     return (
-      <div className={`campaign-side-item rounded-xl border border-l-4 border-l-error p-3 hover:bg-error/10 focus-within:bg-error/10 ${selected ? 'border-error bg-error/10' : 'border-error/25 bg-error/5'}`}>
+      <div className={cn("campaign-side-item rounded-xl border border-l-4 p-3", tone.border, tone.card)}>
         <div className="flex items-start gap-1">
           <button type="button" onClick={() => (onOpenChat || onOpenDetail)(campaign._id)} className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary">
             <span className="line-clamp-2 break-words text-pretty text-sm font-semibold text-on-surface" title={campaign.title}>{campaign.title}</span>
             <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-error-container px-2 py-0.5 font-semibold text-on-error-container">
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-error" />
+              <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", tone.badge)}>
+                <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
                 {campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]}
               </span>
               <span className="font-semibold text-on-surface">{total} bài</span>

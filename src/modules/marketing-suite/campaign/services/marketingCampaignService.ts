@@ -714,6 +714,15 @@ async function createPlan(body: string, progress: (message: string) => void): Pr
 }
 
 export const marketingCampaignService = {
+  getPlannerDraft() {
+    return request<{ scope: string; revision: number; snapshot: string | null }>('/api/v1/marketing-campaigns/planner-draft');
+  },
+  savePlannerDraft(revision: number, snapshot: string | null, scope: string) {
+    const body = JSON.stringify({ scope, revision, snapshot });
+    return request<{ revision: number }>('/api/v1/marketing-campaigns/planner-draft', {
+      method: 'PUT', body, keepalive: new Blob([body]).size < 60000,
+    });
+  },
   uploadStudioReference(file: Blob) {
     return request<{id:string}>(campaignUrl + '/studio-references', { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: file });
   },
