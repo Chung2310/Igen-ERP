@@ -1168,7 +1168,7 @@ function SlideReview({ campaign, row, close, approved }: {
         value={script} onChange={event => { setScript(event.target.value); setError(''); }}
         className="block w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm leading-6 text-on-surface focus:border-primary focus:outline-none" />
       <div id={id + '-hint'} className="mt-1 flex items-start justify-between gap-2 text-xs text-on-surface-variant">
-        <span>{valid ? 'Chỉ bài này được gửi đi dựng khi bạn duyệt.' : 'Nhập ít nhất 4 ký tự để duyệt.'}</span>
+        <span>{valid ? 'Duyệt để AI viết bài và iGenCut dựng video cùng lúc cho riêng bài này.' : 'Nhập ít nhất 4 ký tự để duyệt.'}</span>
         <span className="tabular-nums">{script.length}/3000</span>
       </div>
     </div>

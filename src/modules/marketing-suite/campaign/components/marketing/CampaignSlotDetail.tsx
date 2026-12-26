@@ -263,7 +263,8 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
           }} />
         <CampaignPostPreview post={activeSlot} name={campaign.title} timezone={campaign.timezone}
           title={copy.title} caption={copy.caption}
-          statusLabel={actionBusy ? 'Đang xử lý…' : slotStatusLabel[activeSlot.status] || activeSlot.status}
+          statusLabel={actionBusy ? 'Đang xử lý…' : activeSlot.awaitingIgenCut && activeSlot.status === 'awaiting_assets'
+            ? 'Đã có bài viết · Chờ video iGenCut' : slotStatusLabel[activeSlot.status] || activeSlot.status}
           statusColor={slotStatusColors[activeSlot.status]}
           images={images} video={video} />
         {mediaTarget?.updatedAt && mediaTarget._id === activeSlot._id && <PostMediaDialog
