@@ -1,6 +1,6 @@
 import type { PostLocks } from './campaignMediaAssignments';
 import { useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, Plus, Search } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Clock, Film, Plus, Search } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { draftStyle, normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, StyleThumbnailPreview, type VideoDraft } from './CampaignRenderVideos';
@@ -136,9 +136,11 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
     save();
   }
 
-  return <ErpModal native title="Dựng video chiến dịch" maxWidth="max-w-6xl" onClose={close} closeDisabled={busy}
-    className="flex h-full flex-col space-y-0 overflow-hidden rounded-xl p-3 sm:p-5 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary">
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-outline-variant py-3 text-sm">
+  const single = count === 1;
+
+  return <ErpModal native title={single ? 'Dựng video bài đăng' : 'Dựng video chiến dịch'} maxWidth={single ? 'max-w-4xl' : 'max-w-6xl'} onClose={close} closeDisabled={busy}
+    className={cn('flex h-full flex-col space-y-0 overflow-hidden rounded-xl p-3 sm:p-5 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary', single && 'max-h-176')}>
+    {!single && <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-outline-variant py-3 text-sm">
       <div className="min-w-0 flex-1 space-y-1.5">
         <p className="hidden max-w-xl truncate font-semibold sm:block" title={brief}>{brief}</p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-on-surface-variant">
@@ -150,7 +152,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
           <div className="h-full rounded-full bg-primary" style={{width: (100 * assignedCount / (count || 1)) + '%'}} />
         </div>
       </div>
-    </div>
+    </div>}
     {overview ? <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 py-3">
         <h4 className="text-balance text-sm font-semibold">Lịch đăng · {count} bài</h4>
@@ -181,7 +183,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
         {!visiblePosts.length && <div className="py-6 text-center text-sm">Không có bài phù hợp. <button type="button" className={button} onClick={() => setFilter('all')}>Xem tất cả</button></div>}
       </div>
     </div> : <div className="flex min-h-0 flex-1">
-      <aside className={cn('min-h-0 w-full shrink-0 flex-col gap-3 pt-3 md:flex md:w-1/3 md:border-r md:border-outline-variant md:pr-4', list || !current ? 'flex' : 'hidden')}>
+      {!(single && current) && <aside className={cn('min-h-0 w-full shrink-0 flex-col gap-3 pt-3 md:flex md:w-1/3 md:border-r md:border-outline-variant md:pr-4', list || !current ? 'flex' : 'hidden')}>
         <div className="flex items-center justify-between gap-1">
           <h4 className="text-balance text-sm font-semibold">Video ({rows.length})</h4>
           <button type="button" className={button} disabled={!free.length || busy} onClick={() => add()}><Plus size={16} aria-hidden="true" />Thêm video</button>
@@ -202,17 +204,19 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
               <span className="block truncate font-semibold">{item.title} · {item.description}</span>
               <span className="block truncate text-xs tabular-nums text-on-surface-variant">{item.posts.length ? 'Bài ' + item.posts.join(', ') : 'Chưa gán bài'}</span>
               <span className={cn('mt-1 flex items-center gap-1 text-xs', item.issue ? 'text-error' : 'text-on-surface-variant')}>
-                {item.issue ? <CircleAlert size={14} aria-hidden="true" className="shrink-0" /> : <CheckCircle2 size={14} aria-hidden="true" />}
+                {item.issue ? <CircleAlert size={14} aria-hidden="true" className="shrink-0" />
+                  : item.status === 'Chờ video nguồn' ? <Clock size={14} aria-hidden="true" className="shrink-0" />
+                  : <CheckCircle2 size={14} aria-hidden="true" className="shrink-0" />}
                 <span className="truncate">{item.issue || item.status}</span>
               </span>
             </span>
           </button>)}
           {!matches.length && <p className="text-pretty py-5 text-center text-sm text-on-surface-variant">{rows.length ? 'Không tìm thấy video.' : free.length ? 'Chọn Thêm video để bắt đầu.' : 'Tất cả bài đã có media. Gỡ tệp ở mục đã gán để thêm video.'}</p>}
         </div>
-      </aside>
+      </aside>}
       {current ? <div ref={panel} tabIndex={-1} role="region" aria-label={'Thiết lập ' + current.title}
-        className={cn('min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 py-3 outline-none md:block md:pl-5', list && 'hidden')}>
-        <button type="button" className={cn(button, 'mb-2 md:hidden')} onClick={() => setList(true)}><ArrowLeft size={16} aria-hidden="true" />Danh sách video ({rows.length})</button>
+        className={cn('min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 py-3 outline-none md:block', !single && 'md:pl-5', !single && list && 'hidden')}>
+        {!single && <button type="button" className={cn(button, 'mb-2 md:hidden')} onClick={() => setList(true)}><ArrowLeft size={16} aria-hidden="true" />Danh sách video ({rows.length})</button>}
         <RenderForm videoSourceOnly={!current.style?.fromText && current.posts.some(post => !!sourceForPost?.(post))} rows={rows} locked={locked} labels={labels} count={count} activeKey={current.row.key} brief={brief} busy={busy} change={update}
           duplicate={free.length && !current.row.finished ? () => add(free[0], current.row) : undefined} />
         {!!compatible.length && <details key={current.row.key} className="mt-4 border-t border-outline-variant pt-2 text-sm">
@@ -231,8 +235,8 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
     </div>}
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-3 text-xs">
       {autosave && <span role="status" className="text-pretty text-on-surface-variant">{autosave}</span>}
-      {error ? <p role="alert" className="text-pretty text-error">{error}</p> :
-        <span className="tabular-nums text-on-surface-variant">{invalid.length ? invalid.length + ' video thiếu thông tin' : missingSource ? 'Lưu rồi kéo video vào từng bài.' : rows.length + ' video đủ thông tin'} · {free.length} bài chưa gán</span>}
+      {error ? <p role="alert" className="text-pretty text-error">{error}</p> : !single ?
+        <span className="tabular-nums text-on-surface-variant">{invalid.length ? invalid.length + ' video thiếu thông tin' : missingSource ? 'Lưu rồi kéo video vào từng bài.' : rows.length + ' video đủ thông tin'} · {free.length} bài chưa gán</span> : null}
       <div className="ml-auto flex gap-2">
         <button type="button" className={button} onClick={cancel}>Hủy</button>
         <button type="button" disabled={busy || (!rows.length && !free.length)} className={primary} onClick={submit}>{rows.length ? 'Lưu thiết lập' : 'Bỏ thiết lập video'}</button>

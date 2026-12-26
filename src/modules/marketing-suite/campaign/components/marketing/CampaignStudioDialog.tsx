@@ -163,7 +163,7 @@ export function CampaignStudioDialog(props: {
     }
   }
   return <MarketingDialog open labelledBy={title} onClose={props.close} className="p-2 sm:p-4">
-    <section className="flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl">
+    <section className={cn('flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl max-w-5xl')}>
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-outline-variant p-3 sm:px-5">
         <h2 id={title} className="text-balance text-lg font-semibold">AI Studio</h2>
         {autosave && <span role="status" className="text-pretty text-xs text-on-surface-variant">{autosave}</span>}
@@ -183,7 +183,7 @@ export function CampaignStudioDialog(props: {
           <ChevronRight size={16} aria-hidden="true" />
         </button>
       </div>}
-      <div key={post} className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">
+      <div key={post} className="min-h-0 overflow-y-auto overscroll-contain p-4">
         {locked ? <p role="status" className="text-pretty text-sm">
           Bài {post} · {locked}. {source?.kind === 'video' && !source.reference ? 'Chọn video tối đa 15 MB để dùng AI.' : 'Gỡ trong mục đã gán trước khi chọn media khác.'}
         </p> : attached.length ? <div className="space-y-3">
@@ -226,7 +226,7 @@ export function CampaignStudioDialog(props: {
       </footer>}
     </section>
     {studio !== null && <MarketingDialog open labelledBy={toolTitle} onClose={() => { if (!saving) setStudio(null); }} className="p-2 sm:p-4">
-      <section className={cn('flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-surface-container-lowest text-on-surface', tool && 'h-full')}>
+      <section className={cn('flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-surface-container-lowest text-on-surface', props.singlePost ? 'max-w-4xl' : 'max-w-6xl', tool && 'h-full')}>
         <header className="flex items-center justify-between gap-2 border-b border-outline-variant p-3">
           <h3 id={toolTitle} className="text-balance font-semibold">Bài {studio + 1} · {tool || (types[studio] === 'image' ? 'Chọn công cụ tạo ảnh' : 'Chọn công cụ tạo video')}</h3>
           <button type="button" className={action} disabled={saving} aria-label="Đóng công cụ" onClick={() => setStudio(null)}><X size={18} aria-hidden="true" /></button>

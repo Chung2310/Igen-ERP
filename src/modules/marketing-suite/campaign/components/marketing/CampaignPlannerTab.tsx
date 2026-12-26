@@ -4,7 +4,7 @@ import { ConfirmDialog } from '../../../../../components/common/ConfirmDialog';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../student-management/lib/utils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, History, Loader2, Sparkles, Plus, X, Check, ArrowRight } from 'lucide-react';
+import { CalendarClock, History, Loader2, Plus, X, Check, ArrowRight } from 'lucide-react';
 import { socialIntegrationService, SocialIntegration } from '../../../shared/services/socialIntegrationService';
 import { CampaignStatus, marketingCampaignService, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
@@ -15,6 +15,7 @@ import CampaignPromptBox from './CampaignPromptBox';
 import { campaignWeeks } from './CampaignWeeks';
 import { studioMedium, defaultStudioPlan, type CampaignStudioPlan } from '../../../../../../shared/marketing-suite/campaign-studio';
 import { CampaignMediaOverview } from './CampaignMediaOverview';
+import { IgenAiIcon } from './CampaignMediaIllustrations';
 import { planNames, type StudioPlans } from './CampaignStudioPlanForm';
 import { CampaignStudioDialog } from './CampaignStudioDialog';
 import { CampaignCreateAction } from './CampaignCreateAction';
@@ -1160,10 +1161,10 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
       setEditingVideos(rows.map(row => row === existing ? { ...row, file: videoSource(target) } : row));
     } else setEditingVideos(added ? [...rows, added] : rows);
   }
-  function uploadButton(post: number, chooseSource?: () => void) {
+  function uploadButton(post: number, chooseSource?: () => void, visualCard?: boolean) {
     return <CampaignPostFiles chooseSource={chooseSource} post={post} label={studioPosts[post - 1]}
       platform={selectedPlatforms[(post - 1) % selectedPlatforms.length]} value={uploadedFiles}
-      change={setUploadedFiles} locked={assigned.uploadLocks.get(post)} disabled={loading} />;
+      change={setUploadedFiles} locked={assigned.uploadLocks.get(post)} disabled={loading} visualCard={visualCard} />;
   }
   function saveVideoEditor() {
     if (!editingVideos) return;
@@ -1358,7 +1359,7 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
               return (
                 <article key={index} className="flex items-start gap-3 text-sm leading-6 text-on-surface">
                   <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-                    <Sparkles size={18} aria-hidden="true" />
+                    <IgenAiIcon size={18} />
                   </span>
                   <div className="min-w-0 max-w-2xl space-y-2 break-words">
                     <h3 className="pt-1 font-semibold">iGen AI</h3>
@@ -1404,14 +1405,14 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
         cancel={() => { setPendingVideos(null); setEditingVideos(null); }} />}
       {showSetup && <MarketingDialog open labelledBy="campaign-setup-title" onClose={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} className="p-2 sm:p-4">
         <section className={cn('max-h-full w-full overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary',
-          'flex flex-col', showTimeline ? 'max-w-4xl' : 'max-w-2xl')}>
-          <header className="shrink-0 space-y-4 border-b border-outline-variant p-4 sm:px-6">
+          'flex flex-col', !quick ? 'max-w-4xl' : 'max-w-2xl')}>
+          <header className={cn('shrink-0 border-b border-outline-variant p-4 sm:px-6', showTimeline ? 'space-y-3 py-3' : 'space-y-4')}>
             <div className="flex items-center justify-between gap-3">
               <h2 id="campaign-setup-title" className="text-balance text-lg font-semibold">{quick ? (isSinglePost ? 'Thiết lập nhanh · Một bài' : 'Thiết lập nhanh · Nhiều bài') : isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}</h2>
               <button type="button" onClick={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"><X size={18} aria-hidden="true" /></button>
             </div>
             {draftNotice}
-            {!quick && <ol aria-label="Các bước thiết lập" className="flex gap-2">
+            {!quick && activeSetupSteps.length > 1 && <ol aria-label="Các bước thiết lập" className="flex gap-2">
               {activeSetupSteps.map((step, index) => (
                 <li key={step} aria-current={step === setupStep ? 'step' : undefined}
                   className={cn('flex flex-1 items-center gap-1.5 border-b-2 pb-2 text-xs font-medium sm:gap-2 sm:text-sm',
@@ -1547,7 +1548,7 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                 weeks={mediaWeeks()} schedule={schedule} platforms={selectedPlatforms} upload={uploadButton}
                 locked={assigned.studioLocks}
                 posts={studioPosts} owners={assigned.owners} files={postFiles} plans={studioPlans} custom={customPlans}
-                credits={studioCredits} busy={loading} single={isSinglePost} openStudio={setStudioTarget} editVideo={openVideoEditor}
+                credits={studioCredits} busy={loading} single={isSinglePost} textOnly={textOnly} openStudio={setStudioTarget} editVideo={openVideoEditor}
                 remove={post => {
                   const update = uploadedFiles[post] ? setUploadedFiles : setStudioFiles;
                   update(current => { const next = { ...current }; delete next[post]; return next; });
@@ -1572,8 +1573,9 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                 <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-primary"
                   onChange={event => setTextOnly(event.target.checked)} />
                 {isSinglePost ? 'Chỉ đăng văn bản trên Facebook' : (
-                  <span className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="flex flex-wrap items-baseline gap-x-1.5">
                     <span>Chỉ đăng văn bản</span>
+                    <span aria-hidden="true" className="text-outline">·</span>
                     <span className="text-xs text-on-surface-variant">Bài Facebook chưa có ảnh/video</span>
                   </span>
                 )}
@@ -1581,13 +1583,13 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
             )}
             <div className={cn('flex items-center justify-between gap-2', showTimeline && 'flex-wrap [&>div:last-child]:ml-auto')}>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => loading ? hideSetupDuringCreation() : quick || currentSetupStepIndex === 0 ? closeSetup() : setSetupStep('schedule')}
+                {(loading || (!quick && currentSetupStepIndex > 0)) && <button type="button" onClick={() => loading ? hideSetupDuringCreation() : setSetupStep('schedule')}
                   className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
-                  {loading ? 'Ẩn' : quick ? 'Đóng' : 'Quay lại'}
-                </button>
+                  {loading ? 'Ẩn' : 'Quay lại'}
+                </button>}
                 {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
-                  <Sparkles size={16} aria-hidden="true" />Tạo nội dung AI hàng loạt
+                  className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-on-surface hover:bg-primary/15 disabled:opacity-50">
+                  <IgenAiIcon size={16} className="text-primary" />Tạo nội dung AI hàng loạt
                 </button>}
               </div>
               {setupStep !== 'schedule' ? (
@@ -1733,7 +1735,7 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
           failed: 'Thất bại',
           cancelled: 'Đã hủy',
           skipped: 'Đã bỏ qua',
-          retrying: 'AI đang thử lại tác vụ...',
+          retrying: 'AI đang viết bài...',
           needs_attention: 'Cần chú ý',
         }}
         onActivate={async (campaignId) => {

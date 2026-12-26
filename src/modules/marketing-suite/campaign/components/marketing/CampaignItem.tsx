@@ -1,4 +1,3 @@
-import { cn } from '../../../../student-management/lib/utils';
 import { Trash2, ChevronRight, MessageCircle, Pause, Play, Settings2, XCircle } from 'lucide-react';
 import { CampaignStatus, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 
@@ -27,48 +26,34 @@ export default function CampaignItem({
   const unpublished = total - published;
   const percent = total === 0 ? 0 : unpublished === 0 ? 100 : Math.min(99, Math.round(published * 100 / total));
   const progress = (
-    <div className="mt-2 space-y-1.5">
+    <div className="mt-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal tabular-nums text-on-surface-variant">
         <span>Đã đăng <strong className="font-semibold text-on-surface">{published}</strong></span>
         <span>Chưa đăng <strong className="font-semibold text-on-surface">{unpublished}</strong></span>
         <span className="ml-auto font-semibold text-on-surface">{percent}%</span>
       </div>
-      <div role="progressbar" aria-label={`Tiến độ đăng bài của ${campaign.title}`} aria-valuenow={percent}
-        aria-valuetext={`Đã đăng ${published} trên ${total} bài (${percent}%)`}
-        className="h-1.5 overflow-hidden rounded-full bg-surface-container-high">
-        <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
-      </div>
     </div>
   );
 
   if (compact) {
-    const status = campaign.waitingForIgenCut ? 'waiting' : campaign.status;
-    const tone = status === 'active' ? {
-      card: 'border-l-primary hover:bg-primary/10 focus-within:bg-primary/10',
-      border: selected ? 'border-primary bg-primary/10' : 'border-primary/25 bg-primary/5',
-      badge: 'bg-primary-container text-on-primary-container',
-      dot: 'bg-primary',
-    } : status === 'completed' ? {
-      card: 'border-l-change-up hover:bg-change-up/10 focus-within:bg-change-up/10',
-      border: selected ? 'border-change-up bg-change-up/10' : 'border-change-up/25 bg-change-up/5',
-      badge: 'bg-surface-container-lowest text-change-up',
-      dot: 'bg-change-up',
-    } : {
-      card: 'border-l-error hover:bg-error/10 focus-within:bg-error/10',
-      border: selected ? 'border-error bg-error/10' : 'border-error/25 bg-error/5',
-      badge: 'bg-error-container text-on-error-container',
-      dot: 'bg-error',
-    };
     const created = new Date(campaign.createdAt);
     const actionClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
+    const isFailed = campaign.status === 'failed';
+    const isActive = campaign.status === 'active' || campaign.status === 'completed';
+    const badgeClass = isFailed
+      ? 'bg-error-container text-on-error-container'
+      : isActive
+        ? 'bg-primary/10 text-on-surface'
+        : 'bg-surface-container text-on-surface-variant';
+    const dotClass = isFailed ? 'bg-error' : isActive ? 'bg-primary' : 'bg-outline';
     return (
-      <div className={cn("campaign-side-item rounded-xl border border-l-4 p-3", tone.border, tone.card)}>
+      <div className={`campaign-side-item rounded-xl border p-3 hover:bg-surface-container-low focus-within:bg-surface-container-low ${selected ? 'border-primary bg-primary/5' : 'border-outline-variant bg-surface-container-lowest'}`}>
         <div className="flex items-start gap-1">
           <button type="button" onClick={() => (onOpenChat || onOpenDetail)(campaign._id)} className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary">
             <span className="line-clamp-2 break-words text-pretty text-sm font-semibold text-on-surface" title={campaign.title}>{campaign.title}</span>
             <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
-              <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", tone.badge)}>
-                <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold ${badgeClass}`}>
+                <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
                 {campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]}
               </span>
               <span className="font-semibold text-on-surface">{total} bài</span>
