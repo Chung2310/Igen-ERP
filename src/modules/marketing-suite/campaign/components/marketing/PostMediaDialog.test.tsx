@@ -63,7 +63,8 @@ it.each([false, true])('explains scheduling only when saving will queue the post
 });
 
 it('does not offer edits while publishing or processing', () => {
+  expect(canChooseMedia('ready_to_publish')).toBe(true);
   expect(canChooseMedia('planned')).toBe(true);
   expect(canChooseMedia('awaiting_assets')).toBe(true);
-  for (const state of ['generating_media', 'published', 'publishing', 'ready_to_publish']) expect(canChooseMedia(state)).toBe(false);
+  for (const state of ['generating_media', 'published', 'publishing']) expect(canChooseMedia(state)).toBe(false);
 });

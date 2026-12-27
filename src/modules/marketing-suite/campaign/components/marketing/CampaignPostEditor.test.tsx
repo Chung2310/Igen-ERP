@@ -15,6 +15,10 @@ vi.mock('../../../shared/services/videoProjectMediaService', async original => (
   ...await original<typeof import('../../../shared/services/videoProjectMediaService')>(), uploadEditorMedia: api.upload,
 }));
 vi.mock('../../../../../services/resourceService', () => ({ resourceService: { list: async () => [] } }));
+vi.mock('./StudioVideoEditor', () => ({
+  StudioVideoEditor: ({ onSelect }: { onSelect: (url: string) => void }) =>
+    <button onClick={() => onSelect('https://media.test/render.mp4')}>Dùng video này</button>,
+}));
 vi.mock('../../../../../components/common/AssistantStudio', () => ({
   AssistantStudio: ({ campaignKind }: { campaignKind?: string }) => {
     const context = React.useContext(StudioPostContext)!;
@@ -159,11 +163,13 @@ it.each([
 });
 
 it.each([
+  ['Facebook', 'Dựng video iGenCut', 'video', 'video/mp4'],
+  ['Facebook', 'Tạo ảnh / video AI', 'ảnh', 'image/png'],
   ['Facebook', 'Tạo ảnh / video AI', 'video', 'video/mp4'],
   ['TikTok', 'Tạo video AI', 'video', 'video/mp4'],
   ['Zalo', 'Tạo ảnh AI', 'ảnh', 'image/png'],
 ])('stages the Studio result for %s and only replaces media after confirmation', async (platform, open, kind, mime) => {
-  const onSaved = setup(post.status, platform);
+  const onSaved = setup('ready_to_publish', platform);
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL = () => 'blob:preview';
     static revokeObjectURL = vi.fn();
@@ -171,10 +177,14 @@ it.each([
   vi.stubGlobal('fetch', async () => new Response(new Uint8Array([1]), { headers: { 'content-type': mime } }));
   api.upload.mockResolvedValueOnce({ url: 'https://media.test/result' });
   click(open);
-  await within(screen.getByRole('dialog')).findByText(/Tiêu đề cũ Bản cũ/);
-  expect(!!screen.queryByText('Chọn ảnh AI')).toBe(platform !== 'TikTok');
-  expect(!!screen.queryByText('Chọn video AI')).toBe(platform !== 'Zalo');
-  click('Chọn ' + kind + ' AI');
+  if (open === 'Dựng video iGenCut') {
+    fireEvent.click(await screen.findByText('Dùng video này'));
+  } else {
+    await within(screen.getByRole('dialog')).findByText(/Tiêu đề cũ Bản cũ/);
+    expect(!!screen.queryByText('Chọn ảnh AI')).toBe(platform !== 'TikTok');
+    expect(!!screen.queryByText('Chọn video AI')).toBe(platform !== 'Zalo');
+    click('Chọn ' + kind + ' AI');
+  }
   const confirm = await screen.findByRole('button', { name: 'Thay tệp' });
   expect(api.setPostMedia).not.toHaveBeenCalled();
   fireEvent.click(confirm);

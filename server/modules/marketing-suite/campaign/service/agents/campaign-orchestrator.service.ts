@@ -648,10 +648,14 @@ export class CampaignOrchestratorService {
       // Only an explicit file selection on a waiting post completes that post's setup.
       // A worker retry can append same-status transitions after the upload.
       const entry = [...slot.transitions].reverse().find(step => step.from !== step.to);
-      const postUpload = source === "upload" && entry?.from === "awaiting_assets"
-        && entry.to === "generating_media" && entry.postMediaUpload === true;
-      const queueOnUpload = postUpload && slot.platform !== "TikTok" && !slot.awaitingIgenCut;
-      const nextStatus = queueOnUpload || (slot.platform !== "TikTok" && campaign.publishMode === "auto")
+      const postUpload = source === "upload" && entry?.postMediaUpload === true
+        && entry.to === "generating_media";
+      const queueOnUpload = postUpload && entry.from === "awaiting_assets" && slot.platform !== "TikTok" && !slot.awaitingIgenCut;
+      // A replacement invalidates the previous approval. Drafts still wait for launch.
+      const verify = postUpload && entry.from !== "awaiting_assets"
+        ? entry.from === "ready_to_publish" && (campaign.status === "draft" || campaign.status === "preparing")
+        : queueOnUpload || campaign.publishMode === "auto";
+      const nextStatus = verify && slot.platform !== "TikTok"
         ? "verifying" : "pending_approval";
       if (source !== "ai" && (slot.mediaType === "video" || slot.mediaType === "human-video") && !(slot.realImageDirectUrls || []).some(Boolean)) {
         const content = await MarketingContentModel.findOne({ _id: slot.marketingContentId, companyCode: slot.companyCode });
