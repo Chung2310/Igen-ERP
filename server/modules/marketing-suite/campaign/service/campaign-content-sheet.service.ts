@@ -296,7 +296,7 @@ async function readConfig(companyCode: string, campaignId: string) {
   return { _id: config._id, revision: config.revision, columns: await availableColumns(companyCode, config.columns) };
 }
 
-async function getOrCreateRow(companyCode: string, campaignId: string, slotId: string) {
+async function getOrCreateRow(companyCode: string, campaignId: string, slotId: string, session?: mongoose.ClientSession) {
   return CampaignSheetRowModel.findOneAndUpdate(
     { companyCode, campaignId, slotId },
     {
@@ -308,7 +308,7 @@ async function getOrCreateRow(companyCode: string, campaignId: string, slotId: s
         fields: [],
       },
     },
-    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true, session }
   );
 }
 
@@ -654,7 +654,8 @@ export const campaignContentSheetService = {
     }
     const config = await readConfig(companyCode, campaignId);
     const columnMap = new Map(config.columns.filter((column) => !column.archived).map((column) => [column.key, column]));
-    const row = await getOrCreateRow(companyCode, campaignId, slotId);
+    // The upsert also touches updatedAt. Outside this transaction it would invalidate its own snapshot.
+    const row = await getOrCreateRow(companyCode, campaignId, slotId, session);
     if (row.revision !== input.expectedRevision) {
       throw httpError("Dòng dữ liệu đã được cập nhật ở nơi khác. Hãy tải lại trước khi lưu.", 409, "REVISION_CONFLICT");
     }

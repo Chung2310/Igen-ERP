@@ -1,7 +1,7 @@
 import { studioPromptSpec } from '../../../../../../shared/marketing-suite/campaign-studio-prompt';
 import type { CampaignStudioPlan } from '../../../../../../shared/marketing-suite/campaign-studio';
 import { lazy, Suspense, useId, useState } from 'react';
-import { Paperclip, Pencil, Sparkles, X } from 'lucide-react';
+import { Film, Paperclip, Pencil, Sparkles, X } from 'lucide-react';
 import { toast } from '../../../../../pages/Toast';
 import { cn } from '../../../../student-management/lib/utils';
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
@@ -14,11 +14,12 @@ import PostMediaDialog, { canChooseMedia } from './PostMediaDialog';
 import { studioFile, type MediaFile } from './campaignMediaFiles';
 import type { TimelinePost } from './CampaignWeeks';
 
+const VideoEditor = lazy(() => import('./StudioVideoEditor').then(module => ({ default: module.StudioVideoEditor })));
 const Studio = lazy(() => import('../../../../../components/common/AssistantStudio').then(module => ({ default: module.AssistantStudio })));
 
 const button = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm text-on-surface enabled:hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50';
 const primary = cn(button, 'border-transparent bg-primary text-on-primary enabled:hover:bg-primary/90');
-const postAction = cn(button, 'min-w-0 px-1 text-balance text-center text-xs @xl:px-2 @xl:text-sm');
+const postAction = cn(button, 'min-w-0 grow basis-2/5 @xl:basis-0 px-1 text-balance text-center text-xs @xl:px-2 @xl:text-sm');
 const actionIcon = 'hidden size-4 shrink-0 @xl:block';
 const field = 'mt-1 block min-h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-60';
 
@@ -46,7 +47,7 @@ const promptFields = [
 ] as const;
 type PromptKey = typeof promptFields[number]['key'];
 type Draft = { title: string; bodyText: string; scheduledAt: string } & Record<PromptKey, string>;
-type Mode = 'copy' | 'image' | 'studio';
+type Mode = 'copy' | 'image' | 'studio' | 'render';
 
 function postPrompts(post: TimelinePost, preview: Props['preview'], row?: CampaignSheetRow) {
   const copy = [...new Set([preview?.title, preview?.caption].filter(Boolean))].join('\n') || post.topicBrief;
@@ -120,7 +121,8 @@ export function CampaignPostEditor(props: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const editable = !['cancelled', 'completed'].includes(campaign.status) && !row?.readOnly &&
-    (canChooseMedia(post.status) || post.status === 'ready_to_publish');
+    canChooseMedia(post.status);
+  const canReplace = !props.awaitingIgenCut && !row?.system.awaitingIgenCut;
   if (!editable) return null;
 
   async function open(mode: Mode) {
@@ -130,7 +132,7 @@ export function CampaignPostEditor(props: Props) {
       const source = row && (mode === 'copy' || row.slotUpdatedAt)
         ? row
         : (await api.getSheet(campaign._id)).rows.find(item => item.slotId === post._id);
-      if (!source || source.readOnly || source.system.status !== post.status || (mode === 'studio' && (!source.slotUpdatedAt || source.system.awaitingIgenCut))) {
+      if (!source || source.readOnly || source.system.status !== post.status || ((mode === 'studio' || mode === 'render') && (!source.slotUpdatedAt || source.system.awaitingIgenCut))) {
         throw new Error('Trạng thái bài viết đã thay đổi. Hãy tải lại chiến dịch.');
       }
       setEditor({ mode, row: source });
@@ -142,16 +144,21 @@ export function CampaignPostEditor(props: Props) {
   }
   return (
     <div className="@container mt-3 space-y-2">
-      <div role="group" aria-label="Chỉnh sửa bài viết" className="grid grid-flow-col auto-cols-fr gap-2">
+      <div role="group" aria-label="Chỉnh sửa bài viết" className="flex flex-wrap gap-2">
         <button type="button" className={postAction} disabled={loading} aria-haspopup="dialog" onClick={() => void open('copy')}>
           <Pencil className={actionIcon} aria-hidden="true" />Sửa bài viết
         </button>
-        {canChooseMedia(post.status) && !props.awaitingIgenCut && !row?.system.awaitingIgenCut && (
+        {canReplace && (
           <button type="button" className={postAction} disabled={loading} aria-haspopup="dialog" onClick={() => void open('studio')}>
             <Sparkles className={actionIcon} aria-hidden="true" />{post.platform === 'TikTok' ? 'Tạo video AI' : post.platform === 'Zalo' ? 'Tạo ảnh AI' : 'Tạo ảnh / video AI'}
           </button>
         )}
-        {props.onChooseMedia && (
+        {canReplace && post.platform !== 'Zalo' && (
+          <button type="button" className={postAction} disabled={loading} aria-haspopup="dialog" onClick={() => void open('render')}>
+            <Film className={actionIcon} aria-hidden="true" />Dựng video iGenCut
+          </button>
+        )}
+        {canReplace && props.onChooseMedia && (
           <button type="button" className={postAction} disabled={loading} aria-haspopup="dialog" onClick={props.onChooseMedia}>
             <Paperclip className={actionIcon} aria-hidden="true" />Chọn tệp cho bài viết
           </button>
@@ -159,16 +166,16 @@ export function CampaignPostEditor(props: Props) {
       </div>
       {loading && <span role="status" className="text-xs text-on-surface-variant">Đang tải bài viết…</span>}
       {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
-      {editor?.mode === 'studio' ? (
-        <PostStudio {...props} row={editor.row} close={() => setEditor(undefined)}
+      {editor?.mode === 'studio' || editor?.mode === 'render' ? (
+        <PostStudio {...props} renderVideo={editor.mode === 'render'} row={editor.row} close={() => setEditor(undefined)}
           editImage={() => setEditor({ mode: 'image', row: editor.row })} />
       ) : editor && <EditDialog {...props} {...editor} onClose={() => setEditor(undefined)} />}
     </div>
   );
 }
 
-function PostStudio({ post, row, campaign, preview, images, video, canUseVisualTools, canUseMarketingTools, onSaved, close, editImage }: Props & {
-  row: CampaignSheetRow; close: () => void; editImage: () => void;
+function PostStudio({ renderVideo, post, row, campaign, preview, images, video, canUseVisualTools, canUseMarketingTools, onSaved, close, editImage }: Props & {
+  renderVideo: boolean; row: CampaignSheetRow; close: () => void; editImage: () => void;
 }) {
   const id = useId();
   const [tool, setTool] = useState('');
@@ -198,23 +205,24 @@ function PostStudio({ post, row, campaign, preview, images, video, canUseVisualT
   }
 
   return <MarketingDialog open labelledBy={id} onClose={close} className="p-2 sm:p-4">
-    <section className={cn('flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface', tool && 'h-full')}>
+    <section className={cn('flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface', (tool || renderVideo) && 'relative h-full')}>
       <header className="flex shrink-0 items-center gap-2 border-b border-outline-variant p-3">
-        <h3 id={id} className="min-w-0 flex-1 text-balance font-semibold">AI Studio · {tool || post.platform}</h3>
-        {!tool && !videoOnly && !video && !!images.length && <button type="button" className={button} onClick={editImage}>Sửa ảnh</button>}
+        <h3 id={id} className="min-w-0 flex-1 text-balance font-semibold">{renderVideo ? 'Dựng video iGenCut' : 'AI Studio'} · {tool || post.platform}</h3>
+        {!renderVideo && !tool && !videoOnly && !video && !!images.length && <button type="button" className={button} onClick={editImage}>Sửa ảnh</button>}
         <button type="button" aria-label="Đóng AI Studio" className={cn(button, 'size-10 p-0')} onClick={close}>
           <X className="size-4" aria-hidden="true" />
         </button>
       </header>
       <Suspense fallback={<p role="status" className="p-4 text-sm">Đang mở AI Studio…</p>}>
+        {renderVideo ? <VideoEditor onBack={close} selecting={loading} onSelect={url => void select({ kind: 'video', url })} /> :
         <StudioPostContext.Provider value={{ prompt, imagePrompt, plan: preview?.studioPlan, videoPrompt: draft.studioVideoPrompt, vertical: videoOnly, select }}>
           <Studio campaignMedia campaignKind={videoOnly ? 'video' : imageOnly ? 'image' : undefined}
             onCampaignTool={name => { setTool(name); setError(''); }} canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} />
-        </StudioPostContext.Provider>
+        </StudioPostContext.Provider>}
       </Suspense>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant p-3 text-xs">
         {error ? <p role="alert" className="text-error">{error}</p> :
-          <p role="status" className="text-pretty text-on-surface-variant">{loading ? 'Đang chuẩn bị tệp…' : 'Tạo ảnh hoặc video dùng lượt AI. Bạn sẽ xem lại tệp trước khi lưu.'}</p>}
+          <p role="status" className="text-pretty text-on-surface-variant">{loading ? 'Đang chuẩn bị tệp…' : renderVideo ? 'Chọn video đã dựng trong Lịch sử, sau đó xác nhận thay tệp cho bài viết.' : 'Tạo ảnh hoặc video dùng lượt AI. Bạn sẽ xem lại tệp trước khi lưu.'}</p>}
         {tool && <button type="button" className={button} disabled={loading} aria-haspopup="dialog" onClick={() => setSelection([])}>Chọn tệp đã lưu</button>}
       </footer>
     </section>
@@ -246,7 +254,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
   const [generated, setGenerated] = useState('');
   const [originalImages] = useState(images);
   const imageMode = mode === 'image';
-  const canSchedule = (canChooseMedia(post.status) || (campaign.prepareInDraft && post.status === 'ready_to_publish')) && !row.fields.scheduledAt?.locked;
+  const canSchedule = canChooseMedia(post.status) && (post.status !== 'ready_to_publish' || campaign.prepareInDraft) && !row.fields.scheduledAt?.locked;
   const editable = (['title', 'bodyText'] as const).filter(key => !row.fields[key]?.locked);
   const changes = (Object.keys(original) as (keyof Draft)[]).filter(key => draft[key] !== original[key])
     .map(key => ({ key, value: draft[key] }));
@@ -335,99 +343,101 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
   return (
     <MarketingDialog open labelledBy={id} onClose={() => { if (!busy) onClose(); }}>
       <form onSubmit={event => { event.preventDefault(); void run('Đang lưu…', save); }}
-        className="flex max-h-full w-full max-w-xl flex-col rounded-xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-lg">
-        <div className="flex items-center justify-between gap-3 border-b border-outline-variant px-4 py-3">
+        className="flex max-h-full min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-lg">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-4 py-3">
           <h3 id={id} className="text-balance text-lg font-semibold">{imageMode ? 'Ảnh bài viết' : 'Sửa bài viết'}</h3>
           <button type="button" aria-label="Đóng cửa sổ chỉnh sửa" className={cn(button, 'size-10 p-0')} disabled={!!busy} onClick={onClose}>
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
-        <fieldset disabled={!!busy} className="min-h-0 min-w-0 space-y-3 overflow-y-auto p-4">
-          {imageMode ? (
-            <>
-              {originalImages.length > 1 && <label className="block">Ảnh cần sửa
-                <select className={field} value={index} onChange={event => { setIndex(Number(event.target.value)); setGenerated(''); }}>
-                  {originalImages.map((url, i) => <option key={url + i} value={i}>Ảnh {i + 1}</option>)}
-                </select>
-              </label>}
-              <div className="flex gap-2">
-                {originalImages[index] && <img src={originalImages[index]} alt="Ảnh hiện tại" className="max-h-52 min-w-0 flex-1 object-contain" />}
-                {generated && <img src={generated} alt="Ảnh sau chỉnh sửa" className="max-h-52 min-w-0 flex-1 object-contain" />}
-              </div>
-              {originalImages[index] && (
-                <div className="flex flex-wrap gap-2">
-                  {(['rotate', 'square'] as const).map(operation => (
-                    <button type="button" className={button} key={operation}
-                      onClick={() => void run('Đang chỉnh ảnh…', async () => {
-                        setGenerated(await transformImage(generated || originalImages[index], operation));
-                      })}>
-                      {operation === 'rotate' ? 'Xoay 90°' : 'Cắt vuông ở giữa'}
-                    </button>
-                  ))}
-                  {generated && <button type="button" className={button} onClick={() => setGenerated('')}>Đặt lại ảnh</button>}
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <label className="block">Tiêu đề
-                <input className={field} disabled={row.fields.title?.locked} value={draft.title} maxLength={1000}
-                  onChange={event => setDraft({ ...draft, title: event.target.value })} />
-              </label>
-              <label className="block">Nội dung
-                <textarea className={field} disabled={row.fields.bodyText?.locked} value={draft.bodyText} rows={6}
-                  maxLength={post.platform === 'TikTok' ? 2200 : 10000} onChange={event => setDraft({ ...draft, bodyText: event.target.value })} />
-              </label>
-              <label className="block">Thời gian đăng ({campaign.timezone})
-                <input type="datetime-local" className={cn(field, 'tabular-nums')} disabled={!canSchedule}
-                  min={draft.scheduledAt === original.scheduledAt ? undefined : earliest} max={latest} value={draft.scheduledAt}
-                  onChange={event => setDraft({ ...draft, scheduledAt: event.target.value })} />
-              </label>
-              {(!canSchedule || editable.length < 2) && <p className="text-pretty text-xs text-on-surface-variant">
-                Các trường bị khóa hoặc lịch đã duyệt không thể chỉnh sửa.
-              </p>}
-              {activeFields.length > 0 && <details open={draft.title !== original.title || draft.bodyText !== original.bodyText}
-                className="space-y-3 rounded-lg border border-outline-variant p-3">
-                <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-primary">Prompt AI</summary>
-                {activeFields.map(({ key, label, limit }) => (
-                  <div key={key} className="space-y-2">
-                    <label className="block">{spec?.label || label}
-                      <textarea className={field} rows={4} maxLength={limit} value={draft[key]} disabled={row.fields[key]?.locked}
-                        onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
-                    </label>
-                    <button type="button" className={button} disabled={row.fields[key]?.locked}
-                      onClick={() => void run('AI đang viết prompt…', () => suggest(key))}>
-                      AI viết lại {(spec?.label || label).toLowerCase()}
-                    </button>
-                  </div>
-                ))}
-              </details>}
-            </>
-          )}
-          <label className="block">{imageMode ? 'Yêu cầu cho AI (ít nhất 2 ký tự)' : 'Yêu cầu cho AI'}
-            <textarea className={field} value={instruction} rows={2} maxLength={3000}
-              placeholder={imageMode ? 'Ví dụ: Đổi nền thành màu kem, giữ nguyên sản phẩm' : 'Ví dụ: Viết ngắn hơn, giữ giá bán hoặc chọn giờ đăng buổi tối'}
-              onChange={event => setInstruction(event.target.value)} />
-          </label>
-          <div className="flex flex-wrap gap-2">
+        <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain">
+          <fieldset disabled={!!busy} className="min-w-0 space-y-3 p-4">
             {imageMode ? (
-              <button type="button" className={button} disabled={instruction.trim().length < 2}
-                onClick={() => void run('AI đang xử lý ảnh…', suggestImage)}>
-                {originalImages.length ? 'AI sửa ảnh' : 'AI tạo ảnh'}
-              </button>
+              <>
+                {originalImages.length > 1 && <label className="block">Ảnh cần sửa
+                  <select className={field} value={index} onChange={event => { setIndex(Number(event.target.value)); setGenerated(''); }}>
+                    {originalImages.map((url, i) => <option key={url + i} value={i}>Ảnh {i + 1}</option>)}
+                  </select>
+                </label>}
+                <div className="flex gap-2">
+                  {originalImages[index] && <img src={originalImages[index]} alt="Ảnh hiện tại" className="max-h-52 min-w-0 flex-1 object-contain" />}
+                  {generated && <img src={generated} alt="Ảnh sau chỉnh sửa" className="max-h-52 min-w-0 flex-1 object-contain" />}
+                </div>
+                {originalImages[index] && (
+                  <div className="flex flex-wrap gap-2">
+                    {(['rotate', 'square'] as const).map(operation => (
+                      <button type="button" className={button} key={operation}
+                        onClick={() => void run('Đang chỉnh ảnh…', async () => {
+                          setGenerated(await transformImage(generated || originalImages[index], operation));
+                        })}>
+                        {operation === 'rotate' ? 'Xoay 90°' : 'Cắt vuông ở giữa'}
+                      </button>
+                    ))}
+                    {generated && <button type="button" className={button} onClick={() => setGenerated('')}>Đặt lại ảnh</button>}
+                  </div>
+                )}
+              </>
             ) : (
               <>
-                <button type="button" className={button} disabled={!editable.length}
-                  onClick={() => void run('AI đang viết lại…', () => suggest('copy'))}>AI viết lại</button>
-                {canSchedule && <button type="button" className={button}
-                  onClick={() => void run('AI đang chọn giờ…', () => suggest('scheduledAt'))}>AI đề xuất giờ đăng</button>}
+                <label className="block">Tiêu đề
+                  <input className={field} disabled={row.fields.title?.locked} value={draft.title} maxLength={1000}
+                    onChange={event => setDraft({ ...draft, title: event.target.value })} />
+                </label>
+                <label className="block">Nội dung
+                  <textarea className={field} disabled={row.fields.bodyText?.locked} value={draft.bodyText} rows={6}
+                    maxLength={post.platform === 'TikTok' ? 2200 : 10000} onChange={event => setDraft({ ...draft, bodyText: event.target.value })} />
+                </label>
+                <label className="block">Thời gian đăng ({campaign.timezone})
+                  <input type="datetime-local" className={cn(field, 'tabular-nums')} disabled={!canSchedule}
+                    min={draft.scheduledAt === original.scheduledAt ? undefined : earliest} max={latest} value={draft.scheduledAt}
+                    onChange={event => setDraft({ ...draft, scheduledAt: event.target.value })} />
+                </label>
+                {(!canSchedule || editable.length < 2) && <p className="text-pretty text-xs text-on-surface-variant">
+                  Các trường bị khóa hoặc lịch đã duyệt không thể chỉnh sửa.
+                </p>}
+                {activeFields.length > 0 && <details open={draft.title !== original.title || draft.bodyText !== original.bodyText}
+                  className="space-y-3 rounded-lg border border-outline-variant p-3">
+                  <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-primary">Prompt AI</summary>
+                  {activeFields.map(({ key, label, limit }) => (
+                    <div key={key} className="space-y-2">
+                      <label className="block">{spec?.label || label}
+                        <textarea className={field} rows={4} maxLength={limit} value={draft[key]} disabled={row.fields[key]?.locked}
+                          onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
+                      </label>
+                      <button type="button" className={button} disabled={row.fields[key]?.locked}
+                        onClick={() => void run('AI đang viết prompt…', () => suggest(key))}>
+                        AI viết lại {(spec?.label || label).toLowerCase()}
+                      </button>
+                    </div>
+                  ))}
+                </details>}
               </>
             )}
-          </div>
-          <p className="text-pretty text-xs text-on-surface-variant">Mỗi yêu cầu AI có thể tính phí. Chỉ cập nhật bài viết khi bạn lưu.</p>
-        </fieldset>
-        <div className="space-y-2 border-t border-outline-variant p-4">
-          {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
+            <label className="block">{imageMode ? 'Yêu cầu cho AI (ít nhất 2 ký tự)' : 'Yêu cầu cho AI'}
+              <textarea className={field} value={instruction} rows={2} maxLength={3000}
+                placeholder={imageMode ? 'Ví dụ: Đổi nền thành màu kem, giữ nguyên sản phẩm' : 'Ví dụ: Viết ngắn hơn, giữ giá bán hoặc chọn giờ đăng buổi tối'}
+                onChange={event => setInstruction(event.target.value)} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {imageMode ? (
+                <button type="button" className={button} disabled={instruction.trim().length < 2}
+                  onClick={() => void run('AI đang xử lý ảnh…', suggestImage)}>
+                  {originalImages.length ? 'AI sửa ảnh' : 'AI tạo ảnh'}
+                </button>
+              ) : (
+                <>
+                  <button type="button" className={button} disabled={!editable.length}
+                    onClick={() => void run('AI đang viết lại…', () => suggest('copy'))}>AI viết lại</button>
+                  {canSchedule && <button type="button" className={button}
+                    onClick={() => void run('AI đang chọn giờ…', () => suggest('scheduledAt'))}>AI đề xuất giờ đăng</button>}
+                </>
+              )}
+            </div>
+            <p className="text-pretty text-xs text-on-surface-variant">Mỗi yêu cầu AI có thể tính phí. Chỉ cập nhật bài viết khi bạn lưu.</p>
+          </fieldset>
+        </div>
+        <div className="shrink-0 space-y-2 border-t border-outline-variant p-4">
+          {error && <p role="alert" className="max-h-20 overflow-y-auto text-pretty wrap-anywhere text-sm text-error">{error}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <span role="status" className="mr-auto text-xs text-on-surface-variant">{busy}</span>
             <button type="button" disabled={!!busy} className={button} onClick={onClose}>Hủy</button>

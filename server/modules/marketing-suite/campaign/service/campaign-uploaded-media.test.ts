@@ -158,3 +158,39 @@ it("keeps an unusable attachment out of the publish queue", async () => {
   expect(db.publishDue).not.toHaveBeenCalled();
   expect(db.ready).not.toHaveBeenCalled();
 });
+
+it.each(["image", "video"] as const)("replaces ready media with %s without reusing approval", async type => {
+  const oldType = type === "image" ? "video" : "image";
+  Object.assign(db.slot, { status: "ready_to_publish", mediaType: oldType, mediaSource: "ai" });
+  Object.assign(db.content, { imageUrl: "old", videoUrl: "old" });
+  const scheduledAt = db.slot.scheduledAt;
+  const bodyText = db.content.bodyText;
+  await attach(type);
+  expect(db.slot).toMatchObject({ status: "pending_approval", mediaType: type, scheduledAt });
+  expect(db.content).toMatchObject({ bodyText, mediaType: type, [oldType + "Url"]: "", [type + "Url"]: "https://res.cloudinary.com/test/file" });
+  expect(db.publishDue).not.toHaveBeenCalled();
+  expect(db.generate).not.toHaveBeenCalled();
+});
+
+it("keeps a replacement in draft ready for launch", async () => {
+  db.slot.status = "ready_to_publish";
+  db.campaign.status = "draft";
+  db.campaign.publishMode = "manual";
+  await attach("video");
+  expect(db.slot.status).toBe("ready_to_publish");
+  expect(db.publishDue).not.toHaveBeenCalled();
+});
+
+it("rejects a replacement after campaign completion", async () => {
+  db.slot.status = "ready_to_publish";
+  db.campaign.status = "completed";
+  await expect(attach()).rejects.toThrow("Chiến dịch đã kết thúc");
+  expect(db.enqueue).not.toHaveBeenCalled();
+});
+
+it("keeps a second replacement pending approval even in auto mode", async () => {
+  db.slot.status = "pending_approval";
+  await attach("video");
+  expect(db.slot.status).toBe("pending_approval");
+  expect(db.publishDue).not.toHaveBeenCalled();
+});
