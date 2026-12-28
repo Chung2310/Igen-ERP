@@ -4,7 +4,7 @@ import { copyDriveMedia, type MediaFile } from './campaignMediaFiles';
 import { CampaignMediaPicker } from './CampaignMediaPicker';
 
 export function canChooseMedia(status: string) {
-  return ['planned', 'queued', 'awaiting_assets', 'pending_approval', 'needs_attention', 'failed', 'retrying'].includes(status);
+  return ['planned', 'queued', 'awaiting_assets', 'pending_approval', 'needs_attention', 'failed', 'retrying', 'ready_to_publish'].includes(status);
 }
 
 export default function PostMediaDialog({ campaignId, slotId, updatedAt, status, title, videoOnly, imageOnly, initial, existing, onClose, onSaved }: {
@@ -13,7 +13,7 @@ export default function PostMediaDialog({ campaignId, slotId, updatedAt, status,
   initial?: MediaFile[]; existing: string[]; onClose: () => void; onSaved: () => void;
 }) {
   const queueOnSave = status === 'awaiting_assets' && !videoOnly;
-  return <CampaignMediaPicker queueOnSave={queueOnSave} title={title} initial={initial} videoOnly={videoOnly} imageOnly={imageOnly} existing={existing} onClose={onClose}
+  return <CampaignMediaPicker reviewOnSave={status === 'ready_to_publish'} queueOnSave={queueOnSave} title={title} initial={initial} videoOnly={videoOnly} imageOnly={imageOnly} existing={existing} onClose={onClose}
     onConfirm={async files => {
       const urls = await copyDriveMedia(files, videoOnly);
       await marketingCampaignService.setPostMedia(campaignId, slotId, urls, updatedAt);

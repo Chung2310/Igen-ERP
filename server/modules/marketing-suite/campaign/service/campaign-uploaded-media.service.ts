@@ -82,7 +82,13 @@ export async function assertUploadedSlotMediaInput(input: UploadedSlotMediaInput
   if (input.contentId && slot.marketingContentId && String(slot.marketingContentId) !== input.contentId) {
     throw error("Bài đăng không khớp với slot chiến dịch.", 409);
   }
-  if (!EDITABLE_MEDIA_STATUSES.includes(slot.status)) throw error("Slot không còn cho phép đổi media.", 409);
+  const replacingReady = slot.status === "ready_to_publish" && input.postMediaUpload && input.expectedUpdatedAt
+    && slot.marketingContentId && input.urls.some(Boolean);
+  if (replacingReady) {
+    const campaign = await MarketingCampaignModel.findOne({ _id: input.campaignId, companyCode: input.companyCode });
+    if (!campaign || ["completed", "cancelled"].includes(campaign.status)) throw error("Chiến dịch đã kết thúc.", 409);
+  }
+  if (!replacingReady && !EDITABLE_MEDIA_STATUSES.includes(slot.status)) throw error("Slot không còn cho phép đổi media.", 409);
   if (slot.platform === "Zalo" && input.mediaType !== "image") throw error("Zalo OA cần ảnh bìa.");
   if (slot.platform === "TikTok" && input.mediaType !== "video") throw error("TikTok chỉ chấp nhận video.");
   const urls = [...new Set(input.urls.filter(Boolean))];
@@ -101,6 +107,9 @@ export async function syncUploadedSlotMedia(input: UploadedSlotMediaInput, persi
   const lockId = randomUUID();
   const now = new Date();
   const resetFields = ["mediaIngestionFingerprint", "ingestedMedia", "visualAnalysis", "approvedBy", "approvedAt", "tiktokPublishOptions", "lastError"];
+  if (input.postMediaUpload && urls.length) {
+    resetFields.push("studioPlan", "approvedSlideScript");
+  }
   const rollbackSet: Record<string, unknown> = { lockId: null, lockedAt: null, lockExpiresAt: null };
   const rollbackUnset: Record<string, 1> = {};
   const previous = slot as unknown as Record<string, unknown>;
@@ -122,8 +131,8 @@ export async function syncUploadedSlotMedia(input: UploadedSlotMediaInput, persi
       $unset: Object.fromEntries(resetFields.map((key) => [key, 1])),
       $push: { transitions: {
         from: slot.status, to: nextStatus, at: now,
-        ...(input.postMediaUpload && slot.status === "awaiting_assets" && nextStatus === "generating_media"
-          ? { postMediaUpload: true, reason: "Đã bổ sung tệp cho bài đang chờ media." }
+        ...(input.postMediaUpload && ["awaiting_assets", "ready_to_publish", "pending_approval"].includes(slot.status) && nextStatus === "generating_media"
+          ? { postMediaUpload: true, reason: "Đã cập nhật tệp cho bài viết." }
           : { reason: "Đã ghi nhận nguồn media mới trước khi đồng bộ Order và bài đăng." }),
       } },
     },
@@ -139,7 +148,11 @@ export async function syncUploadedSlotMedia(input: UploadedSlotMediaInput, persi
       { _id: contentId, companyCode: input.companyCode, campaignSlotId: slot._id },
       {
         $set: { mediaType: input.mediaType, mediaUrls: urls, videoUrl: input.mediaType === "video" ? urls[0] || "" : "", imageUrl: input.mediaType === "image" ? urls[0] || "" : "" },
-        $unset: { sourceVideoUrl: 1, videoCaptionProjectId: 1 },
+        $unset: {
+          sourceVideoUrl: 1, videoCaptionProjectId: 1,
+          ...(input.postMediaUpload ? { videoProvider: 1, studioVideoJobId: 1, studioVideoPartIds: 1 } : {}),
+          ...(input.postMediaUpload && slot.mediaType !== input.mediaType ? { mediaPrompt: 1 } : {}),
+        },
       }
       );
       if (synced.matchedCount === 0) throw error("Không tìm thấy bài đăng để đồng bộ media.", 404);

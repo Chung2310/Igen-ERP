@@ -12,7 +12,7 @@ function emptyVideo(): VideoDraft {
   return { key: crypto.randomUUID(), targets: '', style: 'amber-talk', notes: '' };
 }
 
-export function StudioVideoEditor({ onBack }: { onBack: () => void }) {
+export function StudioVideoEditor({ onBack, onSelect, selecting }: { onBack: () => void; onSelect?: (url: string) => void; selecting?: boolean }) {
   const [draft, setDraft] = useState(emptyVideo);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tasks, setTasks] = useState<StudioRenderTask[]>();
@@ -54,6 +54,7 @@ export function StudioVideoEditor({ onBack }: { onBack: () => void }) {
       await api.submitStudioVideo(await prepareStudioVideo(draft));
       setDraft(emptyVideo());
       setNotice('Đã gửi video vào hàng đợi iGenCut.');
+      if (onSelect) setHistoryOpen(true);
       setRefresh(n => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không gửi được video.');
@@ -86,7 +87,7 @@ export function StudioVideoEditor({ onBack }: { onBack: () => void }) {
       <AssistantStudioHistoryAction open={historyOpen} onClick={() => setHistoryOpen(true)} />
     </div>
     <section aria-label="Thiết lập video iGenCut" aria-busy={busy} className="mt-5 w-full min-w-0 space-y-4">
-      <RenderForm standalone key={draft.key} rows={[draft]} labels={[]} count={1} busy={busy}
+      <RenderForm standalone videoSourceOnly={!!onSelect} key={draft.key} rows={[draft]} labels={[]} count={1} busy={busy}
         change={rows => { setDraft(rows[0] ?? emptyVideo()); setError(''); setNotice(''); }} />
       {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
       {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
@@ -115,6 +116,8 @@ export function StudioVideoEditor({ onBack }: { onBack: () => void }) {
           </button>}
           {task.status === 'done' && task.result && <>
             <video controls playsInline preload="none" className="max-h-80 w-full rounded-lg" src={task.result} aria-label="Video đã dựng" />
+            {onSelect && <button type="button" className={action} disabled={selecting} aria-haspopup="dialog"
+              onClick={() => { setHistoryOpen(false); onSelect(task.result!); }}>Dùng video này</button>}
             <a href={task.result} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center underline focus-visible:outline-2 focus-visible:outline-primary">Mở video trong thẻ mới</a>
           </>}
         </article>;
