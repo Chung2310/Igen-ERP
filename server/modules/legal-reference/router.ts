@@ -59,11 +59,17 @@ type LegalMatch = {
 };
 
 export async function findLegalMatches(queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[]> {
+  return (await lookupLegalMatches(queryText, asOf, filters)) ?? [];
+}
+
+// null means the citation needs clarification before retrieving any text.
+async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[] | null> {
   const ref = parseReference(queryText);
   const { rows } = await sharedCatalog();
   const target = ref.symbols.length || ref.code
-    ? resolveReference(ref, rows)
+    ? resolveReference(ref, rows, queryText, filters)
     : naturalTarget(queryText, rows, asOf, filters);
+  if ("ambiguous" in target && target.ambiguous) return null;
   if (ref.articles) target.articles = ref.articles;
   else if ((ref.code || ref.symbols.length) && target.ids?.length === 1) {
     const topic = codeTopic(queryText);
@@ -83,7 +89,14 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
     chunkQuery.limit(target.terms || target.anchor ? 300 : 3000).maxTimeMS(4000).lean(),
     seedMatches(queryText, asOf, filters, target),
   ]);
-  if (!chunks.length) return seed.sort((a, b) => b.score - a.score).slice(0, 20);
+  const rank = (matches: LegalMatch[]) => {
+    if ("checkSources" in target && target.checkSources && matches.length) {
+      const urls = new Set(matches.map(match => match.sourceUrl));
+      if (urls.size !== 1 || !matches[0].sourceUrl) return null;
+    }
+    return matches.sort((a, b) => b.score - a.score).slice(0, 20);
+  };
+  if (!chunks.length) return rank(seed);
   const docQuery: Record<string, unknown> = {
     _id: { $in: chunks.map(chunk => chunk.documentId) },
     companyCode: /^@APIBOX:/, sourceSystem: "apibox",
@@ -129,7 +142,7 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
       sourceUrl: chunk.sourceUrl,
     }] : [];
   });
-  return [...matches, ...seed].sort((left, right) => right.score - left.score).slice(0, 20);
+  return rank([...matches, ...seed]);
 }
 
 function parseSearchInput(body: Record<string, unknown>) {
@@ -156,7 +169,9 @@ legalReferenceRouter.post("/answer", readPermission as never, async (request, re
     const { query, asOf, filters } = parseSearchInput(request.body || {});
     if (!query) return response.status(400).json({ status: "error", message: "Nhập nội dung cần tra cứu." });
     if (Number.isNaN(asOf.getTime())) return response.status(400).json({ status: "error", message: "Ngày tra cứu không hợp lệ." });
-    const matches = await findLegalMatches(query, asOf, filters);
+    const matches = await lookupLegalMatches(query, asOf, filters);
+    if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
+      answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm tên văn bản, cơ quan ban hành hoặc địa phương cùng số hiệu." });
     const sources = matches.slice(0, 8).map((match, index) => ({ citation: `[${index + 1}]`, ...match }));
     if (!sources.length) return response.json({ query, asOf: asOf.toISOString(), answer: "Kho văn bản chưa có đoạn đã được xác nhận phù hợp với câu hỏi tại ngày đã chọn.", sources });
     const context = sources.map((source) => `${source.citation} ${source.symbol}, ${[source.chapter, source.article, source.clause && `Khoản ${source.clause}`, source.point && `Điểm ${source.point}`].filter(Boolean).join(" / ")} (${source.snapshot ? "bản trích ngày 23/07/2026" : "bản " + source.versionNumber}, ${source.sourceUrl})\n${source.text}`).join("\n\n");
