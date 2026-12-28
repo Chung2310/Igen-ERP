@@ -37,8 +37,8 @@ it.each([
     view.rerender(item(selected));
     const badge = screen.getByText(label);
     const card = badge.closest('.campaign-side-item')!;
-    expect(card.classList.contains('border-l-' + color)).toBe(true);
-    expect(card.classList.contains('bg-' + color + (selected ? '/10' : '/5'))).toBe(true);
+    expect(card.classList.contains('border-l-4')).toBe(false);
+    expect(card.classList.contains(selected ? 'bg-primary/5' : 'bg-surface-container-lowest')).toBe(true);
     expect(badge.firstElementChild?.classList.contains('bg-' + color)).toBe(true);
   }
 });

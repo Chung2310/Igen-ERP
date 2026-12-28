@@ -40,12 +40,12 @@ export function deviceStyles(devices: IGenCutDevice[], target?: string) {
 /** iGenCut built-in styles plus the bundled reference style. */
 export const IGENCUT_RENDER_STYLE_LIBRARY: IGenCutRenderStyle[] = [
   {
-    id: "chalkboard-quiz", name: "Bảng phấn Quiz", category: "Video slide",
+    id: "chalkboard-quiz", name: "Bảng phấn Quiz", category: "Video theo mẫu",
     description: "Tạo câu hỏi trên bảng phấn với giọng đọc, đếm ngược và giải thích đáp án.",
     tags: ["Quiz", "Trắc nghiệm", "Giáo dục"], fromText: true,
   },
   {
-    id: "chinese-saying", name: "Người Trung thường nói", category: "Video slide",
+    id: "chinese-saying", name: "Người Trung thường nói", category: "Video theo mẫu",
     description: "Dạy câu giao tiếp tiếng Trung qua từng thẻ có chữ Hán, pinyin và giọng đọc.",
     tags: ["Tiếng Trung", "Giao tiếp"], fromText: true,
   },

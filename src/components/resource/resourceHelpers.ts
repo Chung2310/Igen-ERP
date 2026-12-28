@@ -1,16 +1,17 @@
-import {
-  File as FileIcon,
-  FileText,
-  FileSpreadsheet,
-  FileImage,
-  FileVideo,
-  FileAudio,
-  FileArchive,
-  Presentation,
-  Link as LinkIcon,
-  type LucideIcon,
-} from "lucide-react";
 import type { DriveDocType } from "../../types";
+import {
+  DriveFilledArchiveIcon,
+  DriveFilledAudioIcon,
+  DriveFilledDocIcon,
+  DriveFilledFileIcon,
+  DriveFilledImageIcon,
+  DriveFilledLinkIcon,
+  DriveFilledPdfIcon,
+  DriveFilledSheetIcon,
+  DriveFilledSlideIcon,
+  DriveFilledVideoIcon,
+  type DriveIconComponent,
+} from "./DriveFilledIcons";
 
 /** Định dạng dung lượng file dễ đọc. */
 export function formatBytes(bytes?: number): string {
@@ -30,38 +31,41 @@ export function formatDate(iso?: string): string {
 }
 
 /** Chọn icon + màu theo mimeType / tên file. */
-export function getFileIcon(mimeType?: string, name?: string): { Icon: LucideIcon; color: string } {
+export function getFileIcon(mimeType?: string, name?: string): { Icon: DriveIconComponent; color: string } {
   const mt = (mimeType || "").toLowerCase();
   const ext = (name || "").toLowerCase().split(".").pop() || "";
 
   if (mt.startsWith("image/") || ["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext)) {
-    return { Icon: FileImage, color: "text-emerald-500" };
+    return { Icon: DriveFilledImageIcon, color: "text-emerald-500" };
   }
   if (mt.startsWith("video/") || ["mp4", "mov", "avi", "mkv", "webm"].includes(ext)) {
-    return { Icon: FileVideo, color: "text-rose-500" };
+    return { Icon: DriveFilledVideoIcon, color: "text-amber-500" };
   }
   if (mt.startsWith("audio/") || ["mp3", "wav", "ogg", "m4a"].includes(ext)) {
-    return { Icon: FileAudio, color: "text-purple-500" };
+    return { Icon: DriveFilledAudioIcon, color: "text-purple-500" };
   }
   if (mt === "application/pdf" || ext === "pdf") {
-    return { Icon: FileText, color: "text-red-500" };
+    return { Icon: DriveFilledPdfIcon, color: "text-red-500" };
   }
   if (["doc", "docx"].includes(ext)) {
-    return { Icon: FileText, color: "text-blue-500" };
+    return { Icon: DriveFilledDocIcon, color: "text-blue-500" };
   }
   if (["xls", "xlsx", "csv"].includes(ext)) {
-    return { Icon: FileSpreadsheet, color: "text-green-600" };
+    return { Icon: DriveFilledSheetIcon, color: "text-green-600" };
   }
   if (["ppt", "pptx"].includes(ext)) {
-    return { Icon: Presentation, color: "text-orange-500" };
+    return { Icon: DriveFilledSlideIcon, color: "text-orange-500" };
   }
   if (["zip", "rar", "7z", "tar", "gz"].includes(ext)) {
-    return { Icon: FileArchive, color: "text-amber-500" };
+    return { Icon: DriveFilledArchiveIcon, color: "text-amber-500" };
   }
   if (mt === "text/html" || mt.includes("html") || ext === "html") {
-    return { Icon: LinkIcon, color: "text-cyan-600" };
+    return { Icon: DriveFilledLinkIcon, color: "text-violet-600" };
   }
-  return { Icon: FileIcon, color: "text-slate-400" };
+  if (mt.startsWith("text/") || ["txt", "md", "log", "json"].includes(ext)) {
+    return { Icon: DriveFilledFileIcon, color: "text-slate-400" };
+  }
+  return { Icon: DriveFilledFileIcon, color: "text-slate-400" };
 }
 
 export type PreviewKind = "image" | "video" | "audio" | "pdf" | "office" | "text" | "link" | "unsupported";
@@ -82,17 +86,17 @@ export function getPreviewKind(mimeType?: string, name?: string): PreviewKind {
 }
 
 /** Chọn icon + màu cho tài liệu Google Drive. */
-export function getDriveIcon(driveType?: DriveDocType): { Icon: LucideIcon; color: string } {
+export function getDriveIcon(driveType?: DriveDocType): { Icon: DriveIconComponent; color: string } {
   switch (driveType) {
     case "document":
-      return { Icon: FileText, color: "text-blue-500" };
+      return { Icon: DriveFilledDocIcon, color: "text-blue-500" };
     case "spreadsheet":
-      return { Icon: FileSpreadsheet, color: "text-green-600" };
+      return { Icon: DriveFilledSheetIcon, color: "text-green-600" };
     case "presentation":
-      return { Icon: Presentation, color: "text-orange-500" };
+      return { Icon: DriveFilledSlideIcon, color: "text-orange-500" };
     case "pdf":
-      return { Icon: FileText, color: "text-red-500" };
+      return { Icon: DriveFilledPdfIcon, color: "text-red-500" };
     default:
-      return { Icon: FileIcon, color: "text-slate-400" };
+      return { Icon: DriveFilledFileIcon, color: "text-slate-400" };
   }
 }

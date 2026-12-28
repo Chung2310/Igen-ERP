@@ -773,8 +773,8 @@ export const CampaignSlotsTable: React.FC<CampaignSlotsTableProps> = ({
                           </p>
                         )}
                         {slot.status === 'needs_attention' && slot.errorMessage && (
-                          <p className="text-[9px] text-amber-600 mt-1 max-w-[150px] truncate font-sans font-medium" title={slot.errorMessage}>
-                            Lý do: {slot.errorMessage}
+                          <p className="text-[9px] text-on-surface-variant mt-1 max-w-[150px] truncate font-sans font-medium" title={slot.errorMessage === 'Không có phương án hợp lệ đạt điểm tối thiểu.' ? 'AI chưa viết được bài phù hợp. Bạn hãy bấm Thử lại hoặc tự sửa bài viết.' : slot.errorMessage}>
+                            Lý do: {slot.errorMessage === 'Không có phương án hợp lệ đạt điểm tối thiểu.' ? 'AI chưa viết được bài phù hợp. Bạn hãy bấm Thử lại hoặc tự sửa bài viết.' : slot.errorMessage}
                           </p>
                         )}
                       </td>

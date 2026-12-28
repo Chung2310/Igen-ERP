@@ -120,7 +120,7 @@ export class CandidateSelectionService {
           candidate.scoreDetails = normalizeScores(scores);
           candidate.score = Object.values(candidate.scoreDetails).reduce((sum, value) => sum + value, 0);
           candidate.evaluationStatus = "scored";
-          candidate.rejectionReasons = candidate.score >= campaign.minimumScore ? [] : ["Nội dung chưa đạt điểm tối thiểu."];
+          candidate.rejectionReasons = candidate.score >= campaign.minimumScore ? [] : ["Nội dung chưa đủ rõ ràng hoặc chưa đạt yêu cầu."];
           if (!scores.matchesBusinessBrief && businessKnowledgeAvailable) {
             candidate.rejectionReasons.push("Bài viết thiếu hoặc sai thông tin thương hiệu, sản phẩm theo yêu cầu.");
             missingBusinessDetails = true;
@@ -149,7 +149,7 @@ export class CandidateSelectionService {
     await assertActive();
     const message = missingBusinessDetails
       ? "Bài viết chưa bám sát thương hiệu và sản phẩm. Hãy kiểm tra hồ sơ doanh nghiệp, sản phẩm và phạm vi Marketing trong Kho tri thức."
-      : "Không có phương án hợp lệ đạt điểm tối thiểu.";
+      : "AI chưa viết được bài phù hợp. Bạn hãy bấm Thử lại hoặc tự sửa bài viết.";
     await MarketingCampaignSlotModel.updateOne({ _id: slot._id, companyCode: slot.companyCode, lockId: slot.lockId,
       lockExpiresAt: { $gt: new Date() }, status: { $in: ["writing", "scoring"] } }, {
       $set: { status: "needs_attention", lastError: { type: providerErrors ? "provider" : "validation", message, occurredAt: new Date() } },
