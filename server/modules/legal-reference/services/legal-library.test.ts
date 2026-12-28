@@ -3,8 +3,9 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
+import { LegalDocumentModel } from "../models/legal-reference.model";
 import { runDaily, scheduledDay, dailyStatus, toggleDaily } from "./legal-daily";
-import { seedRows, pauseSeed, startSeed, seedStatus, uploadPlan, uploadPart, seedMatches } from "./legal-seed";
+import { seedRows, pauseSeed, startSeed, seedStatus, uploadPlan, uploadPart, seedMatches, mergeCatalog } from "./legal-seed";
 
 let mongo: MongoMemoryServer;
 beforeAll(async () => {
@@ -68,6 +69,8 @@ it("keeps the snapshot private until published and filters the effective date", 
   expect(await seedMatches("phép", new Date("2026-01-02"), {})).toEqual([]);
   await db.collection<{ _id: string; status: string }>("legal_seed_jobs").insertOne({ _id: "seed-20260723", status: "completed" });
   expect(await seedMatches("phép", new Date("2025-01-02"), {})).toEqual([]);
+  // A company copy cannot hide or replace the shared record.
+  await LegalDocumentModel.collection.insertOne({ companyCode: "A", sourceSystem: "apibox", sourceDocumentId: "1", symbol: "A" });
   expect(await seedMatches("phép", new Date("2026-01-02"), {})).toMatchObject([{ symbol: "A", snapshot: true }]);
 });
 
@@ -101,3 +104,10 @@ it("runs once across concurrent workers and honors APIBox backoff", async () => 
   expect(await runDaily(true, new Date(Date.now() + 86400000))).toBe(false);
   expect(fetchMock).toHaveBeenCalledOnce();
 }, 9000);
+
+it("replaces seed entries with central updates and hides excluded or pending documents", () => {
+  const row = { id: "1", symbol: "A", title: "Initial", issuingAuthority: "", field: "", effectiveDate: "2026-01-01",
+    sourceUrl: "", status: "effective", jurisdiction: "central" };
+  const update = { ...row, title: "Updated" };
+  expect(mergeCatalog([row, { ...row, id: "2" }], [update], new Set(["2"]))).toEqual([update]);
+});

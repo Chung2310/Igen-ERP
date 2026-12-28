@@ -848,26 +848,10 @@ it("looks up legal text with the API jurisdiction and preserves dated source cit
   expect(result.reply).not.toContain("private-source");
 });
 
-it("confirms a legal review decision against the selected task and formats its result", async () => {
-  const reviewId = "507f1f77bcf86cd799439011";
-  const original = fetcher.getMockImplementation() as (...args: any[]) => Promise<Response>;
-  fetcher.mockImplementation(async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path === "/api/v1/legal-reference/review-queue") return json({ tasks: [{ id: reviewId, document: { title: "Văn bản thử nghiệm", symbol: "VB-01" }, taskType: "revision", reason: "Cần rà soát" }] });
-    if (path === `/api/v1/legal-reference/review-queue/${reviewId}/decision`) {
-      expect(JSON.parse(String(init?.body))).toMatchObject({ decision: "approve" });
-      return json({ status: "resolved" });
-    }
-    return original(url, init);
-  });
-  state.interpret.mockResolvedValueOnce({ actionId: "legal.review.decision", values: { path_id: "Văn bản thử nghiệm", decision: "approve" }, intentType: "workflow" });
-  const preview = await turn({ text: "Duyệt văn bản thử nghiệm" });
-  expect(preview.status).toBe("confirmation");
-  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
-  const result = await turn({ decision: { id: preview.action!.id, confirmed: true } });
-  expect(result.status).toBe("completed");
-  expect(parseAssistantResultTable(result.reply)).not.toBeNull();
-  expect(result.reply).not.toContain(reviewId);
+it("only offers shared legal lookups", () => {
+  expect(ASSISTANT_OPERATIONS.filter(op => op.module === "legal-reference").map(op => op.id).sort()).toEqual([
+    "legal.document.answer", "legal.document.list", "legal.document.search", "legal.repository.status",
+  ]);
 });
 
 it("stores a terminology proposal only after explicit confirmation", async () => {
