@@ -4,8 +4,7 @@ import { studioMedium } from '../../../../../../shared/marketing-suite/campaign-
 import { planNames, StudioReferenceImages, type StudioPlans } from './CampaignStudioPlanForm';
 import type { PostLocks } from './campaignMediaAssignments';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
-import { StyledSelect } from '../../../../../components/common/StyledSelect';
-import { X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X } from 'lucide-react';
 import { cn } from '../../../../student-management/lib/utils';
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
 import { CampaignMediaPicker } from './CampaignMediaPicker';
@@ -170,18 +169,6 @@ export function CampaignStudioDialog(props: {
           <X size={18} aria-hidden="true" />
         </button>
       </header>
-      {!props.singlePost && <div className="flex min-w-0 shrink-0 items-center gap-1 border-b border-outline-variant bg-surface-container-low px-3 py-2 sm:px-5">
-        <button type="button" className={action} disabled={index === 0} aria-label="Bài trước" onClick={() => choosePost(index - 1)}>
-          <ChevronLeft size={16} aria-hidden="true" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <StyledSelect ariaLabel="Chọn bài đăng" options={options} value={String(post)} searchable={options.length > 7}
-            searchPlaceholder="Tìm theo bài, ngày hoặc nền tảng" onChange={value => choosePost(Number(value) - 1)} />
-        </div>
-        <button type="button" className={action} disabled={post >= options.length} aria-label="Bài sau" onClick={() => choosePost(index + 1)}>
-          <ChevronRight size={16} aria-hidden="true" />
-        </button>
-      </div>}
       <div key={post} className="min-h-0 overflow-y-auto overscroll-contain p-4">
         {locked ? <p role="status" className="text-pretty text-sm">
           Bài {post} · {locked}. {source?.kind === 'video' && !source.reference ? 'Chọn video tối đa 15 MB để dùng AI.' : 'Gỡ trong mục đã gán trước khi chọn media khác.'}
@@ -198,13 +185,11 @@ export function CampaignStudioDialog(props: {
             </li>)}
           </ul>
         </div> : <>
-          {(!props.singlePost || appliedPlans[post]) && <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-            {appliedPlans[post] ? <>
-              <StudioReferenceImages plan={appliedPlans[post]} />
-              <strong>{planNames[appliedPlans[post].tool]} · Đã lưu{props.credits?.[post] != null && ' · ' + props.credits[post] + ' Credit'}</strong>
-              <button type="button" className={action} onClick={() => savePlan()}>Gỡ cấu hình</button>
-              <span>Chọn lại công cụ để sửa hoặc lưu công cụ khác để thay thế.</span>
-            </> : bulk && !template ? 'Chọn công cụ để thiết lập cho tất cả bài phù hợp.' : 'Chọn công cụ để thiết lập cho bài ' + post + '. AI chỉ chạy khi bạn xác nhận tạo chiến dịch.'}
+          {appliedPlans[post] && <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            <StudioReferenceImages plan={appliedPlans[post]} />
+            <strong>{planNames[appliedPlans[post].tool]} · Đã lưu{props.credits?.[post] != null && ' · ' + props.credits[post] + ' Credit'}</strong>
+            <button type="button" className={action} onClick={() => savePlan()}>Gỡ cấu hình</button>
+            <span>Chọn lại công cụ để sửa hoặc lưu công cụ khác để thay thế.</span>
           </div>}
           <CampaignStudioTools canUseVisualTools={props.canUseVisualTools} embedded canUseMarketingTools={props.canUseMarketingTools}
             campaignKind={videoOnly ? 'video' : platform === 'Zalo' ? 'image' : undefined}

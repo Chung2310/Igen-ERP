@@ -272,18 +272,22 @@ function CampaignDetail({
                 </div>
               )}
               {operationalIssues.length > 0 && (
-                <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                  <p>Có {operationalIssues.length} bài cần xử lý trước khi có thể đăng:</p>
+                <div className="mb-5 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 text-xs text-on-surface">
+                  <p className="font-semibold text-on-surface">Có {operationalIssues.length} bài cần xử lý trước khi có thể đăng:</p>
                   <div className="mt-2 space-y-2">
                     {operationalIssues.map(({ slot, message }) => (
                       <button
                         key={slot._id}
                         type="button"
                         onClick={() => weeks.selectPost(slot)}
-                        className="block w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-left hover:bg-amber-100"
+                        className="block w-full cursor-pointer rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-left text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
                       >
-                        <span>{slot.platform || 'Kênh đăng'} · {slot.topicBrief}</span>
-                        <span className="mt-1 block leading-relaxed text-amber-800">{message}</span>
+                        <span className="font-medium text-on-surface">{slot.platform || 'Kênh đăng'} · {slot.topicBrief}</span>
+                        <span className="mt-1 block leading-relaxed text-on-surface-variant">
+                          {message === 'Không có phương án hợp lệ đạt điểm tối thiểu.'
+                            ? 'AI chưa viết được bài phù hợp. Bạn hãy bấm Thử lại hoặc tự sửa bài viết.'
+                            : message}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -302,7 +306,7 @@ function CampaignDetail({
                       className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-2 text-xs text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
                     >
                       {retryingAll ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
-                      Thử lại tất cả slot lỗi
+                      Thử lại
                     </button>
                   )}
                 </div>

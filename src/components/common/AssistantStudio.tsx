@@ -47,7 +47,7 @@ const igenCutShortcutTool: StudioTool = {
   description: "Chọn video, phong cách và thiết bị dựng iGenCut",
   category: "Video",
   icon: Film,
-  artworkImage: "/ai-studio-igencut-v6.webp",
+  artworkImage: "/ai-studio-igencut-v7.webp",
   promptLabel: "",
   promptPlaceholder: "",
 };

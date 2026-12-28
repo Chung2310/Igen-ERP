@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   Download,
   FolderPlus,
-  Folder,
   Home,
   Loader2,
   MoreVertical,
@@ -34,6 +33,7 @@ import { toast } from "../../pages/Toast";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { DriveEmptyIllustration, type DriveEmptyKind } from "./DriveEmptyIllustration";
+import { DriveFilledFolderIcon } from "./DriveFilledIcons";
 // Lazy: modal xem trước kéo theo thư viện đọc Excel/Word nặng, chỉ tải khi người dùng mở xem trước
 const FilePreviewModal = React.lazy(() => import("./FilePreviewModal").then((m) => ({ default: m.FilePreviewModal })));
 import { formatBytes, formatDate, getFileIcon, getPreviewKind } from "./resourceHelpers";
@@ -1054,7 +1054,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                   {pagedFolders.map((item) => {
                     const isFolder = item.type === "folder";
                     const canMutate = canMutateResourceItem(item);
-                    const iconDetails = isFolder ? { Icon: Folder, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
+                    const iconDetails = isFolder ? { Icon: DriveFilledFolderIcon, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
                     const Icon = iconDetails.Icon;
 
                     return (
@@ -1077,7 +1077,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                           <div className="relative shrink-0">
                             {item.name.toUpperCase().includes("GOOGLE") ? (
                               <div className="relative">
-                                <FolderOpen className="h-5 w-5 text-primary" strokeWidth={1.5} />
+                                <DriveFilledFolderIcon className="size-5" />
                                 <div className="absolute inset-0 flex items-center justify-center mt-1">
                                   <GoogleDriveLogo className="h-2.5 w-2.5 bg-surface-container-lowest rounded-full p-0.5" />
                                 </div>
@@ -1579,9 +1579,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 {(() => {
                   const isFolder = infoItem.type === "folder";
                   const { Icon, color } = isFolder 
-                    ? { Icon: FolderOpen, color: "text-[#5bc0be]" } 
+                    ? { Icon: DriveFilledFolderIcon, color: "text-primary" } 
                     : getFileIcon(infoItem.mimeType, infoItem.name);
-                  return <Icon className={`h-16 w-16 ${color}`} strokeWidth={1.5} />;
+                  return <Icon className={`size-16 ${color}`} />;
                 })()}
               </div>
               <h4 className="text-sm font-bold text-slate-800 break-all px-2" title={infoItem.name}>
@@ -1943,7 +1943,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                     onClick={() => setMoveModalFolder(f._id)}
                     className="flex items-center gap-3.5 px-3.5 py-3 hover:bg-slate-50 rounded-xl cursor-pointer transition text-left group"
                   >
-                    <Folder className="h-6 w-6 text-[#5bc0be] group-hover:scale-105 transition shrink-0" strokeWidth={2} />
+                    <DriveFilledFolderIcon className="size-6 shrink-0 transition-transform group-hover:scale-105" />
                     <span className="text-sm font-bold text-slate-700 truncate flex-1">{f.name}</span>
                     <ChevronRight className="h-4 w-4 text-slate-400 opacity-0 group-hover:opacity-100 transition shrink-0" />
                   </div>
@@ -2543,7 +2543,7 @@ const ResourceCard: React.FC<{
   const canMutate = canMutateResourceItem(item);
   const kind = getPreviewKind(item.mimeType, item.name);
   const [failedUrl, setFailedUrl] = useState<string>();
-  const { Icon, color } = isFolder ? { Icon: Folder, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
+  const { Icon, color } = isFolder ? { Icon: DriveFilledFolderIcon, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [menuCoords, setMenuCoords] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
 
@@ -2765,10 +2765,10 @@ const ResourceCard: React.FC<{
       {/* Center Icon */}
       <div className="flex flex-1 items-center justify-center mt-2 w-full" onClick={onOpen}>
         {isFolder && item.name.toUpperCase().includes("GOOGLE") ? (
-          <div className="relative rounded-2xl bg-[#e8f7ff] p-3.5 transition-colors group-hover:bg-[#d7f2ff]">
-            <FolderOpen className="h-11 w-11 text-[#008acb]" strokeWidth={1.5} />
+          <div className="relative rounded-2xl bg-amber-500/10 p-3.5 transition-colors group-hover:bg-amber-500/15">
+            <DriveFilledFolderIcon className="size-11" />
             <div className="absolute bottom-1 right-1 flex items-center justify-center">
-              <GoogleDriveLogo className="h-4 w-4 bg-white rounded-full p-0.5 shadow-xs" />
+              <GoogleDriveLogo className="size-4 bg-surface-container-lowest rounded-full p-0.5 shadow-xs" />
             </div>
           </div>
         ) : item.mimeType === "application/vnd.google-apps.spreadsheet" ? (
@@ -2793,9 +2793,9 @@ const ResourceCard: React.FC<{
         ) : (
           <div className={`p-3 rounded-xl transition duration-200 ${
             isFolder 
-              ? "bg-primary/10 group-hover:bg-primary/15"
+              ? "bg-amber-500/10 group-hover:bg-amber-500/15"
               : item.mimeType === "text/html" 
-                ? "bg-teal-50 group-hover:bg-teal-100/70"
+                ? "bg-violet-50 group-hover:bg-violet-100/70"
                 : "bg-surface-container-low group-hover:bg-surface-container"
           }`}>
             <Icon className={`w-10 h-10 ${color}`} strokeWidth={1.5} />

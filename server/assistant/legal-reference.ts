@@ -19,7 +19,7 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
   const dateCorrection = pendingLegalDate && /^ngay\s+\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(text);
   const followUp = dateCorrection || lastLink === "/van-ban-phap-luat"
-    && /^(?:con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
+    && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
   const prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
   const query = prior ? `Câu hỏi trước: ${prior}\nCâu hỏi tiếp: ${question}` : question;
@@ -41,7 +41,7 @@ export function legalAnswerReply(result: unknown): AssistantReply {
   const answer = typeof data.answer === "string" ? data.answer.trim().replace(/^(\s*\d+)\.\s+/gm, "$1) ") : "";
   if (!answer) return { status: "failed", reply: "Chưa nhận được câu trả lời từ kho văn bản pháp luật. Bạn thử lại nhé." };
   const asOf = typeof data.asOf === "string" ? formatAssistantTemporalValue(data.asOf) : undefined;
-  const datedAnswer = asOf ? `${answer}\nNgày áp dụng: ${asOf}` : answer;
+  const datedAnswer = asOf ? `${answer}\nNgày tra cứu: ${asOf}` : answer;
   const records = (Array.isArray(data.sources) ? data.sources : []).filter(source => source && typeof source === "object").map(source => {
     const value = (key: string) => typeof source[key] === "string" ? source[key] : "";
     const url = safeAssistantHttpUrl(value("sourceUrl"));
