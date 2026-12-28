@@ -23,18 +23,21 @@ describe("shared legal retrieval", () => {
       ["B", "apibox", "", "Nghỉ phép sửa riêng"],
       ["@APIBOX:77", "apibox", "77", "Nghỉ phép chưa hiệu lực"],
       ["@APIBOX:88", "apibox", "88", "Nghỉ phép chưa xác minh"],
+      ["@APIBOX:89", "apibox", "89", "Nghỉ phép hết hiệu lực một phần"],
+      ["@APIBOX:90", "apibox", "90", "Nghỉ phép chưa rà soát theo điều"],
     ];
     const chain = (values: unknown[]) => ({ select: () => ({ lean: () => values }) });
     data.documents.mockReturnValue(chain(records.map(([companyCode, sourceSystem, sourceDocumentId], i) => ({
       companyCode, _id: i, sourceSystem, sourceDocumentId: sourceDocumentId || "99", currentVersionId: "v" + i,
-      title: "Văn bản", symbol: "VB", sourceUrl: "https://private.example",
+      status: i === 7 ? "partially_effective" : "effective", title: "Văn bản", symbol: "VB", sourceUrl: "https://private.example",
     }))));
     data.versions.mockReturnValue(chain(records.map(([companyCode], i) => ({
       companyCode, _id: "v" + i, documentId: i, extractionStatus: i === 6 ? "needs_review" : "indexed",
       lifecycleStatus: "current", effectiveFrom: new Date(i === 5 ? "2030-01-01" : "2020-01-01"),
     }))));
     data.chunks.mockReturnValue({ limit: () => ({ maxTimeMS: () => ({ lean: () => records.map(([companyCode, , publicApiBoxId, text], i) => ({
-      companyCode, publicApiBoxId, text, documentId: i, versionId: "v" + i, chunkIndex: 0, status: "effective", sourceUrl: "https://apibox.io.vn/",
+      companyCode, publicApiBoxId, text, documentId: i, versionId: "v" + i, chunkIndex: 0,
+      status: i === 8 ? "partially_effective" : "effective", sourceUrl: "https://apibox.io.vn/",
     })) }) }) });
     const matches = await findLegalMatches("phép", new Date("2026-01-01"), {});
     expect(data.chunks).toHaveBeenCalledWith(expect.objectContaining({ companyCode: /^@APIBOX:/, publicApiBoxId: { $exists: true } }));

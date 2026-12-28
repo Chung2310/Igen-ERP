@@ -29,7 +29,8 @@ function eligible(row: Document, day: string, filters: Filters) {
 
 // Article numbers belong to a specific edition. Retrieve the whole article
 // because individual points often omit the subject of the heading.
-function codeTopic(text: string) {
+export function codeTopic(query: string) {
+  const text = fold(query);
   if (/\bgiao dich dan su\b/.test(text) && !/\b(?:nha o|dat dai|quyen su dung dat|hau qua|thoi hieu)\b/.test(text)) {
     const form = /\b(?:loi noi|bang mieng|hinh thuc)\b/.test(text);
     if (form || /\b(?:hieu luc|dieu kien|hop le)\b/.test(text)) {
@@ -53,13 +54,13 @@ function codeTopic(text: string) {
 
 export function naturalTarget(query: string, rows: Document[], date: Date, filters: Filters): LegalTarget {
   const day = date.toISOString().slice(0, 10);
-  const text = fold(query);
-  const topic = codeTopic(text);
+  const topic = codeTopic(query);
   if (topic) {
     const row = rows.find(row => row.symbol?.toUpperCase() === topic.symbol
       && row.jurisdiction === "central" && eligible(row, day, filters));
     return { ids: row ? [row.id] : [], articles: topic.articles };
   }
+  const text = fold(query);
   if (/\b(?:luong toi thieu|luong vung)\b/.test(text) && !/\b(?:xu phat|vi pham|bao hiem|dia ban)\b/.test(text)) {
     // The shared catalog is sorted by descending effective date.
     const row = rows.find(row => row.jurisdiction === "central" && eligible(row, day, filters)
