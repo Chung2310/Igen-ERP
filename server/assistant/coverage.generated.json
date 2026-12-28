@@ -1,10 +1,10 @@
 {
-  "total": 1558,
-  "connectedContracts": 870,
-  "connectedManualRoutes": 112,
+  "total": 1555,
+  "connectedContracts": 866,
+  "connectedManualRoutes": 116,
   "connectedRoutes": 982,
   "reviewPending": 150,
-  "intentionallyUnsupported": 426,
+  "intentionallyUnsupported": 423,
   "unresolved": [],
   "entries": [
     {
@@ -4493,15 +4493,7 @@
       "status": "contract",
       "id": "legal.repository.status",
       "file": "server/modules/legal-reference/router.ts",
-      "line": 84
-    },
-    {
-      "method": "POST",
-      "path": "/legal-reference/sync",
-      "status": "contract",
-      "id": "legal.repository.sync",
-      "file": "server/modules/legal-reference/router.ts",
-      "line": 98
+      "line": 28
     },
     {
       "method": "GET",
@@ -4509,55 +4501,7 @@
       "status": "contract",
       "id": "legal.document.list",
       "file": "server/modules/legal-reference/router.ts",
-      "line": 109
-    },
-    {
-      "method": "POST",
-      "path": "/legal-reference/documents",
-      "status": "unsupported",
-      "reason": "Tạo văn bản pháp lý cần tải bản gốc dạng PDF/Word/TXT rồi trích xuất và lập chỉ mục; dùng màn hình kho pháp lý để đính kèm tệp và rà trạng thái xử lý.",
-      "file": "server/modules/legal-reference/router.ts",
-      "line": 154
-    },
-    {
-      "method": "POST",
-      "path": "/legal-reference/documents/:id/revisions",
-      "status": "unsupported",
-      "reason": "Tạo phiên bản pháp lý cần tải bản gốc mới và lưu phiên bản/hash, sau đó chờ rà soát; dùng màn hình kho pháp lý có luồng tệp và kiểm tra phiên bản.",
-      "file": "server/modules/legal-reference/router.ts",
-      "line": 169
-    },
-    {
-      "method": "GET",
-      "path": "/legal-reference/documents/:id/original",
-      "status": "unsupported",
-      "reason": "Endpoint truyền byte văn bản gốc; cần adapter tải tệp có kiểm soát kiểu và kích thước, không phân tích như JSON.",
-      "file": "server/modules/legal-reference/router.ts",
-      "line": 179
-    },
-    {
-      "method": "GET",
-      "path": "/legal-reference/review-queue",
-      "status": "contract",
-      "id": "legal.review.list",
-      "file": "server/modules/legal-reference/router.ts",
-      "line": 193
-    },
-    {
-      "method": "POST",
-      "path": "/legal-reference/review-queue/:id/content",
-      "status": "contract",
-      "id": "legal.review.content.update",
-      "file": "server/modules/legal-reference/router.ts",
-      "line": 217
-    },
-    {
-      "method": "POST",
-      "path": "/legal-reference/review-queue/:id/decision",
-      "status": "contract",
-      "id": "legal.review.decision",
-      "file": "server/modules/legal-reference/router.ts",
-      "line": 226
+      "line": 35
     },
     {
       "method": "POST",
@@ -4565,7 +4509,7 @@
       "status": "contract",
       "id": "legal.document.search",
       "file": "server/modules/legal-reference/router.ts",
-      "line": 285
+      "line": 125
     },
     {
       "method": "POST",
@@ -4573,7 +4517,7 @@
       "status": "contract",
       "id": "legal.document.answer",
       "file": "server/modules/legal-reference/router.ts",
-      "line": 296
+      "line": 136
     },
     {
       "method": "POST",
@@ -12392,6 +12336,30 @@
       "line": 76
     },
     {
+      "method": "POST",
+      "path": "/quotation/customer-quotes/:id/clone",
+      "status": "manual",
+      "id": "quotation.customer-quote.clone",
+      "file": "server/modules/quotation/router.ts",
+      "line": 1687
+    },
+    {
+      "method": "POST",
+      "path": "/quotation/quotes/:id/clone",
+      "status": "manual",
+      "id": "quotation.estimate.clone",
+      "file": "server/modules/quotation/router.ts",
+      "line": 1688
+    },
+    {
+      "method": "POST",
+      "path": "/quotation/quotes/direct",
+      "status": "manual",
+      "id": "quotation.estimate.direct",
+      "file": "server/modules/quotation/router.ts",
+      "line": 1552
+    },
+    {
       "method": "GET",
       "path": "/quotation/settings",
       "status": "manual",
@@ -12462,6 +12430,14 @@
       "id": "quotation.catalog.bulk",
       "file": "server/modules/quotation/catalog.routes.ts",
       "line": 8
+    },
+    {
+      "method": "POST",
+      "path": "/quotation/quotes/:id/return-to-draft",
+      "status": "manual",
+      "id": "quotation.quote.return-to-draft",
+      "file": "server/modules/quotation/router.ts",
+      "line": 2146
     },
     {
       "method": "POST",

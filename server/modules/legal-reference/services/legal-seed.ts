@@ -202,7 +202,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   }, { promoteBuffers: true, maxTimeMS: 4000 }).sort({ score: { $meta: "textScore" } }).limit(150).toArray();
   if (!rows.length) return [];
   const ids = rows.map(r => r.id);
-  const newer = await LegalDocumentModel.find({ sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
+  const newer = await LegalDocumentModel.find({ companyCode: /^@APIBOX:/, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
   const hidden = new Set(newer.map(r => r.sourceDocumentId));
   const pending = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
     .find({ _id: { $in: ids }, $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
@@ -215,4 +215,60 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     const score = keywordScore + Math.max(0, embeddingScore) * 0.25;
     return score > 0 ? [{ ...part, score, keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
   });
+}
+
+type Entry = Pick<Part, "id" | "symbol" | "title" | "issuingAuthority" | "field" | "effectiveDate" | "sourceUrl" | "status" | "jurisdiction">;
+
+// The verified ZIP is immutable. Read one indexed key per document, never the text or vectors.
+async function loadMetadata() {
+  const ids = Array.from((await readSelection()).ids.values(), id => id + ":0");
+  const rows: Entry[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    const batch = await parts().find({ _id: { $in: ids.slice(i, i + 500) } })
+      .project<Entry>({ _id: 0, id: 1, symbol: 1, title: 1, issuingAuthority: 1, field: 1,
+        effectiveDate: 1, sourceUrl: 1, status: 1, jurisdiction: 1 }).toArray();
+    rows.push(...batch);
+  }
+  return rows;
+}
+
+let metadata: Promise<Entry[]> | undefined;
+
+export function mergeCatalog(seed: Entry[], updates: Entry[], blocked: Set<string>) {
+  const entries = new Map(seed.map(row => [row.id, row]));
+  for (const row of updates) entries.set(row.id, row);
+  for (const id of blocked) entries.delete(id);
+  return Array.from(entries.values()).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || a.id.localeCompare(b.id));
+}
+
+async function buildCatalog() {
+  const job = await jobs().findOne({ _id: jobId, status: "completed" });
+  const seed = job ? await (metadata ??= loadMetadata().catch(error => { metadata = undefined; throw error; })) : [];
+  const updates = await LegalDocumentModel.find({ companyCode: /^@APIBOX:/, sourceSystem: "apibox" })
+    .select("companyCode sourceDocumentId symbol title issuingAuthority field effectiveDate sourceUrl status jurisdiction currentVersionId").lean();
+  const excluded = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
+    .find({ $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
+  const blocked = new Set(excluded.map(item => String(item._id)));
+  const published: Entry[] = [];
+  for (const row of updates) {
+    const id = row.sourceDocumentId;
+    if (!id || row.companyCode !== "@APIBOX:" + id) continue;
+    if (!row.currentVersionId) { blocked.add(id); continue; }
+    published.push({ id, symbol: row.symbol, title: row.title, issuingAuthority: row.issuingAuthority,
+      field: row.field || "", effectiveDate: row.effectiveDate?.toISOString().slice(0, 10) || "",
+      sourceUrl: row.sourceUrl || "", status: row.status, jurisdiction: row.jurisdiction });
+  }
+  const rows = mergeCatalog(seed, published, blocked);
+  return { rows, health: { documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
+}
+
+let cache: ReturnType<typeof buildCatalog> | undefined;
+export function sharedCatalog() {
+  if (!cache) {
+    cache = buildCatalog().then(value => {
+      setTimeout(() => { cache = undefined; }, 30000).unref();
+      return value;
+    }, error => { cache = undefined; throw error; });
+  }
+  return cache;
 }
