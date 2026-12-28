@@ -2,6 +2,7 @@ import type { PostLocks } from './campaignMediaAssignments';
 import { useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Clock, Film, Plus, Search } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
+import { ConfirmDialog } from '../../../../../components/common/ConfirmDialog';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { draftStyle, normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, StyleThumbnailPreview, type VideoDraft } from './CampaignRenderVideos';
 
@@ -30,7 +31,13 @@ export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostL
     const name = row.file?.name || row.driveVideo?.name || row.sourceMedia?.metadata?.title || '';
     const title = 'Video ' + (i + 1);
     const description = row.finished ? name || 'Video hoàn chỉnh' : style?.name;
-    const status = row.finished ? 'Hoàn chỉnh' : !style?.fromText && !hasVideoSource(row) ? 'Chờ video nguồn' : 'Đủ thông tin';
+    const status = row.finished
+      ? 'Hoàn chỉnh'
+      : !style?.fromText && !hasVideoSource(row)
+        ? 'Chờ video nguồn'
+        : style?.fromText && !row.prompt?.trim()
+          ? 'Chưa có nội dung'
+          : 'Đủ thông tin';
     return { row, i, title, style, posts, issue, name, description, status };
   });
   const free = Array.from({ length: count }, (_, i) => i + 1).filter(n => !assignments.has(n) && !locked?.has(n));
@@ -62,6 +69,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [error, setError] = useState('');
+  const [validationAlert, setValidationAlert] = useState<{ title: string; description: string } | null>(null);
   const [targets, setTargets] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const panel = useRef<HTMLDivElement>(null);
@@ -131,25 +139,45 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
       select(first.row.key);
       setQuery('');
       setError(first.title + ' · ' + first.issue);
+      if (first.row.style === 'dao-ly' && first.row.notes.trim().length < 6) {
+        setValidationAlert({
+          title: 'Thiếu lời thoại AI',
+          description: 'Mẫu Đạo lý cần có lời thoại AI (ít nhất 6 ký tự) trước khi lưu thiết lập. Vui lòng nhập lời thoại rồi thử lại.',
+        });
+      } else if (first.style?.fromText && first.row.prompt?.trim() && first.row.prompt.trim().length < 4) {
+        setValidationAlert({
+          title: 'Nội dung slide quá ngắn',
+          description: 'Vui lòng nhập ít nhất 4 ký tự cho nội dung slide, hoặc để trống để AI tự soạn kịch bản.',
+        });
+      }
       return;
     }
     save();
   }
 
   const single = count === 1;
+  const showSidebar = !(single && current) && (rows.length > 1 || !current);
 
-  return <ErpModal native title={single ? 'Dựng video bài đăng' : 'Dựng video chiến dịch'} maxWidth={single ? 'max-w-4xl' : 'max-w-6xl'} onClose={close} closeDisabled={busy}
+  return <ErpModal native title={single ? 'Dựng video bài đăng' : 'Dựng video chiến dịch'} maxWidth={single ? 'max-w-4xl' : showSidebar ? 'max-w-6xl' : 'max-w-4xl'} onClose={close} closeDisabled={busy}
     className={cn('flex h-full flex-col space-y-0 overflow-hidden rounded-xl p-3 sm:p-5 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary', single && 'max-h-176')}>
-    {!single && <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-outline-variant py-3 text-sm">
+    {!single && <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3 pt-1 text-sm">
       <div className="min-w-0 flex-1 space-y-1.5">
-        <p className="hidden max-w-xl truncate font-semibold sm:block" title={brief}>{brief}</p>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-on-surface-variant">
-          <strong className="font-semibold text-on-surface">Đã gán {assignedCount}/{count} bài</strong>
-          <span>{items.length} video</span><span>{items.length - slides - finished} cần dựng</span><span>{slides} slide</span>{finished > 0 && <span>{finished} hoàn chỉnh</span>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {brief && <p className="hidden max-w-md truncate font-semibold text-on-surface sm:block" title={brief}>{brief}</p>}
+            <span className="rounded-full bg-surface-container-low px-2.5 py-0.5 text-xs font-medium tabular-nums text-on-surface-variant">
+              Đã gán <strong className="font-semibold text-on-surface">{assignedCount}/{count} bài</strong> · {items.length} video
+            </span>
+          </div>
+          {!showSidebar && current && (
+            <button type="button" className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-50" disabled={!free.length || busy} onClick={() => add()}>
+              <Plus size={14} aria-hidden="true" className="text-primary" />Thêm video
+            </button>
+          )}
         </div>
         <div role="progressbar" aria-label="Số bài đã gán video" aria-valuemin={0} aria-valuemax={count || 1} aria-valuenow={assignedCount}
-          className="h-1.5 w-full max-w-xl overflow-hidden rounded-full bg-surface-container-high">
-          <div className="h-full rounded-full bg-primary" style={{width: (100 * assignedCount / (count || 1)) + '%'}} />
+          className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high">
+          <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{width: (100 * assignedCount / (count || 1)) + '%'}} />
         </div>
       </div>
     </div>}
@@ -183,7 +211,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
         {!visiblePosts.length && <div className="py-6 text-center text-sm">Không có bài phù hợp. <button type="button" className={button} onClick={() => setFilter('all')}>Xem tất cả</button></div>}
       </div>
     </div> : <div className="flex min-h-0 flex-1">
-      {!(single && current) && <aside className={cn('min-h-0 w-full shrink-0 flex-col gap-3 pt-3 md:flex md:w-1/3 md:border-r md:border-outline-variant md:pr-4', list || !current ? 'flex' : 'hidden')}>
+      {showSidebar && <aside className={cn('min-h-0 w-full shrink-0 flex-col gap-3 pt-3 md:flex md:w-72 md:border-r md:border-outline-variant md:pr-4', list || !current ? 'flex' : 'hidden')}>
         <div className="flex items-center justify-between gap-1">
           <h4 className="text-balance text-sm font-semibold">Video ({rows.length})</h4>
           <button type="button" className={button} disabled={!free.length || busy} onClick={() => add()}><Plus size={16} aria-hidden="true" />Thêm video</button>
@@ -205,7 +233,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
               <span className="block truncate text-xs tabular-nums text-on-surface-variant">{item.posts.length ? 'Bài ' + item.posts.join(', ') : 'Chưa gán bài'}</span>
               <span className={cn('mt-1 flex items-center gap-1 text-xs', item.issue ? 'text-error' : 'text-on-surface-variant')}>
                 {item.issue ? <CircleAlert size={14} aria-hidden="true" className="shrink-0" />
-                  : item.status === 'Chờ video nguồn' ? <Clock size={14} aria-hidden="true" className="shrink-0" />
+                  : item.status === 'Chờ video nguồn' || item.status === 'Chưa có nội dung' ? <Clock size={14} aria-hidden="true" className="shrink-0" />
                   : <CheckCircle2 size={14} aria-hidden="true" className="shrink-0" />}
                 <span className="truncate">{item.issue || item.status}</span>
               </span>
@@ -215,8 +243,8 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
         </div>
       </aside>}
       {current ? <div ref={panel} tabIndex={-1} role="region" aria-label={'Thiết lập ' + current.title}
-        className={cn('min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 py-3 outline-none md:block', !single && 'md:pl-5', !single && list && 'hidden')}>
-        {!single && <button type="button" className={cn(button, 'mb-2 md:hidden')} onClick={() => setList(true)}><ArrowLeft size={16} aria-hidden="true" />Danh sách video ({rows.length})</button>}
+        className={cn('min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 py-3 outline-none md:block', showSidebar && 'md:pl-5', showSidebar && list && 'hidden')}>
+        {showSidebar && <button type="button" className={cn(button, 'mb-2 md:hidden')} onClick={() => setList(true)}><ArrowLeft size={16} aria-hidden="true" />Danh sách video ({rows.length})</button>}
         <RenderForm videoSourceOnly={!current.style?.fromText && current.posts.some(post => !!sourceForPost?.(post))} rows={rows} locked={locked} labels={labels} count={count} activeKey={current.row.key} brief={brief} busy={busy} change={update}
           duplicate={free.length && !current.row.finished ? () => add(free[0], current.row) : undefined} />
         {!!compatible.length && <details key={current.row.key} className="mt-4 border-t border-outline-variant pt-2 text-sm">
@@ -234,13 +262,31 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
       </div> : <div className="hidden flex-1 items-center justify-center md:flex"><Film size={32} aria-hidden="true" /></div>}
     </div>}
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-3 text-xs">
-      {autosave && <span role="status" className="text-pretty text-on-surface-variant">{autosave}</span>}
+      {autosave && autosave !== 'Đã lưu bản nháp' && autosave !== 'Đã khôi phục bản nháp' && <span role="status" className="text-pretty text-on-surface-variant">{autosave}</span>}
       {error ? <p role="alert" className="text-pretty text-error">{error}</p> : !single ?
-        <span className="tabular-nums text-on-surface-variant">{invalid.length ? invalid.length + ' video thiếu thông tin' : missingSource ? 'Lưu rồi kéo video vào từng bài.' : rows.length + ' video đủ thông tin'} · {free.length} bài chưa gán</span> : null}
+        <span className="text-on-surface-variant">
+          {invalid.length
+            ? 'Vui lòng nhập đủ thông tin còn thiếu trước khi lưu.'
+            : missingSource
+              ? 'Bạn có thể bấm Lưu trước, thêm video sau.'
+              : 'Đã sẵn sàng để lưu.'}
+        </span> : null}
       <div className="ml-auto flex gap-2">
         <button type="button" className={button} onClick={cancel}>Hủy</button>
         <button type="button" disabled={busy || (!rows.length && !free.length)} className={primary} onClick={submit}>{rows.length ? 'Lưu thiết lập' : 'Bỏ thiết lập video'}</button>
       </div>
     </footer>
+    <ConfirmDialog
+      native
+      appearance="erp"
+      tone="primary"
+      isOpen={Boolean(validationAlert)}
+      title={validationAlert?.title || ''}
+      description={validationAlert?.description || ''}
+      showCancel={false}
+      confirmLabel="Đã hiểu"
+      onClose={() => setValidationAlert(null)}
+      onConfirm={() => setValidationAlert(null)}
+    />
   </ErpModal>;
 }

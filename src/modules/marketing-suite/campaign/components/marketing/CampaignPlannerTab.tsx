@@ -238,7 +238,7 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
     uploadedFiles, studioFiles, missing,
   }, sources, uploadedDocName) : undefined;
   const autosave = usePlannerAutosave(initial, packed?.text ?? (loading ? undefined : null));
-  const showAutosaveNotice = Boolean(autosave && autosave !== 'Đã lưu bản nháp');
+  const showAutosaveNotice = Boolean(autosave && autosave !== 'Đã lưu bản nháp' && autosave !== 'Đã khôi phục bản nháp');
   const draftNotice = initial && !loading && (showAutosaveNotice || (packed?.needsFiles && !missing.length) || missing.length > 0) ? <div className="min-w-0 flex-1 text-pretty text-xs text-on-surface-variant">
     {showAutosaveNotice && <span role="status">{autosave}</span>}
     {packed?.needsFiles && !missing.length && <p>Tệp chưa tải lên cần chọn lại khi mở bản nháp.</p>}

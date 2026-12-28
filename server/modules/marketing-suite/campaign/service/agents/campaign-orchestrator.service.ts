@@ -30,6 +30,39 @@ import {
   mergePageContactDetails,
 } from "./campaign-contact-footer";
 
+function isTransactionUnsupportedError(error: unknown): boolean {
+  const err = error as {
+    code?: number;
+    codeName?: string;
+    message?: string;
+    errorResponse?: { code?: number; codeName?: string; errmsg?: string };
+  } | null;
+  const code = err?.code ?? err?.errorResponse?.code;
+  const codeName = err?.codeName ?? err?.errorResponse?.codeName;
+  const message = `${err?.message || ""} ${err?.errorResponse?.errmsg || ""}`;
+  return code === 20
+    || codeName === "IllegalOperation"
+    || /Transaction numbers are only allowed on a replica set member or mongos|does not support retryable writes/i.test(message);
+}
+
+async function runOptionalTransaction<T>(fn: (session?: mongoose.ClientSession) => Promise<T>): Promise<T> {
+  const session = await mongoose.startSession();
+  try {
+    let out: T;
+    await session.withTransaction(async () => {
+      out = await fn(session);
+    });
+    return out!;
+  } catch (error) {
+    if (isTransactionUnsupportedError(error)) {
+      return await fn(undefined);
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+}
+
 function emitSlotUpdate(slot: { _id: unknown; campaignId: unknown; companyCode: string; status: string }, extra?: Record<string, unknown>) {
   try {
     broadcastEvent("campaign:slot-update", {
@@ -787,39 +820,34 @@ export class CampaignOrchestratorService {
         const immediatePost = campaign.publishWhenReady && campaign.campaignType === "single" && campaign.publishMode === "auto";
         const publishWhenReady = campaign.status === "active" && (queueOnUpload || immediatePost) && slot.platform !== "TikTok"
           && !slot.awaitingIgenCut && slot.scheduledAt <= readyAt;
-        const session = await mongoose.startSession();
         let changed = false;
-        try {
-          await session.withTransaction(async () => {
-            const result = await MarketingCampaignSlotModel.updateOne(
-              { _id: slot._id, lockId, status: from },
-              {
-                $set: {
-                  status: "ready_to_publish",
-                  // A late attachment starts a fresh publish window. Future posts keep their schedule.
-                  ...(publishWhenReady && { scheduledAt: readyAt }),
-                  lockId: null,
-                  lockedAt: null,
-                  lockExpiresAt: null,
-                  lastError: null,
-                },
-                $push: {
-                  transitions: {
-                    from,
-                    to: "ready_to_publish",
-                    reason: queueOnUpload ? "Đã bổ sung media. Bài đã vào hàng đợi đăng." : "Bài viết đã sẵn sàng đăng.",
-                    at: new Date(),
-                  },
+        await runOptionalTransaction(async (session) => {
+          const result = await MarketingCampaignSlotModel.updateOne(
+            { _id: slot._id, lockId, status: from },
+            {
+              $set: {
+                status: "ready_to_publish",
+                // A late attachment starts a fresh publish window. Future posts keep their schedule.
+                ...(publishWhenReady && { scheduledAt: readyAt }),
+                lockId: null,
+                lockedAt: null,
+                lockExpiresAt: null,
+                lastError: null,
+              },
+              $push: {
+                transitions: {
+                  from,
+                  to: "ready_to_publish",
+                  reason: queueOnUpload ? "Đã bổ sung media. Bài đã vào hàng đợi đăng." : "Bài viết đã sẵn sàng đăng.",
+                  at: new Date(),
                 },
               },
-              { session },
-            );
-            changed = result.modifiedCount > 0;
-            if (changed) await syncCampaignContentReady(slot, session);
-          });
-        } finally {
-          await session.endSession();
-        }
+            },
+            session ? { session } : {},
+          );
+          changed = result.modifiedCount > 0;
+          if (changed) await syncCampaignContentReady(slot, session);
+        });
         console.log(`[Orchestrator] Slot ${slotId} ready. Status transitioned to ready_to_publish.`);
         if (changed) {
           emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: "ready_to_publish" });
@@ -835,37 +863,32 @@ export class CampaignOrchestratorService {
         }
       } else {
         const failureReason = readiness.reasons.join("; ") || "Bài viết chưa sẵn sàng đăng.";
-        const session = await mongoose.startSession();
         let changed = false;
-        try {
-          await session.withTransaction(async () => {
-            const result = await MarketingCampaignSlotModel.updateOne(
-              { _id: slot._id, lockId, status: from },
-              {
-                $set: {
-                  status: "needs_attention",
-                  lockId: null,
-                  lockedAt: null,
-                  lockExpiresAt: null,
-                  lastError: { type: "validation", message: failureReason, occurredAt: new Date() },
-                },
-                $push: {
-                  transitions: {
-                    from,
-                    to: "needs_attention",
-                    reason: failureReason,
-                    at: new Date(),
-                  },
+        await runOptionalTransaction(async (session) => {
+          const result = await MarketingCampaignSlotModel.updateOne(
+            { _id: slot._id, lockId, status: from },
+            {
+              $set: {
+                status: "needs_attention",
+                lockId: null,
+                lockedAt: null,
+                lockExpiresAt: null,
+                lastError: { type: "validation", message: failureReason, occurredAt: new Date() },
+              },
+              $push: {
+                transitions: {
+                  from,
+                  to: "needs_attention",
+                  reason: failureReason,
+                  at: new Date(),
                 },
               },
-              { session },
-            );
-            changed = result.modifiedCount > 0;
-            if (changed) await syncCampaignContentFailure(slot, failureReason, session);
-          });
-        } finally {
-          await session.endSession();
-        }
+            },
+            session ? { session } : {},
+          );
+          changed = result.modifiedCount > 0;
+          if (changed) await syncCampaignContentFailure(slot, failureReason, session);
+        });
         console.log(`[Orchestrator] Slot ${slotId} not ready: ${failureReason}`);
         if (changed) emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: "needs_attention" });
       }
