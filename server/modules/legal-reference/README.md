@@ -4,7 +4,7 @@ Accounts with read access use one shared catalog. SuperAdmin manages the initial
 
 ## Shared catalog
 
-The completed ZIP supplies one entry per source ID. The server caches its immutable metadata using the verified selection manifest and the first indexed chunk. Retain the uploaded manifest and selection after import. Central updates replace matching IDs. Pending and excluded daily records are hidden. Catalog changes can take up to 30 seconds to appear. The initial counts describe the ZIP before updates.
+The completed ZIP supplies one entry per source ID. The server reads a compressed public metadata catalog after the publication job completes. Rebuild it from the extracted ZIP with `node tools/build-legal-catalog.mjs <directory>`. The generator verifies the pinned manifest, selection and all 171 shards. The catalog derives from [Vietnamese Legal Documents by Thịnh Ngô](https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), filtered to the current subset on 23/07/2026. It includes no text or embeddings. Central updates replace matching IDs. Pending and excluded daily records are hidden. Catalog changes can take up to 30 seconds to appear. The initial counts describe the ZIP before updates.
 
 Set APIBOX_API_KEY on the server for shared synchronization.
 
