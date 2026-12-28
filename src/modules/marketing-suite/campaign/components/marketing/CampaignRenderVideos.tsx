@@ -1203,9 +1203,9 @@ export function SlotRenderProgress({ slotId }: { slotId: string }) {
   const row = renders?.bySlot.get(slotId);
   if (!renders || !row) return null;
   if (row.status === 'awaiting_approval') return <button type="button" aria-haspopup="dialog"
-    className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
+    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary sm:text-sm"
     onClick={event => { event.stopPropagation(); renders.review(row._id); }}>
-    <Presentation size={16} aria-hidden="true" />Xem và duyệt kịch bản slide
+    <Presentation size={15} aria-hidden="true" className="shrink-0" />Xem và duyệt kịch bản slide
   </button>;
   if (row.status === 'done') return <button type="button" aria-haspopup="dialog"
     className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2 py-2 text-left text-xs font-semibold text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
@@ -1266,35 +1266,53 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
     setPreviewId(id);
   }
   return <SlotRenders.Provider value={{ bySlot, preview, review: setReviewId }}>
-    {campaign && (online === null || rows.length > 0 || error) && <section ref={summary} aria-label="Tiến độ dựng video" className="mb-5 space-y-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs text-on-surface sm:p-4">
+    {campaign && (online === null || rows.length > 0 || error) && <section ref={summary} aria-label="Tiến độ dựng video" className="mb-4 space-y-2.5 rounded-xl border border-outline-variant bg-surface-container-low/50 px-3.5 py-3 text-xs text-on-surface">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-balance text-sm font-semibold"><Film size={16} aria-hidden="true" className="text-primary" />Edit video · iGenCut</h3>
-        {online !== null && <p className="text-pretty text-on-surface-variant">{online ? `${online} máy trực tuyến · ${busy} máy đang bận` : 'Chưa có máy iGenCut trực tuyến.'}</p>}
+        <h3 className="flex items-center gap-1.5 text-balance text-xs font-semibold text-on-surface"><Film size={15} aria-hidden="true" className="text-primary" />Dựng video iGenCut</h3>
+        {online !== null && <p className="text-pretty text-xs tabular-nums text-on-surface-variant">{online ? `${online} máy trực tuyến · ${busy} máy đang bận` : 'Chưa có máy iGenCut trực tuyến.'}</p>}
       </div>
-      {online === null && !error && <p role="status">Đang tải tiến độ dựng video…</p>}
+      {online === null && !error && <p role="status" className="text-on-surface-variant">Đang tải tiến độ dựng video…</p>}
       {error && <p role="alert" className="text-pretty text-error">{error}</p>}
       <div className={cn('grid gap-2', rows.length > 1 && 'md:grid-cols-2')}>
-        {rows.map(row => <div key={row._id} className={cn('min-w-0 space-y-2 rounded-lg border p-3', row.status === 'awaiting_approval' ? 'border-tertiary bg-tertiary-container text-on-tertiary-container' : row.status === 'running' ? 'border-primary/50 bg-primary/10' : 'border-outline-variant bg-surface')}>
-          <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-            <span className="break-words">Bài {row.posts.join(', ')}</span>
-            <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
-          </div>
-          {row.status === 'awaiting_approval' && <>
-            <p className="line-clamp-3 whitespace-pre-line break-words text-pretty text-sm leading-5">{row.notes || row.slideBrief}</p>
-            <button type="button" aria-haspopup="dialog" onClick={() => setReviewId(row._id)}
-              className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary">
-              Xem và duyệt bài {row.posts[0]}
-            </button>
-          </>}
-          {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
-          <div className="flex items-center gap-2 text-on-surface-variant">
-            <Monitor size={15} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-all font-medium">{machineLabel(row)}</span>
-          </div>
-          {row.status === 'done' && row.result && <RenderedVideo key={row.result} src={row.result} posts={row.posts} />}
-          {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
-          {row.status === 'failed' && <button type="button" className="text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void api.retryRender(campaign, row._id).then(() => setReload(value => value + 1)).catch(() => setError('Không thể thử lại video.'))}>Dựng lại bài {row.posts.join(', ')}</button>}
-        </div>)}
+        {rows.map(row => {
+          const previewSummary = (row.notes || row.slideBrief || '').replace(/^\s*\d+\s*\n/, '').replace(/\s+/g, ' ').trim();
+          return <div key={row._id} className={cn('min-w-0 rounded-lg border px-3 py-2.5', row.status === 'running' ? 'border-primary/40 bg-primary/8' : 'border-outline-variant bg-surface-container-lowest text-on-surface')}>
+            {row.status === 'awaiting_approval' ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-on-surface">Bài {row.posts.join(', ')}</span>
+                    <span className="rounded-full border border-outline-variant bg-surface-container-low px-2 py-0.5 text-[11px] font-medium text-on-surface-variant">{renderStatus(row)}</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant">
+                      <Monitor size={12} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{machineLabel(row)}</span>
+                    </span>
+                  </div>
+                  {previewSummary && <p className="truncate text-xs text-on-surface-variant" title={previewSummary}>{previewSummary}</p>}
+                </div>
+                <button type="button" aria-haspopup="dialog" onClick={() => setReviewId(row._id)}
+                  className="inline-flex min-h-9 shrink-0 cursor-pointer items-center rounded-lg border border-primary/40 bg-surface-container-lowest px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-on-primary focus-visible:outline-2 focus-visible:outline-primary">
+                  Xem và duyệt bài {row.posts[0]}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                  <span className="break-words">Bài {row.posts.join(', ')}</span>
+                  <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
+                </div>
+                {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
+                <div className="flex items-center gap-1.5 text-on-surface-variant">
+                  <Monitor size={14} className="shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-all font-medium">{machineLabel(row)}</span>
+                </div>
+                {row.status === 'done' && row.result && <RenderedVideo key={row.result} src={row.result} posts={row.posts} />}
+                {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
+                {row.status === 'failed' && <button type="button" className="text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void api.retryRender(campaign, row._id).then(() => setReload(value => value + 1)).catch(() => setError('Không thể thử lại video.'))}>Dựng lại bài {row.posts.join(', ')}</button>}
+              </div>
+            )}
+          </div>;
+        })}
       </div>
     </section>}
     {children}

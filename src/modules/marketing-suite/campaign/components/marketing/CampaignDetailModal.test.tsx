@@ -41,10 +41,10 @@ it('distinguishes post and slide approvals and links to pending posts across wee
   render(modal);
   const list = within(screen.getByLabelText('Lịch đăng trong ngày'));
   await list.findByText('2 bài chờ duyệt trong chiến dịch');
-  expect(list.getByRole('button', { name: /Post 1.*Chờ duyệt kịch bản slide/ }).className).toContain('bg-tertiary-container');
-  expect(list.getByRole('button', { name: /Post 0/ }).className).not.toContain('bg-tertiary-container');
+  expect(list.getByRole('button', { name: /Post 1.*Chờ duyệt kịch bản slide/ }).getAttribute('data-approval')).toBe('true');
+  expect(list.getByRole('button', { name: /Post 0/ }).getAttribute('data-approval')).toBeNull();
   fireEvent.click(list.getByRole('button', { name: /Xem bài chờ duyệt ngày/ }));
-  expect(list.getByRole('button', { name: /Post 2.*Chờ duyệt bài viết/, pressed: true }).className).toContain('bg-tertiary-container');
+  expect(list.getByRole('button', { name: /Post 2.*Chờ duyệt bài viết/, pressed: true }).getAttribute('data-approval')).toBe('true');
 });
 
 it('opens an ERP confirmation and cancels without publishing by Escape or Hủy', () => {

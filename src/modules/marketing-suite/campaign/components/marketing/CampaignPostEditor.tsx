@@ -19,8 +19,8 @@ const Studio = lazy(() => import('../../../../../components/common/AssistantStud
 
 const button = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm text-on-surface enabled:hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50';
 const primary = cn(button, 'border-transparent bg-primary text-on-primary enabled:hover:bg-primary/90');
-const postAction = cn(button, 'min-w-0 grow basis-2/5 @xl:basis-0 px-1 text-balance text-center text-xs @xl:px-2 @xl:text-sm');
-const actionIcon = 'hidden size-4 shrink-0 @xl:block';
+const postAction = cn(button, 'min-h-9 shrink-0 cursor-pointer bg-surface-container-lowest px-3 py-1.5 text-xs font-medium @xl:text-sm');
+const actionIcon = 'size-3.5 shrink-0 text-primary';
 const field = 'mt-1 block min-h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-60';
 
 type Props = {
@@ -143,8 +143,8 @@ export function CampaignPostEditor(props: Props) {
     }
   }
   return (
-    <div className="@container mt-3 space-y-2">
-      <div role="group" aria-label="Chỉnh sửa bài viết" className="flex flex-wrap gap-2">
+    <div className="@container space-y-2">
+      <div role="group" aria-label="Chỉnh sửa bài viết" className="flex flex-wrap items-center gap-2">
         <button type="button" className={postAction} disabled={loading} aria-haspopup="dialog" onClick={() => void open('copy')}>
           <Pencil className={actionIcon} aria-hidden="true" />Sửa bài viết
         </button>
@@ -215,10 +215,10 @@ function PostStudio({ renderVideo, post, row, campaign, preview, images, video, 
       </header>
       <Suspense fallback={<p role="status" className="p-4 text-sm">Đang mở AI Studio…</p>}>
         {renderVideo ? <VideoEditor onBack={close} selecting={loading} onSelect={url => void select({ kind: 'video', url })} /> :
-        <StudioPostContext.Provider value={{ prompt, imagePrompt, plan: preview?.studioPlan, videoPrompt: draft.studioVideoPrompt, vertical: videoOnly, select }}>
-          <Studio campaignMedia campaignKind={videoOnly ? 'video' : imageOnly ? 'image' : undefined}
-            onCampaignTool={name => { setTool(name); setError(''); }} canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} />
-        </StudioPostContext.Provider>}
+          <StudioPostContext.Provider value={{ prompt, imagePrompt, plan: preview?.studioPlan, videoPrompt: draft.studioVideoPrompt, vertical: videoOnly, select }}>
+            <Studio campaignMedia campaignKind={videoOnly ? 'video' : imageOnly ? 'image' : undefined}
+              onCampaignTool={name => { setTool(name); setError(''); }} canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} />
+          </StudioPostContext.Provider>}
       </Suspense>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant p-3 text-xs">
         {error ? <p role="alert" className="text-error">{error}</p> :
@@ -286,7 +286,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
       overwritePolicy: 'suggest_only', postDraft: { title, bodyText, scheduledAt }, idempotencyKey: crypto.randomUUID(),
       instruction: promptRequest
         ? [spec ? 'Viết prompt bằng tiếng Việt. ' + spec.guidance : guidance[target], 'Bám sát bản bài viết hiện tại và nhận diện thương hiệu. Chỉ trả về prompt, tối đa 1500 ký tự.',
-          instruction.trim(), 'Prompt hiện tại: ' + draft[target]].join('\n').slice(0, 3000)
+        instruction.trim(), 'Prompt hiện tại: ' + draft[target]].join('\n').slice(0, 3000)
         : instruction.trim() || guidance[target],
     });
     const proposal = result.proposals.find(item => item.slotId === post._id);

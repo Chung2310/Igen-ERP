@@ -59,12 +59,12 @@ export function CampaignPostPreview({ post, caption, title, images = [], video, 
       {title && <h5 className="text-balance font-semibold">{title}</h5>}
       {caption && platform === 'Facebook' ? <FacebookCaption key={post._id} text={caption} />
         : caption ? <p className="whitespace-pre-wrap text-pretty">{caption}</p> : (
-        <div className="space-y-1">
-          <p className="font-medium text-on-surface-variant">Chưa có nội dung bài viết.</p>
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-on-surface-variant">Chưa có nội dung bài viết.</p>
           {post.topicBrief && (
-            <div className="text-on-surface-variant">
-              <p className="text-xs">Chủ đề dự kiến</p>
-              <p className="text-pretty">{post.topicBrief}</p>
+            <div className="rounded-lg border border-outline-variant/60 bg-surface-container-low/60 p-3">
+              <p className="mb-1 text-xs font-medium text-on-surface-variant">Chủ đề dự kiến</p>
+              <p className="text-pretty text-sm leading-relaxed text-on-surface">{post.topicBrief}</p>
             </div>
           )}
         </div>
