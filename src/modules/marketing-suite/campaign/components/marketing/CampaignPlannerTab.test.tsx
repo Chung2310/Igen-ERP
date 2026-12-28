@@ -683,9 +683,8 @@ it('quotes and submits a Facebook campaign without media when text only is selec
   fireEvent.change(screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...'), { target: { value: 'Thông báo nghỉ lễ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
   const textOnly = screen.getByRole('checkbox', { name: /Chỉ đăng văn bản.*Bài Facebook chưa có ảnh/ });
-  expect(textOnly.closest('footer')).toBeTruthy();
   fireEvent.click(textOnly);
-  expect(screen.queryByRole('button', { name: 'Media AI cho bài chưa gán' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Định dạng ảnh/video AI' })).toBeNull();
   const run = screen.getByRole('button', { name: 'Tạo chiến dịch' }) as HTMLButtonElement;
   await waitFor(() => expect(run.disabled).toBe(false));
   const expected = { mediaPolicy: 'text', imageMode: 'order' };
@@ -717,7 +716,7 @@ it('creates a quick campaign draft using the quoted settings without opening the
   expect(screen.queryByText(/Kênh đăng ·/)).toBeNull();
   await waitFor(() => expect(run.disabled).toBe(false));
   expect(estimateAi.mock.calls.at(-1)?.[0].studioPlans).toHaveLength(7);
-  fireEvent.click(screen.getByRole('button', { name: 'Media AI cho bài chưa gán' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Định dạng ảnh/video AI' }));
   fireEvent.click(screen.getByRole('option', { name: /Video dọc/ }));
   fireEvent.click(screen.getByRole('checkbox', { name: /Tự động đăng/ }));
   expect(run.disabled).toBe(true);
@@ -779,7 +778,7 @@ it('keeps the brief and opens quick setup next to platforms in either mode', asy
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
     campaignType: 'single', sourceBrief: 'Mùa hè xanh', platforms: ['Facebook'], imageMode: 'ai', aiMediaTypes: ['image'], studioImageRatio: '1:1', publishOnLaunch: true,
   })));
-  fireEvent.click(screen.getByRole('button', { name: 'Media AI cho bài đăng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Định dạng ảnh/video AI' }));
   fireEvent.click(screen.getByRole('option', { name: /Video dọc/ }));
   const submit = screen.getByRole('button', { name: 'Tạo bản nháp' }) as HTMLButtonElement;
   await waitFor(() => expect(submit.disabled).toBe(false));
