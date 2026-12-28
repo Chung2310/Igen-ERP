@@ -154,6 +154,20 @@ it("reads only the linked Lead summary for the current company, account and conv
   }
 });
 
+it("accepts 50 manual Lead fields including blank columns and rejects invalid lists", async ({ onTestFinished }) => {
+  onTestFinished(() => { state.create.mockReset(); });
+  state.create.mockImplementation(async data => ({ toObject: () => data }));
+  const fields = Array.from({ length: 51 }, (_, i) => ({ key: `col_${i}`, label: `Cột ${i}`, question: "Thông tin", type: "text", required: false, options: [] }));
+  const post = (intakeFields: unknown) => requestLeads("post", {}, {
+    customerName: "An", answers: { col_49: "FPTTEST001" }, intakeFields,
+  });
+  expect(await post(fields.slice(0, 50))).toMatchObject({ status: 201 });
+  expect(state.create).toHaveBeenCalledWith(expect.objectContaining({ intakeFields: fields.slice(0, 50), answers: { col_49: "FPTTEST001" } }));
+  await expect(post(fields)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("51 trường Lead") });
+  await expect(post({})).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("mảng") });
+  expect(state.create).toHaveBeenCalledTimes(1);
+});
+
 it("creates a manual Lead in an owned account worksheet without a conversation", async () => {
   const owned = vi.spyOn(SocialIntegrationModel, "exists").mockResolvedValue({ _id: "oa" } as never);
   const personal = vi.spyOn(UserModel, "exists").mockResolvedValue(null);
