@@ -19,7 +19,7 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
   const dateCorrection = pendingLegalDate && /^ngay\s+\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(text);
   const followUp = dateCorrection || lastLink === "/van-ban-phap-luat"
-    && /^(?:con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
+    && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
   const prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
   const query = prior ? `Câu hỏi trước: ${prior}\nCâu hỏi tiếp: ${question}` : question;

@@ -41,7 +41,7 @@ const jobId = "seed-20260723";
 type Job = { _id: string; page: number; documents: number; chunks: number; status: string; offset?: number; owner?: string; until?: Date };
 type Row = {
   id: string; symbol: string; title: string; issuingAuthority: string; field: string; scope: string;
-  effectiveDate: string; expiryDate: string | null; sourceUrl: string; status: string;
+  issueDate?: string; effectiveDate: string; expiryDate: string | null; sourceUrl: string; status: string;
   chunks: { article?: string; clause?: string; chapter?: string; point?: string; text: string; embedding: number[] }[];
 };
 type Part = Omit<Row, "chunks" | "scope"> & Omit<Row["chunks"][number], "embedding"> &
@@ -141,13 +141,13 @@ const labourReview = {
 export function reviewedArticles(row: Row) {
   if (row.id !== labourReview.id || row.symbol !== labourReview.symbol || row.status !== "partially_effective"
       || row.effectiveDate !== "2021-01-01" || row.expiryDate || row.issuingAuthority !== "Quốc hội") return [];
-  const { id, symbol, title, issuingAuthority, field, effectiveDate, expiryDate, status, sourceUrl } = row;
+  const { id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, expiryDate, status, sourceUrl } = row;
   return labourReview.articles.flatMap(article => {
     const chunks = row.chunks.filter(chunk => chunk.article === article);
     if (!chunks.length) return [];
     // Keep the clause introducing a list together with all its lettered points.
     const text = chunks.map(c => (c.point ? c.point + ") " : c.clause ? c.clause + ". " : "") + c.text).join("\n");
-    return [{ _id: id + ":" + article, id, symbol, title, issuingAuthority, field, effectiveDate, expiryDate,
+    return [{ _id: id + ":" + article, id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, expiryDate,
       status, jurisdiction: "central", sourceUrl, article, chapter: chunks[0].chapter, text,
       vector: Buffer.from(Float32Array.from(embedLegalText(text)).buffer) }];
   });
@@ -289,7 +289,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   });
 }
 
-type Entry = Pick<Part, "id" | "symbol" | "title" | "issuingAuthority" | "field" | "effectiveDate" | "sourceUrl" | "status" | "jurisdiction">;
+type Entry = Pick<Part, "id" | "symbol" | "title" | "issuingAuthority" | "field" | "issueDate" | "effectiveDate" | "sourceUrl" | "status" | "jurisdiction">;
 
 // Derived from the pinned ZIP by tools/build-legal-catalog.mjs. Only read
 // after the publication job completes. Text and vectors stay in MongoDB.
@@ -313,7 +313,7 @@ async function buildCatalog() {
   const job = await jobs().findOne({ _id: jobId, status: "completed" });
   const seed = job ? await (metadata ??= loadMetadata().catch(error => { metadata = undefined; throw error; })) : [];
   const updates = await LegalDocumentModel.find({ companyCode: /^@APIBOX:/, sourceSystem: "apibox" })
-    .select("companyCode sourceDocumentId symbol title issuingAuthority field effectiveDate sourceUrl status jurisdiction currentVersionId").lean();
+    .select("companyCode sourceDocumentId symbol title issuingAuthority field issueDate effectiveDate sourceUrl status jurisdiction currentVersionId").lean();
   const excluded = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
     .find({ $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
   const blocked = new Set(excluded.map(item => String(item._id)));
@@ -323,13 +323,13 @@ async function buildCatalog() {
     if (!id || row.companyCode !== "@APIBOX:" + id) continue;
     if (!row.currentVersionId) { blocked.add(id); continue; }
     published.push({ id, symbol: row.symbol, title: row.title, issuingAuthority: row.issuingAuthority,
-      field: row.field || "", effectiveDate: row.effectiveDate?.toISOString().slice(0, 10) || "",
+      issueDate: row.issueDate?.toISOString().slice(0, 10), field: row.field || "", effectiveDate: row.effectiveDate?.toISOString().slice(0, 10) || "",
       sourceUrl: row.sourceUrl || "", status: row.status, jurisdiction: row.jurisdiction });
   }
   const supplement = job && !blocked.has(labourReview.id) ? await loadReviewed() : [];
   if (supplement.length) {
-    const { id, symbol, title, issuingAuthority, field, effectiveDate, sourceUrl, status, jurisdiction } = supplement[0];
-    published.unshift({ id, symbol, title, issuingAuthority, field, effectiveDate, sourceUrl, status, jurisdiction });
+    const { id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction } = supplement[0];
+    published.unshift({ id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction });
   }
   const rows = mergeCatalog(seed, published, blocked);
   return { rows, health: { documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
