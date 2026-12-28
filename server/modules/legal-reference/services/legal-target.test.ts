@@ -271,3 +271,34 @@ it("keeps the entire labelled symbol when a shorter document also exists", () =>
   expect(resolveReference(parseReference(q), [row, { ...row, id: "second", symbol: row.symbol + " (lần 2)" }], q).ids).toEqual(["second"]);
   expect(parseReference("Số 168-CP ngày 01/04/1970 do Chính phủ ban hành").symbols).toEqual(["168-cp"]);
 });
+
+it("uses the issue date, not the lookup date, for same-number decisions", async () => {
+  const { rows } = await sharedCatalog();
+  const q = "Điều 1 của 4189/QĐ-UBND do UBND Thành phố Hồ Chí Minh ban hành";
+  const lookup = (text: string) => resolveReference(parseReference(text), rows, text);
+  expect(lookup(q + " ngày 08/07/2026").ids).toEqual(["c9a11730-7c33-11f1-abcb-a38c36b2fd3d"]);
+  expect(lookup(q + " ngày 5/9/2009").ids).toEqual(["90450"]);
+  expect(lookup(q + " ngày 31/02/2009").ids).toEqual([]);
+  expect(lookup(q + " tại ngày 08/07/2026").checkSources).toBe(true);
+  expect(lookup("Câu hỏi trước: " + q + "\nCâu hỏi tiếp: Ngày ban hành 05/09/2009"))
+    .toMatchObject({ ids: ["90450"], articles: ["Điều 1"] });
+});
+
+it.each(["191-SL", "10-/LĐTBXH/QĐ", "253/2025", "24/2002-QĐUB", "9", "167-BYT-QĐ"])(
+  "keeps the complete labelled identifier %s", symbol => {
+    const q = "Điều 2 của văn bản số " + symbol + " do Chính phủ ban hành";
+    expect(parseReference(q).symbols).toEqual([symbol.toLowerCase().replace(/đ/g, "d")]);
+  });
+
+it("disambiguates by title and published URL without treating title text as another citation", () => {
+  const first = { id: "1", symbol: "Không số", issuingAuthority: "Chính phủ", jurisdiction: "central",
+    title: "Quy định về Điều 4 của 15/2025/NĐ-CP", sourceUrl: "https://example.org/Ab" };
+  const rows = [first, { ...first, id: "2", title: "Quy định khác", sourceUrl: "https://example.org/ab" }];
+  const lookup = (q: string) => resolveReference(parseReference(q), rows, q);
+  expect(lookup("Điều 2 của văn bản không số “" + first.title + "”")).toMatchObject({ ids: ["1"], articles: ["Điều 2"] });
+  expect(lookup("Điều 2 của văn bản “Quy định khác”").ids).toEqual(["2"]);
+  expect(lookup("Điều 2 tại https://example.org/Ab").ids).toEqual(["1"]);
+  expect(lookup("Điều 2 tại https://example.org/unknown").ids).toEqual([]);
+  expect(lookup("Điều 2 của 22/QĐ-UB tại https://example.org/Ab").ids).toEqual([]);
+  expect(lookup("Điều 2 tại https://example.org/Ab và https://example.org/ab").ids).toEqual([]);
+});

@@ -67,7 +67,7 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
 async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[] | null> {
   const ref = parseReference(queryText);
   const { rows } = await sharedCatalog();
-  const target = ref.symbols.length || ref.code
+  const target = ref.symbols.length || ref.code || ref.sourceUrl || ref.title
     ? resolveReference(ref, rows, queryText, filters)
     : naturalTarget(queryText, rows, asOf, filters);
   if ("ambiguous" in target && target.ambiguous) return null;
@@ -192,7 +192,7 @@ legalReferenceRouter.post("/answer", readPermission as never, async (request, re
     if (Number.isNaN(asOf.getTime())) return response.status(400).json({ status: "error", message: "Ngày tra cứu không hợp lệ." });
     const matches = await lookupLegalMatches(query, asOf, filters);
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
-      answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm tên văn bản, cơ quan ban hành hoặc địa phương cùng số hiệu." });
+      answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm ngày ban hành, cơ quan hoặc địa phương cùng số hiệu. Bạn cũng có thể ghi tên văn bản trong dấu ngoặc kép hoặc gửi đường dẫn nguồn trong kho." });
     const sources = matches.slice(0, 8).map((match, index) => ({ citation: `[${index + 1}]`, ...match }));
     if (!sources.length) return response.json({ query, asOf: asOf.toISOString(), answer: "Kho văn bản chưa có đoạn đã được xác nhận phù hợp với câu hỏi tại ngày đã chọn.", sources });
     const context = sources.map(legalSourceContext).join("\n\n");

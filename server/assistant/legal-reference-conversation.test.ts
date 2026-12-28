@@ -173,3 +173,9 @@ it("labels the lookup date separately from the effective date in the answer", ()
   expect(result.reply).toContain("Ngày tra cứu: 07:00, 28/12/2026");
   expect(result.reply).not.toContain("Ngày áp dụng:");
 });
+
+it("keeps the original citation when clarifying issue date without setting asOf", () => {
+  const history = [{ role: "user", content: "Điều 1 của 4189/QĐ-UBND quy định gì?" }];
+  expect(legalQuestionValues("Ngày ban hành 05/09/2009", history, "/van-ban-phap-luat"))
+    .toEqual({ query: "Câu hỏi trước: " + history[0].content + "\nCâu hỏi tiếp: Ngày ban hành 05/09/2009" });
+});
