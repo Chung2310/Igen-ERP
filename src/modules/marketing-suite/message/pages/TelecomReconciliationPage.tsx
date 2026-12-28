@@ -1,9 +1,13 @@
 import { useState } from "react";
+import { useAuth } from "../../../../context/AuthContext";
 import { ErpModal } from "../../../../components/common/ErpModal";
 import { requestOpenCrmConversation, type ExtendedLeadCard } from "../services/crmService";
 import { LeadContractReconciliation } from "../components/crm/LeadContractReconciliation";
 
 export default function TelecomReconciliationPage() {
+  const { userProfile } = useAuth();
+  const historyKey = userProfile?.companyCode && userProfile.uid
+    ? "igen:contract-checks:v1:" + JSON.stringify([userProfile.companyCode, userProfile.uid]) : undefined;
   const [selectedLead, setSelectedLead] = useState<ExtendedLeadCard | null>(null);
   const values = selectedLead ? [
     ["Điện thoại", selectedLead.phone],
@@ -18,7 +22,7 @@ export default function TelecomReconciliationPage() {
   const answers = Object.entries(selectedLead?.answers || {}).filter(([, value]) => Boolean(value?.trim()));
 
   return <>
-    <LeadContractReconciliation presentation="page" onOpenLead={setSelectedLead}
+    <LeadContractReconciliation presentation="page" historyKey={historyKey} onOpenLead={setSelectedLead}
       onOpenSource={photo => requestOpenCrmConversation({ platform: photo.platform, pageId: photo.pageId, conversationId: photo.conversationId })} />
     {selectedLead && <ErpModal native title={`Thông tin Lead · ${selectedLead.customerName}`} maxWidth="max-w-3xl" className="space-y-4" onClose={() => setSelectedLead(null)}>
       <dl className="grid gap-x-6 gap-y-3 rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:grid-cols-2">

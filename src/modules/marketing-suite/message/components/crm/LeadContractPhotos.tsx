@@ -1,3 +1,4 @@
+import { Images } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { formatTelecomInvoiceValue, type LeadContractPhoto } from "../../../../../../shared/marketing-suite/telecom-invoice";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
@@ -47,10 +48,16 @@ export function LeadContractPhotos({ leadId, onOpenSource, onSaved }: {
     {!data && !error && <p role="status" className="text-pretty text-sm text-on-surface-variant">Đang tải danh sách ảnh…</p>}
     {!data && error && <button type="button" className={linkClass} onClick={() => { setError(""); setAttempt(n => n + 1); }}>Tải lại danh sách</button>}
     {notice && <p role="status" className="text-pretty text-sm text-on-surface-variant">{notice}</p>}
-    {data?.items.length === 0 && <div className="flex flex-col items-center justify-center gap-3 rounded-md border border-outline-variant bg-surface-container-lowest px-4 py-12 text-center">
+    {data?.items.length === 0 && (leadId ? <div className="flex flex-col items-center justify-center gap-3 rounded-md border border-outline-variant bg-surface-container-lowest px-4 py-12 text-center">
       <HrEmptyIllustration kind="contract" />
-      <p className="text-pretty text-sm text-on-surface-variant">{leadId ? "Chưa có ảnh hợp đồng." : "Hiện không có ảnh chờ kiểm tra."}</p>
-    </div>}
+      <p className="text-pretty text-sm text-on-surface-variant">Chưa có ảnh hợp đồng.</p>
+    </div> :
+      <div className="space-y-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-10 text-center">
+        <span className="mx-auto grid size-10 place-items-center rounded-xl bg-primary/10 text-on-primary-container">
+          <Images aria-hidden className="size-5"/>
+        </span>
+        <p className="text-balance font-semibold">Hiện không có ảnh chờ kiểm tra.</p>
+      </div>)}
     {Boolean(data?.items.length) && <ul className="space-y-2">
       {data?.items.map(photo => <li key={photo.id} className="space-y-2 rounded-md border border-outline-variant px-3 py-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
