@@ -1,7 +1,7 @@
 import type { LegalTarget } from "./legal-seed";
 
 type Document = {
-  id: string; title: string; effectiveDate: string; jurisdiction: string;
+  id: string; symbol?: string; title: string; effectiveDate: string; jurisdiction: string;
   issuingAuthority: string; field: string; status: string;
 };
 type Filters = { jurisdiction?: string; field?: string; authority?: string };
@@ -27,27 +27,44 @@ function eligible(row: Document, day: string, filters: Filters) {
     && (!filters.authority || fold(row.issuingAuthority).includes(fold(filters.authority)));
 }
 
-// Only narrow general employment questions to the governing source. Never use
-// special-sector leave allowances as a substitute for an absent labour code.
-function employmentTopic(text: string) {
-  if (/\b(?:luong toi thieu|luong vung)\b/.test(text) && !/\b(?:xu phat|vi pham|bao hiem|dia ban)\b/.test(text)) {
-    return { phrase: "luong toi thieu", title: /^ nghi dinh .* luong toi thieu / };
+// Article numbers belong to a specific edition. Retrieve the whole article
+// because individual points often omit the subject of the heading.
+function codeTopic(text: string) {
+  if (/\bgiao dich dan su\b/.test(text) && !/\b(?:nha o|dat dai|quyen su dung dat|hau qua|thoi hieu)\b/.test(text)) {
+    const form = /\b(?:loi noi|bang mieng|hinh thuc)\b/.test(text);
+    if (form || /\b(?:hieu luc|dieu kien|hop le)\b/.test(text)) {
+      return { symbol: "91/2015/QH13", articles: [form ? "Điều 119" : "Điều 117"] };
+    }
   }
-  if (/\b(?:nghi phep nam|phep nam|nghi thuong nien|nghi hang nam|nghi phep)\b/.test(text)
-      && !/\b(?:quan doi|cong an|cong chuc|vien chuc|thanh toan|tro cap)\b/.test(text)) {
-    return { phrase: "nghi hang nam", title: /^ bo luat lao dong / };
+  if (/\b(?:quan doi|cong an|cong chuc|vien chuc|giao vien|chua thanh nien|thanh toan|tro cap|xu phat)\b/.test(text)) return;
+  const symbol = "45/2019/QH14";
+  if (/\b(?:ket hon|dam cuoi|nghi cuoi|lay vo|lay chong)\b/.test(text) && /\b(?:nghi|huong luong)\b/.test(text)) {
+    return { symbol, articles: ["Điều 115"] };
+  }
+  if (/\b(?:phep nam|nghi thuong nien|nghi hang nam|nghi phep)\b/.test(text)) {
+    return { symbol, articles: ["Điều 113", "Điều 114"] };
+  }
+  if (/\b(?:thoi (?:gian|gio) lam viec|gio lam viec|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/.test(text)
+      && /\b(?:binh thuong|toi da|mot ngay|mot tuan|moi ngay|moi tuan)\b/.test(text)
+      && !/\b(?:lam them|tang ca|nghi giua|ban dem)\b/.test(text)) {
+    return { symbol, articles: ["Điều 105"] };
   }
 }
 
 export function naturalTarget(query: string, rows: Document[], date: Date, filters: Filters): LegalTarget {
   const day = date.toISOString().slice(0, 10);
   const text = fold(query);
-  const topic = employmentTopic(text);
+  const topic = codeTopic(text);
   if (topic) {
+    const row = rows.find(row => row.symbol?.toUpperCase() === topic.symbol
+      && row.jurisdiction === "central" && eligible(row, day, filters));
+    return { ids: row ? [row.id] : [], articles: topic.articles };
+  }
+  if (/\b(?:luong toi thieu|luong vung)\b/.test(text) && !/\b(?:xu phat|vi pham|bao hiem|dia ban)\b/.test(text)) {
     // The shared catalog is sorted by descending effective date.
     const row = rows.find(row => row.jurisdiction === "central" && eligible(row, day, filters)
-      && topic.title.test(titleOf(row)));
-    return { ids: row ? [row.id] : [], phrase: topic.phrase };
+      && /^ nghi dinh .* luong toi thieu /.test(titleOf(row)));
+    return { ids: row ? [row.id] : [], phrase: "luong toi thieu" };
   }
 
   const words = text.replace(/\bbao nhieu\b/g, "").split(" ");
@@ -82,9 +99,7 @@ export function naturalRelevance(target: LegalTarget, body: string, title: strin
   if (!target.phrase && !target.terms) return 0;
   const content = " " + fold(body) + " ";
   if (target.phrase) {
-    const matches = content.includes(" " + target.phrase + " ")
-      || (target.phrase === "nghi hang nam" && content.includes(" nghi phep "));
-    if (!matches) return -1;
+    if (!content.includes(" " + target.phrase + " ")) return -1;
     return target.phrase === "luong toi thieu" && /\bvung (?:i{1,3}|iv|[1-4]) \d/.test(content) ? 2 : 1;
   }
   const terms = target.terms!;
