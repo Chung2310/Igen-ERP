@@ -252,16 +252,18 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   return (
     <div className="min-w-0 space-y-4">
       <div className="@container mx-auto min-w-0 max-w-3xl space-y-3">
-        {activeSlot.awaitingIgenCut && <SlotRenderProgress slotId={activeSlot._id} />}
-        <CampaignPostEditor key={activeSlot._id} campaign={campaign} preview={copy} post={activeSlot} images={currentMedia}
-          canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} awaitingIgenCut={activeSlot.awaitingIgenCut}
-          onChooseMedia={activeSlot.updatedAt && !activeSlot.awaitingIgenCut && canChooseMedia(activeSlot.status)
-            ? () => setMediaTarget(activeSlot) : undefined}
-          video={!!video || !!activeSlot.awaitingIgenCut || activeSlot.mediaType === 'video' || activeSlot.mediaType === 'human-video'}
-          onSaved={async scheduledAt => {
-            if (scheduledAt) onReschedule?.(scheduledAt);
-            await onRefresh?.();
-          }} />
+        <div className="flex flex-wrap items-center gap-2">
+          {activeSlot.awaitingIgenCut && <SlotRenderProgress slotId={activeSlot._id} />}
+          <CampaignPostEditor key={activeSlot._id} campaign={campaign} preview={copy} post={activeSlot} images={currentMedia}
+            canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} awaitingIgenCut={activeSlot.awaitingIgenCut}
+            onChooseMedia={activeSlot.updatedAt && !activeSlot.awaitingIgenCut && canChooseMedia(activeSlot.status)
+              ? () => setMediaTarget(activeSlot) : undefined}
+            video={!!video || !!activeSlot.awaitingIgenCut || activeSlot.mediaType === 'video' || activeSlot.mediaType === 'human-video'}
+            onSaved={async scheduledAt => {
+              if (scheduledAt) onReschedule?.(scheduledAt);
+              await onRefresh?.();
+            }} />
+        </div>
         <CampaignPostPreview post={activeSlot} name={campaign.title} timezone={campaign.timezone}
           title={copy.title} caption={copy.caption}
           statusLabel={actionBusy ? 'Đang xử lý…' : activeSlot.awaitingIgenCut && activeSlot.status === 'awaiting_assets'
