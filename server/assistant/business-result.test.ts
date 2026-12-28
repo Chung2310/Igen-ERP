@@ -6,11 +6,11 @@ import { normalizeAssistantReply } from "./general-answer";
 import { parseAssistantResultTable } from "../../src/shared/assistant-result-table";
 it('keeps aggregate document counts while unwrapping actual legal document arrays', () => {
   const op=operationById('legal.repository.status')!;
-  const data=normalizeBusinessResult(op.module,op.id,{documents:12,chunks:36,pendingReviews:0,sync:{secret:'private'}});
-  expect(data.data).toMatchObject({documents:12,chunks:36});
+  const data=normalizeBusinessResult(op.module,op.id,{documents:12,seedDocuments:10,seedChunks:36,sync:{secret:'private'}});
+  expect(data.data).toMatchObject({documents:12,seedChunks:36});
   const reply=formatFriendlyAssistantResult(op,data);
   expect(parseAssistantResultTable(reply)).not.toBeNull();
-  expect(reply).toContain('Số văn bản: 12');expect(reply).toContain('Số đoạn nội dung: 36');expect(reply).not.toContain('private');
+  expect(reply).toContain('Số văn bản: 12');expect(reply).toContain('Số đoạn ban đầu: 36');expect(reply).not.toContain('private');
   expect(normalizeBusinessResult('legal-reference','legal.document.list',{documents:[{title:'QA'}]})).toEqual({data:[{title:'QA'}]});
 });
 
@@ -42,11 +42,4 @@ it("preserves structured business citations through reply normalization", () => 
   expect(normalizeAssistantReply(reply, "Tra cứu")).toBe(reply);
   expect(reply).toContain("Xem [1].");
   expect(reply).not.toContain("hidden");
-});
-
-it("distinguishes accepting synchronization from completing synchronization", () => {
-  const op = operationById("legal.repository.sync")!;
-  const reply = formatFriendlyAssistantResult(op, normalizeBusinessResult(op.module, op.id, { status: "accepted", message: "Đã bắt đầu đồng bộ. Kết quả sẽ hiện trong trạng thái kho." }));
-  expect(reply).toContain("Đã tiếp nhận, đang xử lý");
-  expect(reply).toContain("Đã bắt đầu đồng bộ");
 });

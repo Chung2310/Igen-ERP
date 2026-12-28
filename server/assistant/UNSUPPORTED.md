@@ -1,6 +1,6 @@
 # Route chưa nối với trợ lý
 
-Tự sinh từ `coverage.generated.json`: 150 route đang chờ rà soát hợp đồng và 426 route đã được đánh giá nhưng chủ ý chưa nối. Lý do dưới đây mô tả điều kiện còn thiếu hoặc rủi ro; route vẫn hoạt động theo quyền của ứng dụng. Chạy lại `node server/assistant/scripts/inventory.mjs` và `node server/assistant/scripts/build-catalog.mjs` sau khi thay đổi route hoặc hợp đồng.
+Tự sinh từ `coverage.generated.json`: 150 route đang chờ rà soát hợp đồng và 423 route đã được đánh giá nhưng chủ ý chưa nối. Lý do dưới đây mô tả điều kiện còn thiếu hoặc rủi ro; route vẫn hoạt động theo quyền của ứng dụng. Chạy lại `node server/assistant/scripts/inventory.mjs` và `node server/assistant/scripts/build-catalog.mjs` sau khi thay đổi route hoặc hợp đồng.
 
 ## Route đang chờ rà soát
 
@@ -331,9 +331,6 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `POST /architect-assistant/projects/:projectId/videos` — Tạo video gọi dịch vụ bên ngoài có tính phí và chạy nền, đồng thời ghi job/tài sản vào dự án; dùng workflow video kiến trúc có preview, xác nhận chi phí và theo dõi job. — `server/modules/architect-assistant/router.ts:510`
 - `GET /architect-assistant/projects/:projectId/videos/:jobId` — Đọc tiến độ video có thể gọi nhà cung cấp, tải tài sản và cập nhật dự án; cần adapter tác vụ có đối soát, không đăng ký như công cụ chỉ đọc. — `server/modules/architect-assistant/router.ts:534`
 - `GET /architect-assistant/projects/:projectId/assets/:assetId` — Endpoint truyền byte tài sản; cần nối vào đầu ra tệp của thao tác tạo ảnh/video, không phân tích như JSON. — `server/modules/architect-assistant/router.ts:565`
-- `POST /legal-reference/documents` — Tạo văn bản pháp lý cần tải bản gốc dạng PDF/Word/TXT rồi trích xuất và lập chỉ mục; dùng màn hình kho pháp lý để đính kèm tệp và rà trạng thái xử lý. — `server/modules/legal-reference/router.ts:154`
-- `POST /legal-reference/documents/:id/revisions` — Tạo phiên bản pháp lý cần tải bản gốc mới và lưu phiên bản/hash, sau đó chờ rà soát; dùng màn hình kho pháp lý có luồng tệp và kiểm tra phiên bản. — `server/modules/legal-reference/router.ts:169`
-- `GET /legal-reference/documents/:id/original` — Endpoint truyền byte văn bản gốc; cần adapter tải tệp có kiểm soát kiểu và kích thước, không phân tích như JSON. — `server/modules/legal-reference/router.ts:179`
 - `POST /webhook/payment` — Webhook thanh toán là callback máy chủ từ nhà cung cấp và bị đăng ký ở nhiều router; không phải thao tác người dùng, không gọi từ hội thoại. — `server/router/webhook.router.ts:14`
 - `POST /webhook/sepay/retail-payment` — Webhook /webhook/sepay/retail-payment nhận sự kiện bên ngoài cần chữ ký/định dạng từ nhà cung cấp; chat không giả lập nguồn gửi webhook. — `server/router/webhook.router.ts:15`
 - `GET /health` — Health check hạ tầng chỉ phục vụ giám sát dịch vụ, không phải thao tác dữ liệu tài khoản. — `server/router/index.ts:77`
