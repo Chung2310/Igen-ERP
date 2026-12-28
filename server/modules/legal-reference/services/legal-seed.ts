@@ -285,7 +285,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     const keywordScore = scoreLegalMatch(query, part.text, part.symbol + " " + part.title + " " + (part.article || ""));
     const embeddingScore = legalEmbeddingSimilarity(vector, Array.from(new Float32Array(Uint8Array.from(buffer).buffer)));
     const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
-    return score > 0 ? [{ ...part, score, keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
+    return score > 0 ? [{ ...part, effectiveDate, score, keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
   });
 }
 
