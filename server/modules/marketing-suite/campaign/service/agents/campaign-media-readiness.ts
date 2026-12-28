@@ -11,6 +11,7 @@ export async function assertCampaignMediaReady(input: {
 }) {
   try {
     const { campaign, slot, content } = input;
+    const zaloImagesToCheck = new Set<string>();
     if (slot.platform === "Zalo" && slot.mediaType !== "image") throw new Error("Bài Zalo OA cần ảnh bìa.");
     if (slot.mediaType === "text" && ["image", "video"].includes(campaign.mediaPolicy) && !campaign.rules?.allowTextOnlyFallback) {
       throw new Error("Chiến dịch yêu cầu đa phương tiện nhưng không cho phép bài viết text-only fallback.");
@@ -24,8 +25,10 @@ export async function assertCampaignMediaReady(input: {
         await Promise.all(urls.slice(offset, offset + 3).map(async (url) => {
           if (!/^https:\/\//i.test(url)) throw new Error("Hình ảnh phải có URL HTTPS hợp lệ.");
           const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(10_000) });
-          if (slot.platform === "Zalo" && Number(response.headers.get("content-length")) > 1024 * 1024) {
-            throw new Error("Ảnh Zalo OA vượt quá 1 MB. Vui lòng chọn ảnh khác.");
+          if (slot.platform === "Zalo") {
+            const size = Number(response.headers.get("content-length"));
+            if (size > 20 * 1024 * 1024) throw new Error("Ảnh Zalo OA tối đa 20 MB.");
+            if (!(size > 0 && size < 1_000_000)) zaloImagesToCheck.add(url);
           }
           if (!response.ok || !String(response.headers.get("content-type") || "").toLowerCase().startsWith("image/")) {
             throw new Error("Hình ảnh không truy cập được hoặc không phải tệp ảnh hợp lệ.");
@@ -34,6 +37,7 @@ export async function assertCampaignMediaReady(input: {
       }
     }
     await assertCampaignVideoReady(input);
+    return zaloImagesToCheck;
   } catch (error) {
     throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), {
       code: "CAMPAIGN_MEDIA_NOT_READY", statusCode: 409,

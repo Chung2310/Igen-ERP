@@ -7,6 +7,7 @@ const schema = new mongoose.Schema({
   publicId: { type: String, required: true },
   url: { type: String, required: true },
   enabled: { type: Boolean, default: true },
+  colors: { type: [String], default: undefined },
 }, { timestamps: true });
 const Logo = mongoose.model("CompanyKnowledgeLogo", schema);
 
@@ -23,9 +24,30 @@ export async function normalizeLogo(base64: string) {
   }
 }
 
-export async function activeLogo(companyCode: string) {
+export async function logoColors(png: Buffer) {
+  const pixels = await sharp(png, { limitInputPixels: 16000000 }).resize(96, 96, { fit: "inside", withoutEnlargement: true })
+    .toColourspace("srgb").ensureAlpha().raw().toBuffer();
+  const counts = new Map<string, number>();
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3] < 192) continue;
+    const color = pixels.subarray(i, i + 3);
+    if (Math.min(...color) > 240) continue;
+    const hex = "#" + color.toString("hex").toUpperCase();
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  const palette: string[] = [];
+  for (const [hex] of [...counts].sort((a, b) => b[1] - a[1])) {
+    const rgb = Buffer.from(hex.slice(1), "hex");
+    if (palette.some(other => Buffer.from(other.slice(1), "hex").every((v, i) => Math.abs(v - rgb[i]) < 40))) continue;
+    palette.push(hex);
+    if (palette.length === 3) break;
+  }
+  return palette;
+}
+
+export async function activeLogo(companyCode: string): Promise<{ publicId: string; url: string; colors?: string[] } | null | undefined> {
   if (!companyCode) return undefined;
-  return (await Logo.findOne({ companyCode, enabled: true }).select("publicId").lean())?.publicId;
+  return Logo.findOne({ companyCode, enabled: true }).select("publicId url colors").lean();
 }
 
 export async function companyLogo(companyCode: string, update?: { enabled: boolean; fileBase64?: string }) {
@@ -33,7 +55,7 @@ export async function companyLogo(companyCode: string, update?: { enabled: boole
   if (update?.fileBase64) {
     const png = await normalizeLogo(update.fileBase64);
     if (!png) return null;
-    asset = await cloudinaryService.uploadCompanyLogo(png);
+    asset = { ...await cloudinaryService.uploadCompanyLogo(png), colors: await logoColors(png) };
   }
   const record = update
     ? await Logo.findOneAndUpdate({ companyCode }, { $set: { ...asset, enabled: update.enabled } }, { new: true, upsert: !!asset })
