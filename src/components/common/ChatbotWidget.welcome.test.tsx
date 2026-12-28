@@ -872,10 +872,15 @@ it("offers legal mode only to enabled readers and sends the selected mode", asyn
   rerender(widget());
   fireEvent.click(toggle()!);
   expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle()?.classList.contains("assistant-legal-toggle")).toBe(true);
+  expect(toggle()?.classList.contains("bg-primary")).toBe(true);
+  expect(screen.getByText("Đang bật tra cứu kho pháp luật dùng chung.").id).toBe(toggle()?.getAttribute("aria-describedby"));
+  expect(screen.queryByText(/văn bản riêng của doanh nghiệp/)).toBeNull();
   fireEvent.change(container.querySelector("#erp-chatbot-input")!, { target: { value: "Nghỉ cưới mấy hôm?" } });
   fireEvent.click(container.querySelector('button[type="submit"]')!);
   await screen.findByText("Kết quả tra cứu");
   expect(vi.mocked(assistantService.turn).mock.calls.at(-1)?.[0]).toMatchObject({ legalMode: true, mode: "qa" });
   fireEvent.click(toggle()!);
   expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByText("Đang bật tra cứu kho pháp luật dùng chung.")).toBeNull();
 });
