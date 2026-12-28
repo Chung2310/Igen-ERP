@@ -12,7 +12,25 @@ vi.mock("../../message/service/zalo-messenger.service", () => ({
 }));
 const content = { title: "Mới", bodyText: "Sản phẩm", imageUrl: "https://test/1", mediaUrls: ["https://test/1", "https://test/2"] } as IMarketingContent;
 const query = (value: unknown) => ({ select: () => ({ lean: async () => value }) });
+const prepare = vi.hoisted(() => vi.fn());
+vi.mock("./zalo-image", () => ({ prepareZaloImage: prepare }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
+
+it("compresses the cover and body once for all OAs without changing the original", async () => {
+  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.findOne.mockReturnValue(query({ username: "oa" }));
+  mocks.findById.mockReturnValue(query(null));
+  prepare.mockImplementation(async url => url + ".jpg");
+  mocks.fetch.mockImplementation(async url => Response.json({ error: 0, data: url.endsWith("create") ? { token: "ok" } : { id: "42" } }));
+  await publishArticles("A", "slot", ["a", "b"], content, new Set(content.mediaUrls));
+  expect(prepare).toHaveBeenCalledTimes(2);
+  for (const index of [0, 2]) {
+    expect(JSON.parse(mocks.fetch.mock.calls[index][1].body)).toMatchObject({
+      cover: { photo_url: "https://test/1.jpg" }, body: [{ type: "text" }, { url: "https://test/2.jpg" }],
+    });
+  }
+  expect(content.mediaUrls).toEqual(["https://test/1", "https://test/2"]);
+});
 
 it("uses the first image once as cover and requires a title", () => {
   expect(articlePayload(content, "OA")).toMatchObject({

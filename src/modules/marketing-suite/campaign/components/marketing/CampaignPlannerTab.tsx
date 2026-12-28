@@ -1176,8 +1176,8 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
   const showTimeline = setupStep === 'media' && !isSinglePost;
   const mediaPicker = (
     <section aria-label="Chọn chức năng media" className={cn('w-full min-w-0 space-y-3 empty:hidden', showTimeline && 'p-4 sm:px-6')}>
-    {selectedPlatforms.includes('Zalo') && <p className="text-pretty text-sm text-on-surface-variant">
-      Zalo OA dùng ảnh đầu tiên làm ảnh bìa. Mỗi ảnh tối đa 1 MB.
+    {selectedPlatforms.includes('Zalo') && <p className="text-pretty text-sm tabular-nums text-on-surface-variant">
+      Zalo OA dùng ảnh đầu tiên làm ảnh bìa. Mỗi ảnh tối đa 20 MB. Hệ thống tự nén xuống dưới 1 MB khi cần trước khi đăng.
       {integrations.some(item => item.isMock && integrationIds.Zalo?.includes(item._id)) && ' OA giả lập chỉ dùng để xem thử, không đăng bài thật.'}
     </p>}
     {!isSinglePost && !!Object.keys(aiChoices).length && autoTypes.length > 0 && <label className="flex min-h-10 items-center gap-2 text-sm">

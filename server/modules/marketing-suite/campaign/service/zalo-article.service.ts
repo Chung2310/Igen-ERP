@@ -44,17 +44,20 @@ export function articlePayload(content: Pick<IMarketingContent, "title" | "bodyT
   };
 }
 
-export async function publishArticles(companyCode: string, slotId: string, ids: (string | undefined)[], content: IMarketingContent) {
+export async function publishArticles(companyCode: string, slotId: string, ids: (string | undefined)[], content: IMarketingContent,
+  imagesToCheck: ReadonlySet<string> = new Set()) {
   if (!ids.length) throw new Error("Chưa chọn Zalo OA.");
+  let messenger: Promise<typeof import("../../message/service/zalo-messenger.service")> | undefined;
   const targets = await Promise.all(ids.map(async id => {
     const oa = await connectedOA(companyCode, id || "");
     if (oa.isMock) throw new Error("Zalo OA giả lập chỉ dùng để xem thử.");
-    const { zaloMessengerService } = await import("../../message/service/zalo-messenger.service");
+    const { zaloMessengerService } = await (messenger ??= import("../../message/service/zalo-messenger.service"));
     const access = await zaloMessengerService.getAccessTokenByOAId(String(oa.username), companyCode);
     if (!access) throw new Error("Hãy kết nối lại Zalo OA trước khi đăng.");
     return { key: [companyCode, slotId, id].join(":"), access, payload: articlePayload(content, oa.displayName || "Zalo OA") };
   }));
   const published: string[] = [];
+  const replacements = new Map<string, string>();
   for (const { key, access, payload } of targets) {
     const previous = await Publication.findById(key).select("+token").lean();
     if (previous?.articleId) {
@@ -63,6 +66,18 @@ export async function publishArticles(companyCode: string, slotId: string, ids: 
     }
     let token = previous?.token;
     if (!previous) {
+      // Prepare once per image across OAs, before reserving the non-repeatable create call.
+      if (imagesToCheck.size) {
+        const { prepareZaloImage } = await import("./zalo-image");
+        for (const url of imagesToCheck) {
+          if (!replacements.has(url)) replacements.set(url, await prepareZaloImage(url));
+        }
+        const cover = payload.cover.photo_url;
+        payload.cover.photo_url = replacements.get(cover) ?? cover;
+        for (const item of payload.body) {
+          if ("url" in item && item.url) item.url = replacements.get(item.url) ?? item.url;
+        }
+      }
       await Publication.create({ _id: key });
       const result = await request("create", access, payload);
       if (typeof result.error === "number" && result.error !== 0) {

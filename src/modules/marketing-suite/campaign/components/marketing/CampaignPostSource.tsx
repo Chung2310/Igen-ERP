@@ -16,12 +16,13 @@ export function videoWithoutAI(source?: PostSource) {
 export function sourceForPosting(source: PostSource | undefined, platform: string) {
   if (!source) return;
   if (platform === 'TikTok' && source.kind !== 'video') return;
-  if (platform === 'Zalo' && (source.kind !== 'image' || source.localFile.size > 1024 * 1024)) return;
+  if (platform === 'Zalo' && (source.kind !== 'image' || source.localFile.size > 20 * 1024 * 1024)) return;
   return [source];
 }
 
 function readReference(source: PostSource): Promise<StudioReference | undefined> {
   const { localFile: file, kind, name } = source;
+  if (kind === 'image' && file.size > 4 * 1024 * 1024) return Promise.resolve(undefined);
   if (kind === 'video' && file.size > 15 * 1024 * 1024) return Promise.resolve(undefined);
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -73,9 +74,9 @@ export function CampaignPostSource({ videoRow, imagePlan, children, className, p
       if (videoRow && kind !== 'video') throw new Error('Hãy chọn video MP4, MOV hoặc WebM để dựng.');
       if (imagePlan && kind !== 'image') throw new Error('Hãy chọn ảnh JPG, PNG hoặc WebP để làm tham chiếu.');
       if (kind === 'image') {
-        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 4 * 1024 * 1024)
-          throw new Error('Chọn ảnh JPG, PNG hoặc WebP tối đa 4 MB.');
-        if (zalo && !imagePlan && file.size > 1024 * 1024) throw new Error('Ảnh Zalo OA tối đa 1 MB.');
+        const maxMB = zalo && !imagePlan ? 20 : 4;
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > maxMB * 1024 * 1024)
+          throw new Error('Chọn ảnh JPG, PNG hoặc WebP tối đa ' + maxMB + ' MB.');
       } else if (zalo) throw new Error('Zalo OA chỉ dùng ảnh.');
       else if (kind !== 'video' || !['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type) || file.size > 100 * 1024 * 1024)
         throw new Error('Chọn ảnh hoặc video MP4, MOV, WebM tối đa 100 MB.');
@@ -98,7 +99,9 @@ export function CampaignPostSource({ videoRow, imagePlan, children, className, p
       setError(e instanceof Error ? e.message : 'Không thể lưu tệp.');
     } finally { setSaving(false); }
   }
-  const limit = (item: PostSource) => item.kind === 'video' && item.localFile.size > 15 * 1024 * 1024
+  const limit = (item: PostSource) => item.kind === 'image' && item.localFile.size > 4 * 1024 * 1024
+    ? <p className="text-pretty text-sm tabular-nums text-on-surface-variant">Ảnh dùng để đăng. AI Studio nhận ảnh tham chiếu tối đa 4 MB.</p>
+    : item.kind === 'video' && item.localFile.size > 15 * 1024 * 1024
     ? <p className="text-pretty text-sm text-on-surface-variant">Chỉ dùng để dựng hoặc đăng. AI nhận video tối đa 15 MB.</p> : null;
   const accept = videoRow ? '.mp4,.mov,.webm' : '.jpg,.jpeg,.png,.webp' + (zalo || imagePlan ? '' : ',.mp4,.mov,.webm');
   function dragOver(event: DragEvent<HTMLLIElement>) {
@@ -133,6 +136,7 @@ export function CampaignPostSource({ videoRow, imagePlan, children, className, p
       <fieldset disabled={busy || saving} aria-busy={saving} aria-label={'Tệp gốc cho bài ' + post}
         className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg">
         <input ref={input} hidden type="file" accept={accept} aria-label={'Tệp gốc bài ' + post}
+          aria-invalid={!!error} aria-describedby={error && !candidate ? title + '-error' : undefined}
           onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ''; }} />
         {videoRow ? <>
           {videoRow.file && <div className="size-14 overflow-hidden rounded-lg">
@@ -177,7 +181,7 @@ export function CampaignPostSource({ videoRow, imagePlan, children, className, p
         </>}
       </fieldset>
       {saving && !candidate && <p role="status" className="mt-2 text-sm text-on-surface-variant">Đang đọc tệp…</p>}
-      {error && !candidate && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
+      {error && !candidate && <p id={title + '-error'} role="alert" className="mt-2 text-pretty text-sm text-error">{error}</p>}
       {candidate && <MarketingDialog open labelledBy={title} onClose={() => { if (!saving) setCandidate(undefined); }} className="p-3">
         <section className="max-h-full w-full max-w-md space-y-4 overflow-auto rounded-2xl bg-surface-container-lowest p-5 text-on-surface">
           <h2 id={title} className="text-balance text-lg font-semibold">Tệp gốc cho bài {post}</h2>
