@@ -4,6 +4,7 @@ import { findLegalMatches } from "../router";
 const data = vi.hoisted(() => ({ documents: vi.fn(), versions: vi.fn(), chunks: vi.fn() }));
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
+vi.mock("./legal-seed", () => ({ sharedCatalog: async () => ({ rows: [] }), seedMatches: async () => [] }));
 vi.mock("./apibox-sync.service", () => ({}));
 vi.mock("../models/legal-reference.model", () => ({
   LegalDocumentModel: { find: data.documents },
@@ -32,10 +33,10 @@ describe("shared legal retrieval", () => {
       companyCode, _id: "v" + i, documentId: i, extractionStatus: i === 6 ? "needs_review" : "indexed",
       lifecycleStatus: "current", effectiveFrom: new Date(i === 5 ? "2030-01-01" : "2020-01-01"),
     }))));
-    data.chunks.mockReturnValue({ sort: () => ({ limit: () => ({ maxTimeMS: () => ({ lean: () => records.map(([companyCode, , publicApiBoxId, text], i) => ({
+    data.chunks.mockReturnValue({ limit: () => ({ maxTimeMS: () => ({ lean: () => records.map(([companyCode, , publicApiBoxId, text], i) => ({
       companyCode, publicApiBoxId, text, documentId: i, versionId: "v" + i, chunkIndex: 0, status: "effective", sourceUrl: "https://apibox.io.vn/",
-    })) }) }) }) });
-    const matches = await findLegalMatches("Nghỉ phép", new Date("2026-01-01"), {});
+    })) }) }) });
+    const matches = await findLegalMatches("phép", new Date("2026-01-01"), {});
     expect(data.chunks).toHaveBeenCalledWith(expect.objectContaining({ companyCode: /^@APIBOX:/, publicApiBoxId: { $exists: true } }));
     expect(matches.map(match => match.text).sort()).toEqual(["Nghỉ phép chung"]);
     expect(matches.find(match => match.text === "Nghỉ phép chung")?.sourceUrl).toBe("https://apibox.io.vn/");

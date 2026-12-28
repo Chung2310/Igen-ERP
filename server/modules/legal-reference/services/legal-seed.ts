@@ -1,3 +1,4 @@
+import { naturalRelevance } from "./legal-natural";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import mongoose from "mongoose";
@@ -192,7 +193,7 @@ export async function startSeed(manual = false) {
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
 
-export type LegalTarget = { ids?: string[]; articles?: string[] };
+export type LegalTarget = { ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
 export async function seedMatches(query: string, date: Date, filters: { jurisdiction?: string; field?: string; authority?: string }, target: LegalTarget = {}) {
   if (!mongoose.connection.db || !await jobs().findOne({ _id: jobId, status: "completed" })) return [];
@@ -202,14 +203,14 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   // Each source owns the contiguous _id range "id:0" ... "id:N".
   const cursor = parts().find({
     ...(target.ids ? { $and: [{ $or: target.ids.map(id => ({ _id: { $gte: id + ":", $lt: id + ";" } })) }] }
-      : { $text: { $search: query } }),
+      : { $text: { $search: target.anchor ?? query } }),
     ...(target.articles && { article: { $in: target.articles } }),
     effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
     ...(filters.jurisdiction && { jurisdiction: filters.jurisdiction }),
     ...(filters.field && { field: literal(filters.field) }),
     ...(filters.authority && { issuingAuthority: literal(filters.authority) }),
   }, { promoteBuffers: true, maxTimeMS: 4000 });
-  const rows = await (target.ids ? cursor.limit(3000) : cursor.sort({ score: { $meta: "textScore" } }).limit(150)).toArray();
+  const rows = await cursor.limit(target.ids && !target.terms ? 3000 : 300).toArray();
   if (!rows.length) return [];
   const ids = [...new Set(rows.map(r => r.id))];
   const newer = await LegalDocumentModel.find({ companyCode: { $in: ids.map(id => "@APIBOX:" + id) }, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
@@ -220,9 +221,11 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   const vector = embedLegalText(query);
   return rows.flatMap(({ id, vector: buffer, _id, effectiveDate, expiryDate, jurisdiction, ...part }) => {
     if (hidden.has(id)) return [];
+    const relevance = naturalRelevance(target, part.text, part.title);
+    if (relevance < 0) return [];
     const keywordScore = scoreLegalMatch(query, part.text, part.symbol + " " + part.title + " " + (part.article || ""));
     const embeddingScore = legalEmbeddingSimilarity(vector, Array.from(new Float32Array(Uint8Array.from(buffer).buffer)));
-    const score = keywordScore + Math.max(0, embeddingScore) * 0.25;
+    const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
     return score > 0 ? [{ ...part, score, keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
   });
 }
