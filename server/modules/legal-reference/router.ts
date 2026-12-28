@@ -167,6 +167,25 @@ legalReferenceRouter.post("/search", readPermission as never, async (request, re
   } catch (error) { return fail(response, error, "Không thể tra cứu kho văn bản."); }
 });
 
+// An explicit article can have more than eight short clauses. Keep the
+// retrieval order and bound extra evidence without dropping the top hits.
+export function legalAnswerSources(query: string, matches: LegalMatch[]) {
+  const first = matches[0];
+  let count = 8;
+  if (matches.length > count && first.article && first.sourceUrl
+    && parseReference(query).articles?.includes(first.article)
+    && matches.every(m => m.article === first.article && m.sourceUrl === first.sourceUrl
+      && m.symbol === first.symbol && m.versionNumber === first.versionNumber)) {
+    let size = 0;
+    for (const [index, match] of matches.entries()) {
+      size += legalSourceContext({ ...match, citation: `[${index + 1}]` }).length + 2;
+      if (size > 24000) break;
+      count = Math.max(count, index + 1);
+    }
+  }
+  return matches.slice(0, count).map((match, index) => ({ citation: `[${index + 1}]`, ...match }));
+}
+
 export function legalSourceContext(source: LegalMatch & { citation: string }) {
   const location = [source.chapter, source.article, source.clause && "Khoản " + source.clause,
     source.point && "Điểm " + source.point].filter(Boolean).join(" / ");
@@ -193,7 +212,7 @@ legalReferenceRouter.post("/answer", readPermission as never, async (request, re
     const matches = await lookupLegalMatches(query, asOf, filters);
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
       answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm ngày ban hành, cơ quan hoặc địa phương cùng số hiệu. Bạn cũng có thể ghi tên văn bản trong dấu ngoặc kép hoặc gửi đường dẫn nguồn trong kho." });
-    const sources = matches.slice(0, 8).map((match, index) => ({ citation: `[${index + 1}]`, ...match }));
+    const sources = legalAnswerSources(query, matches);
     if (!sources.length) return response.json({ query, asOf: asOf.toISOString(), answer: "Kho văn bản chưa có đoạn đã được xác nhận phù hợp với câu hỏi tại ngày đã chọn.", sources });
     const context = sources.map(legalSourceContext).join("\n\n");
     const result = await openrouterChat({
