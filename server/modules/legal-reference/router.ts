@@ -1,3 +1,4 @@
+import { parseReference, resolveReference } from "./services/legal-target";
 import { seedMatches, sharedCatalog } from "./services/legal-seed";
 import { ERP_LLM_MODEL } from "../../../shared/llm-model";
 import { Router, type Response } from "express";
@@ -57,17 +58,23 @@ type LegalMatch = {
 };
 
 export async function findLegalMatches(queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[]> {
-  // Only the APIBox ingestion path marks public chunks. Manual revisions and
-  // re-extracted text on the very same document remain tenant-private.
-  const chunks = await LegalChunkModel.find({
-    $text: { $search: queryText },
-    companyCode: /^@APIBOX:/, publicApiBoxId: { $exists: true },
-  }).sort({ score: { $meta: "textScore" } }).limit(5_000).lean();
-  const seed = await seedMatches(queryText, asOf, filters).catch(error => {
-    if (!chunks.length) throw error;
-    console.warn("[LegalSeed] Snapshot search unavailable");
-    return [];
+  const ref = parseReference(queryText);
+  const target = ref.symbols.length || ref.code
+    ? resolveReference(ref, (await sharedCatalog()).rows)
+    : { articles: ref.articles, ids: undefined };
+  // Never substitute a keyword hit from another law for a missing citation.
+  if (target.ids && !target.ids.length) return [];
+  const chunkQuery = LegalChunkModel.find({
+    companyCode: /^@APIBOX:/,
+    ...(target.ids ? { publicApiBoxId: { $in: target.ids } }
+      : { publicApiBoxId: { $exists: true }, $text: { $search: queryText } }),
+    ...(target.articles && { article: { $in: target.articles } }),
   });
+  const [chunks, seed] = await Promise.all([
+    (target.ids ? chunkQuery : chunkQuery.sort({ score: { $meta: "textScore" } }))
+      .limit(target.ids ? 3000 : 250).maxTimeMS(4000).lean(),
+    seedMatches(queryText, asOf, filters, target),
+  ]);
   if (!chunks.length) return seed.sort((a, b) => b.score - a.score).slice(0, 20);
   const docQuery: Record<string, unknown> = {
     _id: { $in: chunks.map(chunk => chunk.documentId) },

@@ -1,7 +1,9 @@
+import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import mongoose from "mongoose";
 import { createHash, randomUUID } from "node:crypto";
 import { ranges } from "./legal-seed-index";
-import { inflateRawSync, createGunzip } from "node:zlib";
+import { gunzip, inflateRawSync, createGunzip } from "node:zlib";
 import { setTimeout as delay, setImmediate as yieldTurn } from "node:timers/promises";
 import { Readable } from "node:stream";
 import { LegalDocumentModel } from "../models/legal-reference.model";
@@ -190,19 +192,27 @@ export async function startSeed(manual = false) {
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
 
-export async function seedMatches(query: string, date: Date, filters: { jurisdiction?: string; field?: string; authority?: string }) {
+export type LegalTarget = { ids?: string[]; articles?: string[] };
+
+export async function seedMatches(query: string, date: Date, filters: { jurisdiction?: string; field?: string; authority?: string }, target: LegalTarget = {}) {
   if (!mongoose.connection.db || !await jobs().findOne({ _id: jobId, status: "completed" })) return [];
   const day = date.toISOString().slice(0, 10);
   const literal = (value: string) => new RegExp(value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-  const rows = await parts().find({
-    $text: { $search: query }, effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
+  if (target.ids && !target.ids.length) return [];
+  // Each source owns the contiguous _id range "id:0" ... "id:N".
+  const cursor = parts().find({
+    ...(target.ids ? { $and: [{ $or: target.ids.map(id => ({ _id: { $gte: id + ":", $lt: id + ";" } })) }] }
+      : { $text: { $search: query } }),
+    ...(target.articles && { article: { $in: target.articles } }),
+    effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
     ...(filters.jurisdiction && { jurisdiction: filters.jurisdiction }),
     ...(filters.field && { field: literal(filters.field) }),
     ...(filters.authority && { issuingAuthority: literal(filters.authority) }),
-  }, { promoteBuffers: true, maxTimeMS: 4000 }).sort({ score: { $meta: "textScore" } }).limit(150).toArray();
+  }, { promoteBuffers: true, maxTimeMS: 4000 });
+  const rows = await (target.ids ? cursor.limit(3000) : cursor.sort({ score: { $meta: "textScore" } }).limit(150)).toArray();
   if (!rows.length) return [];
-  const ids = rows.map(r => r.id);
-  const newer = await LegalDocumentModel.find({ companyCode: /^@APIBOX:/, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
+  const ids = [...new Set(rows.map(r => r.id))];
+  const newer = await LegalDocumentModel.find({ companyCode: { $in: ids.map(id => "@APIBOX:" + id) }, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
   const hidden = new Set(newer.map(r => r.sourceDocumentId));
   const pending = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
     .find({ _id: { $in: ids }, $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
@@ -219,17 +229,13 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
 
 type Entry = Pick<Part, "id" | "symbol" | "title" | "issuingAuthority" | "field" | "effectiveDate" | "sourceUrl" | "status" | "jurisdiction">;
 
-// The verified ZIP is immutable. Read one indexed key per document, never the text or vectors.
+// Derived from the pinned ZIP by tools/build-legal-catalog.mjs. Only read
+// after the publication job completes. Text and vectors stay in MongoDB.
 async function loadMetadata() {
-  const ids = Array.from((await readSelection()).ids.values(), id => id + ":0");
-  const rows: Entry[] = [];
-  for (let i = 0; i < ids.length; i += 500) {
-    const batch = await parts().find({ _id: { $in: ids.slice(i, i + 500) } })
-      .project<Entry>({ _id: 0, id: 1, symbol: 1, title: 1, issuingAuthority: 1, field: 1,
-        effectiveDate: 1, sourceUrl: 1, status: 1, jurisdiction: 1 }).toArray();
-    rows.push(...batch);
-  }
-  return rows;
+  const bytes = await readFile("server/assets/legal/catalog-20260723.json.gz");
+  const catalog: { digest: string; entries: Entry[] } = JSON.parse((await promisify(gunzip)(bytes)).toString());
+  if (catalog.digest !== digest || catalog.entries.length !== 53204) throw Error("Invalid legal catalog");
+  return catalog.entries;
 }
 
 let metadata: Promise<Entry[]> | undefined;
