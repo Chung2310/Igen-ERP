@@ -1,4 +1,4 @@
-import { naturalTarget, naturalRelevance } from "./services/legal-natural";
+import { codeTopic, naturalTarget, naturalRelevance } from "./services/legal-natural";
 import { parseReference, resolveReference } from "./services/legal-target";
 import { seedMatches, sharedCatalog } from "./services/legal-seed";
 import { ERP_LLM_MODEL } from "../../../shared/llm-model";
@@ -65,6 +65,12 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
     ? resolveReference(ref, rows)
     : naturalTarget(queryText, rows, asOf, filters);
   if (ref.articles) target.articles = ref.articles;
+  else if ((ref.code || ref.symbols.length) && target.ids?.length === 1) {
+    const topic = codeTopic(queryText);
+    if (topic && rows.some(row => row.id === target.ids![0] && row.symbol === topic.symbol)) {
+      target.articles = topic.articles;
+    }
+  }
   // Never substitute a keyword hit from another law for a missing citation.
   if (target.ids && !target.ids.length) return [];
   const chunkQuery = LegalChunkModel.find({
@@ -104,6 +110,8 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
       || String(version.documentId) !== String(document._id)) return [];
     const shared = document.sourceSystem === "apibox" && Boolean(chunk.publicApiBoxId) && chunk.publicApiBoxId === document.sourceDocumentId;
     if (!shared || chunk.companyCode !== "@APIBOX:" + chunk.publicApiBoxId) return [];
+    // A ZIP review cannot authorize the text of a different APIBox revision.
+    if (document.status === "partially_effective" || chunk.status === "partially_effective") return [];
     if (version.lifecycleStatus === "superseded" && !version.effectiveTo) return [];
     if (!isLegalChunkApplicable({ status: chunk.status, effectiveFrom: version.effectiveFrom || chunk.effectiveFrom, effectiveTo: version.effectiveTo || chunk.effectiveTo }, asOf)) return [];
     const key = JSON.stringify([chunk.publicApiBoxId, chunk.chunkIndex, chunk.text]);

@@ -78,6 +78,11 @@ export async function readSelection(read = readPart) {
 // decompressed shard or decode the text of excluded documents.
 export async function* seedRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
   source: (name: string) => AsyncIterable<Buffer> = slices) {
+  yield* streamRows(page, selection, source, "effective");
+}
+
+async function* streamRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
+  source: (name: string) => AsyncIterable<Buffer>, status: "effective" | "partially_effective") {
   const file = "rag/" + String(page).padStart(3, "0") + ".jsonl.gz";
   const digest = createHash("sha256");
   async function* verified() {
@@ -113,7 +118,7 @@ export async function* seedRows(page: number, selection: Awaited<ReturnType<type
         const row: Row = JSON.parse(Buffer.concat(fragments, length).toString());
         fragments = [];
         length = 0;
-        if (row.id !== id || row.status !== "effective" || !row.effectiveDate) throw Error("Record");
+        if (row.id !== id || row.status !== status || !row.effectiveDate) throw Error("Record");
         yield row;
       }
     }
@@ -122,6 +127,49 @@ export async function* seedRows(page: number, selection: Awaited<ReturnType<type
     compressed.destroy();
     input.destroy();
   }
+}
+
+// Reviewed against 18/VBHN-VPQH (Feb 2026) and 221/2026/VBHN-LQ-VPQH,
+// pp. 41, 44–45. The shard hash binds the review to this exact snapshot.
+// https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/221-vbhn-vpqh.signed.pdf
+const labourReview = {
+  id: "139264", symbol: "45/2019/QH14", page: 109, line: 245,
+  sha256: "f0568a45563c8d179f0daa7bd5ec7b360c5926d7953921933ece36e31e223e23",
+  articles: ["Điều 105", "Điều 113", "Điều 114", "Điều 115"],
+};
+
+export function reviewedArticles(row: Row) {
+  if (row.id !== labourReview.id || row.symbol !== labourReview.symbol || row.status !== "partially_effective"
+      || row.effectiveDate !== "2021-01-01" || row.expiryDate || row.issuingAuthority !== "Quốc hội") return [];
+  const { id, symbol, title, issuingAuthority, field, effectiveDate, expiryDate, status, sourceUrl } = row;
+  return labourReview.articles.flatMap(article => {
+    const chunks = row.chunks.filter(chunk => chunk.article === article);
+    if (!chunks.length) return [];
+    // Keep the clause introducing a list together with all its lettered points.
+    const text = chunks.map(c => (c.point ? c.point + ") " : c.clause ? c.clause + ". " : "") + c.text).join("\n");
+    return [{ _id: id + ":" + article, id, symbol, title, issuingAuthority, field, effectiveDate, expiryDate,
+      status, jurisdiction: "central", sourceUrl, article, chapter: chunks[0].chapter, text,
+      vector: Buffer.from(Float32Array.from(embedLegalText(text)).buffer) }];
+  });
+}
+
+async function readReviewed() {
+  const { page, line, id, sha256 } = labourReview;
+  const selection = { ids: new Map([[page * 1000 + line, id]]), manifest: { ["rag/" + page + ".jsonl.gz"]: { sha256 } } };
+  let result: Part[] = [];
+  // Exhaust the stream before publishing anything so the checksum has passed.
+  for await (const row of streamRows(page, selection, slices, "partially_effective")) result = reviewedArticles(row);
+  return result;
+}
+
+let reviewed: Promise<Part[]> | undefined;
+function loadReviewed() {
+  return reviewed ??= readReviewed().catch(() => {
+    // Missing or damaged upload must not take the rest of the catalog offline.
+    console.warn("[LegalSeed] Cannot verify reviewed articles from shard 109");
+    setTimeout(() => { reviewed = undefined; }, 30000).unref();
+    return [];
+  });
 }
 
 const batchSize = 50;
@@ -202,6 +250,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   if (target.ids && !target.ids.length) return [];
   // Each source owns the contiguous _id range "id:0" ... "id:N".
   const cursor = parts().find({
+    status: { $ne: "partially_effective" },
     ...(target.ids ? { $and: [{ $or: target.ids.map(id => ({ _id: { $gte: id + ":", $lt: id + ";" } })) }] }
       : { $text: { $search: target.anchor ?? query } }),
     ...(target.articles && { article: { $in: target.articles } }),
@@ -211,6 +260,16 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     ...(filters.authority && { issuingAuthority: literal(filters.authority) }),
   }, { promoteBuffers: true, maxTimeMS: 4000 });
   const rows = await cursor.limit(target.ids && !target.terms ? 3000 : 300).toArray();
+  if (target.ids?.includes(labourReview.id) && target.articles?.length && day <= new Date().toISOString().slice(0, 10)) {
+    const supplement = await loadReviewed();
+    for (const part of supplement) {
+      if (part.effectiveDate > day || !part.article || !target.articles.includes(part.article)) continue;
+      if (filters.jurisdiction && filters.jurisdiction !== part.jurisdiction) continue;
+      if (filters.field && !literal(filters.field).test(part.field)) continue;
+      if (filters.authority && !literal(filters.authority).test(part.issuingAuthority)) continue;
+      rows.push(part);
+    }
+  }
   if (!rows.length) return [];
   const ids = [...new Set(rows.map(r => r.id))];
   const newer = await LegalDocumentModel.find({ companyCode: { $in: ids.map(id => "@APIBOX:" + id) }, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
@@ -266,6 +325,11 @@ async function buildCatalog() {
     published.push({ id, symbol: row.symbol, title: row.title, issuingAuthority: row.issuingAuthority,
       field: row.field || "", effectiveDate: row.effectiveDate?.toISOString().slice(0, 10) || "",
       sourceUrl: row.sourceUrl || "", status: row.status, jurisdiction: row.jurisdiction });
+  }
+  const supplement = job && !blocked.has(labourReview.id) ? await loadReviewed() : [];
+  if (supplement.length) {
+    const { id, symbol, title, issuingAuthority, field, effectiveDate, sourceUrl, status, jurisdiction } = supplement[0];
+    published.unshift({ id, symbol, title, issuingAuthority, field, effectiveDate, sourceUrl, status, jurisdiction });
   }
   const rows = mergeCatalog(seed, published, blocked);
   return { rows, health: { documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
