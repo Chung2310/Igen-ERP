@@ -5,7 +5,7 @@ import { choiceReplyIntent, confirmsPreview, productTemplateReply } from "./assi
 import { assistantRegenerationIndex, assistantRegenerationTarget, replaceAssistantAnswer } from "../../shared/assistant-regeneration";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
-import { Scale, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
+import { Check, Scale, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
 import { GlobalSidebarSearch } from "./GlobalSidebarSearch";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
 import { pollAssistantTurnStatus, runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
@@ -489,6 +489,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
   const [legalConversation, setLegalConversation] = useState<string | null>(null);
   const canAskLegal = assistantMode === "qa" && !quotationOnly && Boolean(isModuleEnabled?.("legal-reference") && hasPermission?.("legal-reference:read"));
+  const legalStatusId = useId();
   const legalMode = canAskLegal && legalConversation === conversationId;
   const [isViewingHistory, setIsViewingHistory] = useState(Boolean(initialConversationId));
   const [conversations, setConversations] = useState<AssistantConversationSummary[]>([]);
@@ -2031,6 +2032,11 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const hasPlaceholderHighlights = assistantMode === "qa" && hasSquareBracketPlaceholders(input);
     const showChatComposerActions = mode === "standalone" && assistantMode === "qa";
     const currentAttachmentName = attachment?.fileName || fileAttachment?.name || "";
+    const legalDisabledReason = isReadingAttachment ? "Đang đọc tệp…"
+      : currentAttachmentName || imageAttachments.length ? "Gỡ tệp để bật tra cứu pháp luật."
+      : isLoading ? "Đang xử lý yêu cầu…"
+      : retryRef.current ? "Kiểm tra lại yêu cầu trước khi đổi chế độ."
+      : "";
     const isVideoAttachment = Boolean(fileAttachment && /\.(?:mp4|mov|webm|m4v)$/i.test(fileAttachment.name));
     const attachmentPreviewUrl = fileAttachment && attachmentPreview?.file === fileAttachment ? attachmentPreview.url : null;
     const attachmentAccept = ".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" + (assistantMode === "qa" ? ",.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,.mp4,.mov,.webm,.m4v,application/pdf,image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm" : ",.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp");
@@ -2124,18 +2130,19 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
           </details>}
         </div>}
         {canAskLegal && <div className="flex w-full flex-wrap items-center gap-2">
-          <button type="button" aria-pressed={legalMode} disabled={isLoading || Boolean(retryRef.current) || Boolean(currentAttachmentName) || imageAttachments.length > 0 || isReadingAttachment}
+          <button type="button" aria-pressed={legalMode} aria-describedby={legalStatusId} disabled={Boolean(legalDisabledReason)}
             onClick={() => {
               setDeepResearchEnabled(false);
               setLegalConversation(legalMode ? null : conversationId);
               inputRef.current?.focus();
             }}
-            className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50",
+            className={cn("assistant-legal-toggle inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50",
               legalMode ? "bg-primary text-on-primary" : "bg-surface-container-low text-on-surface-variant hover:text-primary", focusClass)}>
-            <Scale className="size-4" aria-hidden="true" />Hỏi về pháp luật
+            {legalMode ? <Check className="size-4" aria-hidden="true" /> : <Scale className="size-4" aria-hidden="true" />}
+            Hỏi về pháp luật
           </button>
-          <span role="status" className="text-pretty text-xs text-on-surface-variant">
-            {legalMode ? "Tra cứu kho chung và văn bản riêng của doanh nghiệp." : currentAttachmentName || imageAttachments.length ? "Gỡ tệp để bật tra cứu pháp luật." : ""}
+          <span id={legalStatusId} role="status" className="text-pretty text-xs text-on-surface-variant">
+            {legalDisabledReason || (legalMode ? "Đang bật tra cứu kho pháp luật dùng chung." : "")}
           </span>
         </div>}
         {attachmentError && <p id="erp-chatbot-file-error" role="alert" className="text-pretty text-sm text-error">{attachmentError}</p>}
