@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { findLegalMatches } from "../router";
+import { naturalTarget, naturalRelevance } from "./legal-natural";
 import { sharedCatalog } from "./legal-seed";
 
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
@@ -52,4 +53,53 @@ it("does not cite another source when the requested law, date or article is unav
 it("keeps the source but switches article in a follow-up", async () => {
   const hits = await findLegalMatches("Câu hỏi trước: Điều 117 của 91/2015/QH13\nCâu hỏi tiếp: Còn Điều 118?", date, {});
   expect(hits).toMatchObject([{ article: "Điều 118", symbol: "91/2015/QH13" }]);
+});
+
+it("ranks the regional wage table from the central APIBox update and ignores the replaced ZIP copy", async () => {
+  const db = mongoose.connection.db!;
+  const companyCode = "@APIBOX:183939";
+  const documentId = new mongoose.Types.ObjectId();
+  const versionId = new mongoose.Types.ObjectId();
+  const effectiveFrom = new Date("2026-01-01");
+  const sourceUrl = "https://example.org/183939";
+  await db.collection("legalreferencedocuments").insertOne({
+    _id: documentId, companyCode, sourceSystem: "apibox", sourceDocumentId: "183939",
+    symbol: "293/2025/NĐ-CP", title: "Nghị định số 293/2025/NĐ-CP Quy định mức lương tối thiểu",
+    jurisdiction: "central", status: "effective", issuingAuthority: "Chính phủ", currentVersionId: versionId, effectiveDate: effectiveFrom,
+  });
+  await db.collection("legalreferenceversions").insertOne({
+    _id: versionId, companyCode, documentId, versionNumber: 1, extractionStatus: "indexed", lifecycleStatus: "current", effectiveFrom,
+  });
+  const base = { companyCode, documentId, versionId, publicApiBoxId: "183939", status: "effective", effectiveFrom, sourceUrl };
+  await db.collection("legalreferencechunks").insertMany([
+    { ...base, chunkIndex: 0, article: "Điều 1", text: "Phạm vi điều chỉnh mức lương tối thiểu vùng I năm 2026" },
+    { ...base, chunkIndex: 1, article: "Điều 3", clause: "1", text: "Mức lương tối thiểu tháng và giờ. Vùng I 5.310.000 25.500" },
+  ]);
+  await db.collection<{ _id: string; id: string; effectiveDate: string; text: string }>("legal_seed_20260723")
+    .insertOne({ _id: "183939:0", id: "183939", effectiveDate: "2026-01-01", text: "Lương tối thiểu từ ZIP" });
+  for (const question of ["Mức lương tối thiểu vùng I năm 2026 là bao nhiêu?", "luong toi thieu vung 1"]) {
+    const hits = await findLegalMatches(question, date, {});
+    expect(hits[0]).toMatchObject({ symbol: "293/2025/NĐ-CP", article: "Điều 3", clause: "1", sourceUrl });
+    expect(hits.every(hit => hit.sourceUrl === sourceUrl)).toBe(true);
+  }
+  expect(await findLegalMatches("Lương tối thiểu vùng I", date, { jurisdiction: "local" })).toEqual([]);
+});
+
+it("does not substitute sector allowances for general annual leave when the code is absent", async () => {
+  expect(await findLegalMatches("Nhân viên văn phòng làm đủ 12 tháng được nghỉ phép năm bao nhiêu ngày?", date, {})).toEqual([]);
+});
+
+it("narrows other topics by title, effective date and agency, without relying on document numbers", () => {
+  const row = { id: "1", title: "Bảo hiểm xã hội", effectiveDate: "2024-01-01",
+    status: "effective", field: "", jurisdiction: "central", issuingAuthority: "Quốc hội" };
+  const rows = [{ ...row, id: "2", effectiveDate: "2027-01-01" }, { ...row, id: "3", issuingAuthority: "Khác" }, row];
+  const target = naturalTarget("Cho tôi hỏi về bảo hiểm xã hội", rows, date, { authority: "Quốc hội" });
+  expect(target.ids).toEqual(["1"]);
+  expect(naturalRelevance(target, "Thời gian đóng bảo hiểm xã hội", row.title)).toBeGreaterThan(0);
+  expect(naturalRelevance(target, "Nội dung khác", row.title)).toBeLessThan(0);
+});
+
+it("bounds body-only search and handles a missing topic without querying every word", () => {
+  expect(naturalTarget("tôi được nghỉ thai sản bao nhiêu ngày?", [], date, {}).anchor).toBe("nghỉ");
+  expect(naturalTarget("tôi được bao nhiêu?", [], date, {}).ids).toEqual([]);
 });
