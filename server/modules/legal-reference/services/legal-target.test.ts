@@ -2,7 +2,7 @@ import { parseReference, resolveReference } from "./legal-target";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { findLegalMatches, legalSourceContext } from "../router";
+import { findLegalMatches, legalAnswerSources, legalSourceContext } from "../router";
 import { naturalTarget, naturalRelevance } from "./legal-natural";
 import { sharedCatalog } from "./legal-seed";
 
@@ -301,4 +301,18 @@ it("disambiguates by title and published URL without treating title text as anot
   expect(lookup("Điều 2 tại https://example.org/unknown").ids).toEqual([]);
   expect(lookup("Điều 2 của 22/QĐ-UB tại https://example.org/Ab").ids).toEqual([]);
   expect(lookup("Điều 2 tại https://example.org/Ab và https://example.org/ab").ids).toEqual([]);
+});
+
+it("keeps all 11 short fragments of a targeted article while bounding broad or large answers", async () => {
+  const [sample] = await findLegalMatches("Điều 117 của 91/2015/QH13", date, {});
+  const query = "Điều 2 của văn bản tại https://example.org/187281 quy định nội dung gì?";
+  const matches = ["7", "8", "3", "", "4", "3", "3", "6", "1", "5", "2"].map(clause => ({
+    ...sample, clause, article: "Điều 2", symbol: "106/2025/TT-BCA", sourceUrl: "https://example.org/187281",
+  }));
+  const sources = legalAnswerSources(query, matches);
+  expect(sources.map(s => s.clause)).toEqual(matches.map(m => m.clause));
+  expect(sources[10].citation).toBe("[11]");
+  expect(legalAnswerSources("Đối tượng áp dụng?", matches)).toHaveLength(8);
+  expect(legalAnswerSources(query, [...matches, sample])).toHaveLength(8);
+  expect(legalAnswerSources(query, matches.map(m => ({ ...m, text: "x".repeat(3000) })))).toHaveLength(8);
 });
