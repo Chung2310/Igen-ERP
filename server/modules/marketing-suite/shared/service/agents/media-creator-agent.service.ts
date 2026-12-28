@@ -8,7 +8,7 @@ import { submitStudioVideoGeneration, getStudioVideoJobStatus, fetchStudioVideoB
 import { captureStudioVideoLastFrame, mergeStudioVideoJobs } from "../../../../../assistant/studio-video-merge";
 import { videoParts } from "../../../campaign/service/campaign-video-script";
 import { cloudinaryService } from "../cloudinary.service";
-import { activeLogo } from "../../../knowledge/service/company-logo";
+import { campaignMediaBrand } from "../../../campaign/service/campaign-media-brand";
 import { campaignFont } from "../../../knowledge/service/company-font";
 import { drawCampaignTitle } from "../../../campaign/service/campaign-image-title";
 import { readImageBuffer } from "../gemini/core";
@@ -60,6 +60,7 @@ export class MediaCreatorAgentService {
       const special = config?.tool === "ai-presenter" || config?.tool === "image-motion" || config?.tool === "long-to-short" ? config : undefined;
       const tools = special && await import("../../../campaign/service/campaign-studio-tools");
       if (!special && !prompt) throw new Error("Thiếu mô tả để tạo video AI.");
+      const brand = await campaignMediaBrand(slot);
       // Studio bills submission. Resume the same job after a worker restart or transient download error.
       let rendered: Buffer | undefined;
       let remoteUrl: string | undefined;
@@ -83,7 +84,9 @@ export class MediaCreatorAgentService {
       };
       if (special && tools) {
         if (!content.studioVideoJobId) {
-          content.studioVideoJobId = await tools.submitVideo(special, campaign.createdBy, campaign.companyCode);
+          const request = special.tool === "image-motion"
+            ? { ...special, prompt: brand.prompt(special.prompt || "", 2500).trim() || undefined } : special;
+          content.studioVideoJobId = await tools.submitVideo(request, campaign.createdBy, campaign.companyCode);
           await content.save();
         }
         if (special.tool !== "ai-presenter") {
@@ -119,7 +122,7 @@ export class MediaCreatorAgentService {
               ...continuation,
               ...(inputs.length && { referenceImages: inputs.filter(item => item.kind === "image").map(item => item.dataUrl),
                 referenceVideos: inputs.filter(item => item.kind === "video").map(item => item.dataUrl) }),
-              prompt: direction ? prompt!.slice(0, 9999 - direction.length) + "\n" + direction : prompt!,
+              prompt: brand.prompt(prompt!, 10000, direction),
               aspectRatio, resolution, duration: part.duration, ...(plan && { modelId: plan.model }),
             });
             ids.push(job.jobId);
@@ -134,7 +137,7 @@ export class MediaCreatorAgentService {
       }
       const jobId = content.studioVideoJobId!;
       if (special && !remoteUrl?.startsWith("https://")) throw new Error("Không nhận được liên kết video.");
-      const logo = await activeLogo(slot.companyCode);
+      const { logo } = brand;
       const url = remoteUrl ? await cloudinaryService.uploadMedia(remoteUrl, "igen_erp/marketing/video", logo)
         : await cloudinaryService.uploadMediaBuffer(rendered!, "igen_erp/marketing/video", `studio_${slot._id}`, logo);
       if (!/^https:\/\//i.test(url)) throw new Error("Không lưu được video AI.");
@@ -167,19 +170,22 @@ export class MediaCreatorAgentService {
       const imageCost = (plan?.count ?? 1) * (isBudget ? API_COSTS.CAMPAIGN_IMAGE_BUDGET : API_COSTS.CAMPAIGN_IMAGE_PREMIUM);
       const title = content.title?.trim();
       const font = title && !custom && plan?.tool !== "infographic" ? await campaignFont(slot.companyCode, "image") : null;
-      const logo = await activeLogo(slot.companyCode);
+      const brand = await campaignMediaBrand(slot);
+      const { logo } = brand;
 
       try {
         // Check balance first
         await walletService.checkBalance(campaign.createdBy, imageCost);
 
         const images = custom
-          ? [await (await import("../../../campaign/service/campaign-studio-tools")).processImage({ ...custom, prompt: slot.studioImagePrompt?.trim() || custom.prompt }, campaign.createdBy, campaign.companyCode)]
+          ? [await (await import("../../../campaign/service/campaign-studio-tools")).processImage({ ...custom,
+            prompt: brand.prompt(slot.studioImagePrompt?.trim() || custom.prompt || "", 2000).trim() || undefined,
+          }, campaign.createdBy, campaign.companyCode)]
           : (await generateStudioImages({
           ...(plan?.refs?.length && { referenceImage: (await refs())[0].dataUrl }),
-          prompt: plan?.tool === "infographic"
+          prompt: brand.prompt(plan?.tool === "infographic"
             ? [plan.instruction?.split("Nội dung: ")[0] || "Thiết kế infographic theo bố cục " + (plan.layout || "tự động") + ". Giữ đúng dữ kiện, không tự thêm số liệu.", prompt].join("\n")
-            : font ? prompt + "\nKhông vẽ chữ. Chừa khoảng trống ở phần dưới ảnh để ghép tiêu đề." : prompt!,
+            : prompt!, 2000, font ? "Không vẽ chữ. Chừa khoảng trống ở phần dưới ảnh để ghép tiêu đề." : ""),
           aspectRatio: plan?.ratio || campaign.studioImageRatio || "1:1", count: plan?.count ?? 1,
           ...(plan && { tier: plan.tier }),
         })).images;

@@ -64,12 +64,12 @@ export class PublisherAgentService {
     }
 
     // 3. Final media/caption invariant before every platform publish.
-    await assertCampaignMediaReady({ campaign, slot, content });
+    const zaloImagesToCheck = await assertCampaignMediaReady({ campaign, slot, content });
 
     const targetIntegrationIds = resolveSlotTargetIntegrationIds(slot, campaign);
     if (slot.platform === "Zalo") {
       const { publishArticles } = await import("../../../campaign/service/zalo-article.service");
-      const postId = await publishArticles(slot.companyCode, String(slot._id), targetIntegrationIds, content);
+      const postId = await publishArticles(slot.companyCode, String(slot._id), targetIntegrationIds, content, zaloImagesToCheck);
       await MarketingContentModel.updateOne({ _id: content._id, companyCode: slot.companyCode },
         { $set: { status: "published", publishedAt: new Date(), zaloArticleId: postId } });
       return { status: "published", postId };

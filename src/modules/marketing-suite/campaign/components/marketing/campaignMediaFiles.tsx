@@ -17,7 +17,7 @@ export async function studioFile({ kind, url }: StudioPostResult, zalo: boolean)
   const mime = blob.type.split(';')[0];
   const ext = extensions[mime];
   if (!ext || !mime.startsWith(kind + '/')) throw new Error('Định dạng tệp không được hỗ trợ.');
-  if (zalo && blob.size > 1024 * 1024) throw new Error('Ảnh Zalo OA cần có dung lượng tối đa 1 MB.');
+  if (zalo && kind !== 'image') throw new Error('Zalo OA chỉ dùng ảnh.');
   const name = 'AI Studio.' + ext;
   const localFile = new File([blob], name, { type: mime });
   validateEditorMediaMetadata(localFile);

@@ -111,6 +111,26 @@ it('starts a new campaign from beside History and focuses the empty prompt', asy
   expect(screen.queryByText('Chiến dịch mới')).toBeNull();
 });
 
+it('accepts a 20 MB Zalo image for posting without attaching it as an AI reference', async () => {
+  const { CampaignPostSource, sourceForPosting } = await import('./CampaignPostSource');
+  const change = vi.fn();
+  render(<ul><CampaignPostSource post={1} platform="Zalo" busy={false} change={change} className="" picker={() => null}>
+    Bài Zalo
+  </CampaignPostSource></ul>);
+  const input = screen.getByLabelText('Tệp gốc bài 1');
+  const file = new File(['image'], 'cover.png', { type: 'image/png' });
+  Object.defineProperty(file, 'size', { value: 20 * 1024 * 1024, configurable: true });
+  fireEvent.change(input, { target: { files: [file] } });
+  fireEvent.click(screen.getByText('Lưu tệp'));
+  await waitFor(() => expect(change).toHaveBeenCalledOnce());
+  const source = change.mock.calls[0][0];
+  expect(source.reference).toBeUndefined();
+  expect(sourceForPosting(source, 'Zalo')).toEqual([source]);
+  Object.defineProperty(file, 'size', { value: 20 * 1024 * 1024 + 1 });
+  fireEvent.change(input, { target: { files: [file] } });
+  expect(screen.getByRole('alert').textContent).toMatch(/20 ?MB/);
+});
+
 it('offers only connected Zalo OAs and sends the selected OA with image posts', async () => {
   getAccounts.mockResolvedValueOnce([
     { _id: 'oa1', platform: 'Zalo', isConnected: true, displayName: 'OA test' },

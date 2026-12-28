@@ -651,6 +651,7 @@ Yêu cầu:
 - Giữ nguyên scheduledDate, scheduledTime và channel của mỗi slot.
 - Chọn writingStyle riêng cho từng bài theo ngành, người đọc, mục tiêu, kênh, brief và chủ đề. Các lựa chọn: ${Object.keys(writingStyles).join(", ")}. Thay đổi phong cách giữa các bài, tham khảo recentStyles, không xoay vòng máy móc.
 - Mỗi slot gồm pillar, objective, topicBrief, mediaType và prompt cho AI Studio bằng tiếng Việt. Mỗi prompt dài tối đa 350 ký tự, dùng được độc lập, bám sát chủ đề riêng của bài và nhận diện thương hiệu trong brief. Không bịa thông tin, không chép lại caption.
+- Với ảnh và video, ghi rõ tên hoặc mã màu thương hiệu có trong brief cho nền và điểm nhấn, giữ màu thật của sản phẩm. Không tự đặt màu thương hiệu hoặc vẽ thêm logo. Logo doanh nghiệp được ghép riêng nếu đã bật.
 - Chỉ tạo một prompt theo studio.guidance của chính slot đó, đặt vào trường studio.field được chỉ định. Để trống trường còn lại.
 - Nếu studio là null hoặc guidance trống, để trống cả hai trường prompt. Không chuyển yêu cầu, số liệu hay chủ đề từ bài khác sang.
 - Khi có studio, mediaType là video nếu field là studioVideoPrompt, image nếu field là studioImagePrompt.
