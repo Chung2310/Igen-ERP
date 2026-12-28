@@ -17,11 +17,11 @@ describe("shared legal retrieval", () => {
     const records = [
       ["A", "uploaded", "", "Nghỉ phép riêng A"],
       ["B", "uploaded", "", "Nghỉ phép riêng B"],
-      ["B", "apibox", "99", "Nghỉ phép chung"],
+      ["@APIBOX:99", "apibox", "99", "Nghỉ phép chung"],
       ["C", "apibox", "99", "Nghỉ phép chung"],
       ["B", "apibox", "", "Nghỉ phép sửa riêng"],
-      ["B", "apibox", "77", "Nghỉ phép chưa hiệu lực"],
-      ["B", "apibox", "88", "Nghỉ phép chưa xác minh"],
+      ["@APIBOX:77", "apibox", "77", "Nghỉ phép chưa hiệu lực"],
+      ["@APIBOX:88", "apibox", "88", "Nghỉ phép chưa xác minh"],
     ];
     const chain = (values: unknown[]) => ({ select: () => ({ lean: () => values }) });
     data.documents.mockReturnValue(chain(records.map(([companyCode, sourceSystem, sourceDocumentId], i) => ({
@@ -35,9 +35,9 @@ describe("shared legal retrieval", () => {
     data.chunks.mockReturnValue({ sort: () => ({ limit: () => ({ lean: () => records.map(([companyCode, , publicApiBoxId, text], i) => ({
       companyCode, publicApiBoxId, text, documentId: i, versionId: "v" + i, chunkIndex: 0, status: "effective", sourceUrl: "https://apibox.io.vn/",
     })) }) }) });
-    const matches = await findLegalMatches("A", "Nghỉ phép", new Date("2026-01-01"), {});
-    expect(data.chunks).toHaveBeenCalledWith(expect.objectContaining({ $or: [{ companyCode: "A" }, { publicApiBoxId: { $exists: true } }] }));
-    expect(matches.map(match => match.text).sort()).toEqual(["Nghỉ phép chung", "Nghỉ phép riêng A"]);
+    const matches = await findLegalMatches("Nghỉ phép", new Date("2026-01-01"), {});
+    expect(data.chunks).toHaveBeenCalledWith(expect.objectContaining({ companyCode: /^@APIBOX:/, publicApiBoxId: { $exists: true } }));
+    expect(matches.map(match => match.text).sort()).toEqual(["Nghỉ phép chung"]);
     expect(matches.find(match => match.text === "Nghỉ phép chung")?.sourceUrl).toBe("https://apibox.io.vn/");
   });
 });

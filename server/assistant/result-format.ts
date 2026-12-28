@@ -263,7 +263,7 @@ function labelFor(operation: ResultOperation, key: string): string {
   }
   if (operation.id.startsWith("architect.") && key === "requirements") return "Yêu cầu thiết kế";
   if (operation.id.startsWith("legal.")) {
-    const legalLabels: Record<string, string> = { documents: "Số văn bản", chunks: "Số đoạn nội dung", pendingReviews: "Số mục chờ rà soát", latestDownloadAt: "Lần tải gần nhất", syncConfigured: "Đã cấu hình nguồn", citation: "Trích dẫn", answer: "Nội dung trả lời", sources: "Nguồn tham khảo", query: "Nội dung tra cứu" };
+    const legalLabels: Record<string, string> = { documents: "Số văn bản", seedDocuments: "Số văn bản ban đầu", seedChunks: "Số đoạn ban đầu", citation: "Trích dẫn", answer: "Nội dung trả lời", sources: "Nguồn tham khảo", query: "Nội dung tra cứu" };
     if (legalLabels[key]) return legalLabels[key];
   }
   if (operation.id === "payroll.run.complaints.list") {

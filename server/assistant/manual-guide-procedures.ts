@@ -295,9 +295,6 @@ export const MANUAL_PROCEDURES: ManualProcedure[] = [
   procedure("knowledge-delete", "DELETE", /^\/company-knowledge\/documents\/:id$/, "src/modules/marketing-suite/knowledge/pages/CompanyKnowledgePage.tsx", ["Xóa tài liệu"], [
     "Tìm đúng tài liệu trong Kho tri thức, kiểm tra tên và phạm vi sử dụng. Chọn Xóa tài liệu, đọc xác nhận rồi đồng ý khi thực sự muốn loại tài liệu khỏi kho.",
   ]),
-  procedure("legal-review-content", "POST", /^\/legal-reference\/review-queue\/:id\/content$/, "src/modules/legal-reference/LegalReferencePage.tsx", ["Cập nhật nội dung trích xuất"], [
-    "Mở đúng văn bản đang rà soát, tải bản gốc để đối chiếu phần trích xuất. Chỉnh nội dung theo bản gốc rồi chọn Cập nhật nội dung trích xuất.",
-  ]),
   ...([
     ["employees", /^\/auth\/users$/, hr + "OrgChartTab.tsx", "OrgChartTab", "nhân sự", "tên nhân sự, phòng ban và cấp quản lý"],
     ["departments", /^\/hr\/departments$/, hr + "HrDepartmentManager.tsx", "HrDepartmentManager", "phòng ban", "tên phòng ban và phòng ban cấp trên"],

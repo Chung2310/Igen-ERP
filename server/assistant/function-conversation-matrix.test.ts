@@ -58,7 +58,6 @@ const explanationProbeOperationIds = new Set([
   "chat.room.transfer-admin",
   "company-knowledge.documents.scopes.update",
   "customer.update",
-  "legal.review.decision",
   "marketing.holiday-campaign.enabled.update",
   "omni-inbox.leads.link-student",
   "resource.google-drive.move",
