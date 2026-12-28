@@ -223,3 +223,44 @@ it("does not combine a resolution with a code bearing the same number", async ()
   expect(await findLegalMatches("Điều 1 Bộ luật Dân sự 91/2015/QH13", date, {}))
     .toMatchObject([{ sourceUrl: "https://example.org/95942" }]);
 });
+
+it.each([
+  ["30c/NQ-CP", "30c/NQ-CP"],
+  ["168-CP", "168-CP"],
+  ["4570/QĐ.UB", "4570/QĐ.UB"],
+  ["83/2001/QĐ-BTC", "83/2001/QÐ-BTC"],
+  ["211/2013/TT - BTC", "211/2013/TT-BTC"],
+  ["24/2025/NQ-HĐND", "Số: 24/2025/NQ-HĐND"],
+  ["32/2025/QĐ-UBND", "'32/2025/QĐ-UBND"],
+  ["01a/2007/QĐ-UBND", "01a/2007/QĐ-UBND"],
+  ["202 TC/QÐ/TCCB", "202 TC/QÐ/TCCB"],
+  ["03/2013/QĐ-UBND(9)", "03/2013/QĐ-UBND (9)"],
+])("keeps the complete legacy citation %s", (query, symbol) => {
+  const row = { id: "1", symbol, issuingAuthority: "Cơ quan", title: "", jurisdiction: "central" };
+  const ref = parseReference("Điều 3 của " + query + " quy định gì?");
+  expect(resolveReference(ref, [row, { ...row, id: "2", symbol: "03/2013/QĐ-UBND" }]))
+    .toEqual({ ids: ["1"], articles: ["Điều 3"] });
+});
+
+it("does not turn dates or numeric ranges into legal document symbols", () => {
+  expect(parseReference("Từ 01/07/2026, lao động làm 5-6 ngày/tuần?").symbols).toEqual([]);
+  expect(parseReference("3019/QĐ-UB quy định phí 30.000đ/xét nghiệm").symbols).toEqual(["3019/qd-ub"]);
+  expect(parseReference("91/2015/QH13 - Điều 117").symbols).toEqual(["91/2015/qh13"]);
+});
+
+it("prefers the complete issuer to a generic label without choosing between different provinces", () => {
+  const base = { id: "1", symbol: "52/2026/QĐ-UBND", issuingAuthority: "UBND tỉnh", title: "", jurisdiction: "local" };
+  const rows = [base, { ...base, id: "2", issuingAuthority: "UBND tỉnh Hà Tĩnh" },
+    { ...base, id: "3", issuingAuthority: "UBND tỉnh Quảng Trị" }];
+  const q = "Điều 1 của 52/2026/QĐ-UBND do UBND tỉnh Hà Tĩnh ban hành";
+  expect(resolveReference(parseReference(q), rows, q).ids).toEqual(["2"]);
+  expect(resolveReference(parseReference(q), rows, q + " và UBND tỉnh Quảng Trị").ambiguous).toBe(true);
+});
+
+it("keeps the entire labelled symbol when a shorter document also exists", () => {
+  const q = "Điều 1 của văn bản số 08/2019/QĐ-UBND (lần 2) do UBND tỉnh Khánh Hòa ban hành";
+  const row = { id: "first", symbol: "08/2019/QĐ-UBND", issuingAuthority: "UBND tỉnh Khánh Hòa", title: "", jurisdiction: "local" };
+  expect(resolveReference(parseReference(q), [row], q).ids).toEqual([]);
+  expect(resolveReference(parseReference(q), [row, { ...row, id: "second", symbol: row.symbol + " (lần 2)" }], q).ids).toEqual(["second"]);
+  expect(parseReference("Số 168-CP ngày 01/04/1970 do Chính phủ ban hành").symbols).toEqual(["168-cp"]);
+});
