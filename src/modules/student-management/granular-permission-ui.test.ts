@@ -3,6 +3,10 @@ import fs from "node:fs";
 import test from "node:test";
 import { getAllowedStudentTabSlugs } from "./studentTabPermissions";
 
+test("customer services are no longer a standalone management tab", () => {
+  assert.ok(!getAllowedStudentTabSlugs(["people:manage"], "customer").includes("khoa-hoc"));
+});
+
 test("umbrella read keeps all operational tabs visible", () => {
   const tabs = getAllowedStudentTabSlugs(["people:read"], "student");
   assert.deepEqual(tabs, ["khoa-hoc", "lop-hoc", "chat-luong-hoc-vien", "lo-trinh-va-cho-lop", "bao-luu-hoc-lai", "hoc-vien", "hoc-phi", "lich-thi", "phong-hoc", "tai-nguyen"]);

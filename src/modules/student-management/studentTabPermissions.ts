@@ -31,6 +31,7 @@ export function getAllowedStudentTabSlugs(
       "tai-nguyen",
     ].includes(slug)) return [];
     if (preset !== "student" && ["lop-hoc", "chat-luong-hoc-vien", "lo-trinh-va-cho-lop", "hoc-phi", "lich-thi", "tai-nguyen", "phong-hoc"].includes(slug)) return [];
+    if (preset === "customer" && slug === "khoa-hoc") return [];
     const effectiveArea = preset === "worker" && slug === "khoa-hoc" ? "batch" : area;
     return effectiveArea && canReadStudentArea(permissions, effectiveArea) ? [slug] : [];
   });

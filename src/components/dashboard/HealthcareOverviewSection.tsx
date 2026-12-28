@@ -464,7 +464,7 @@ function HealthcareOverviewContent({
   const visitsHref = healthcareHref({ tab: "visits" }, branchId);
   const appointmentsHref = healthcareHref({ tab: "appointments" }, branchId);
   const careHref = healthcareHref({ tab: "care" }, branchId);
-  const suppliesHref = healthcareHref({ tab: "supplies" }, branchId);
+  const suppliesHref = "/kho-san-pham?sub=vat-tu-y-te";
   const equipmentHref = healthcareHref({ tab: "equipment" }, branchId);
 
   const detailStrip = data && analytics

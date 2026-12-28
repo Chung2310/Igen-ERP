@@ -8,10 +8,13 @@ import { retailReportsApi } from "../modules/retail/api/retailReports.api";
 vi.mock("../modules/retail/api/retailReports.api", () => ({ retailReportsApi: { serviceForecast: vi.fn() } }));
 import type { CatalogWorkspaceSettings } from "../../shared/inventory/catalog-workspace";
 
+const legacy = vi.hoisted(() => ({ enabled: false, allowed: false }));
+vi.mock("../modules/student-management/hooks/useEntityLabel", () => ({ useEntityLabel: () => ({ preset: "customer", loading: false }) }));
+vi.mock("../modules/student-management/pages/Courses/CoursesPage", () => ({ CoursesPage: ({canManage}: {canManage: boolean}) => <p>{canManage ? "Chỉnh sửa" : "Tra cứu dịch vụ"}</p> }));
 const prices = vi.hoisted(() => ({ enabled: false }));
 vi.mock("../modules/quotation/InventoryPriceBook", () => ({ default: () => <div>Quản lý đơn giá theo SKU</div> }));
 vi.mock("../context/AuthContext", () => ({
-  useAuth: () => ({ user: { uid: "admin-1" }, userProfile: { role: "admin", enabledModules: prices.enabled ? ["inventory", "quotation"] : ["inventory"], canUseAdvancedFeatures: prices.enabled }, hasPermission: () => true }),
+  useAuth: () => ({ user: { uid: "admin-1" }, userProfile: { role: "admin", permissions: legacy.allowed ? ["people:read"] : [], enabledModules: legacy.enabled ? ["inventory", "student"] : prices.enabled ? ["inventory", "quotation"] : ["inventory"], canUseAdvancedFeatures: prices.enabled }, hasPermission: () => true }),
 }));
 
 vi.mock("../context/BranchContext", () => ({
@@ -50,10 +53,25 @@ import InventoryTab from "./InventoryTab";
 
 describe("InventoryTab navigation standardization", () => {
   afterEach(() => {
+    legacy.enabled = legacy.allowed = false;
     prices.enabled = false;
     cleanup();
     vi.clearAllMocks();
     window.history.replaceState(null, "", "/");
+  });
+
+  it.each([true, false])("checks legacy service permissions on direct access (%s)", async allowed => {
+    legacy.enabled = true;
+    legacy.allowed = allowed;
+    window.history.replaceState(null, "", "/kho-san-pham?sub=dich-vu-cu");
+    vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "services", configured: true, hasSerial: false });
+    render(<InventoryTab />);
+    if (allowed) expect(await screen.findByText("Tra cứu dịch vụ")).toBeTruthy();
+    else {
+      await waitFor(() => expect(window.location.search).not.toContain("dich-vu-cu"));
+      expect(screen.queryByRole("button", {name: "Dịch vụ cũ"})).toBeNull();
+      expect(screen.queryByText("Tra cứu dịch vụ")).toBeNull();
+    }
   });
 
   it("opens the price book in Inventory even for service businesses", async () => {

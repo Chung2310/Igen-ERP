@@ -12,7 +12,6 @@ const tabs = [
   ["supplies", "Vật tư"],
   ["transactions", "Nhập / Xuất kho"],
   ["suppliers", "Nhà cung cấp"],
-  ["warehouses", "Kho lưu trữ"],
   ["categories", "Phân loại"],
   ["balances", "Tồn theo lô"],
   ["catalog", "Đơn vị quy đổi"],
@@ -21,17 +20,14 @@ const tabs = [
 export default function SupplyWorkspace({
   branchId,
   hasPermission,
-  inInventory = false,
 }: {
-  inInventory?: boolean;
   branchId: string;
   hasPermission: (code: string) => boolean;
 }) {
   const api = useMemo(() => healthcareApi(branchId), [branchId]);
-  const visibleTabs = inInventory ? tabs.filter(([key]) => key !== "warehouses") : tabs;
   const [active, setActive] = useState(() => {
     const value = new URLSearchParams(location.search).get("section");
-    return visibleTabs.some(([key]) => key === value) ? value! : "supplies";
+    return tabs.some(([key]) => key === value) ? value! : "supplies";
   });
   const [version, setVersion] = useState(0);
   const canManage = hasPermission("healthcare:manage");
@@ -51,7 +47,7 @@ export default function SupplyWorkspace({
           aria-label="Điều hướng quản lý vật tư"
           className="flex min-w-0 shrink-0 gap-1 overflow-x-auto border-b border-outline-variant"
         >
-          {visibleTabs.map(([key, label]) => {
+          {tabs.map(([key, label]) => {
             const isActive = key === active;
             return (
               <button
@@ -99,7 +95,7 @@ export default function SupplyWorkspace({
           />
         )}
         {active === "catalog" && <SupplyProfiles api={api} canManage={canManage} />}
-        {["suppliers", "warehouses", "categories"].includes(active) && (
+        {["suppliers", "categories"].includes(active) && (
           <DirectoryPage
             key={active}
             api={api}

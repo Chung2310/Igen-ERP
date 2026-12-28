@@ -525,9 +525,9 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
               >
                 {copy.categoryManagerButton}
               </button>
-              <ErpPrimaryButton onClick={() => setShowAddModal(true)}>
+              {entityLabel.preset !== "customer" && <ErpPrimaryButton onClick={() => setShowAddModal(true)}>
                 {copy.addButton}
-              </ErpPrimaryButton>
+              </ErpPrimaryButton>}
             </div>
           ) : null}
         </div>
@@ -537,7 +537,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
         <ErpLoadingState message={copy.loadingMessage} />
       ) : filteredCourses.length === 0 ? (
         <section aria-label={copy.emptyTitle}>
-          <ErpEmptyState illustration="course" title={copy.emptyTitle} subtitle={copy.emptySubtitle} />
+          <ErpEmptyState illustration="course" title={copy.emptyTitle} subtitle={entityLabel.preset === "customer" ? "Khai báo dịch vụ mới trong danh mục chung của Kho & Sản phẩm." : copy.emptySubtitle} />
         </section>
       ) : viewMode === 'grid' ? (
         <div className="space-y-3">
@@ -572,7 +572,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
 
                 <div className={cn('mt-2.5 flex flex-wrap items-center justify-end gap-1 border-t pt-2.5', darkMode ? 'border-slate-800/30' : 'border-[#E8F0F6]')}>
                   <div className="flex items-center gap-1">
-                    <button
+                    {canManage && <><button
                       onClick={() => handleToggleStatus(course)}
                       title={course.status === ACTIVE_COURSE_STATUS ? copy.pauseTitle : copy.resumeTitle}
                       className={cn(
@@ -585,7 +585,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
                       {course.status === ACTIVE_COURSE_STATUS
                         ? <><Pause className="size-3.5 shrink-0" /> Tạm dừng</>
                         : <><Play className="size-3.5 shrink-0" /> Kích hoạt</>}
-                    </button>
+                    </button></>}
                     <button
                       onClick={() => setViewingCourse(course)}
                       title="Xem chi tiết"
@@ -593,7 +593,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
                     >
                       <Eye className="size-3.5 text-on-surface" />
                     </button>
-                    <button
+                    {canManage && <><button
                       onClick={() => setEditingCourse(course)}
                       title={copy.editTitle}
                       className="cursor-pointer rounded-lg border border-outline-variant bg-surface-container-lowest p-1 text-on-surface hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
@@ -606,7 +606,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
                       className="cursor-pointer rounded-lg border border-outline-variant bg-surface-container-lowest p-1 text-on-surface hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                     >
                       <Trash2 className="size-3.5 text-on-surface" />
-                    </button>
+                    </button></>}
                   </div>
                 </div>
               </div>
@@ -647,7 +647,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
                     </td>
                     <td className="py-2 px-4">
                       <div className="flex items-center gap-1.5">
-                        <button
+                        {canManage && <><button
                           onClick={() => handleToggleStatus(course)}
                           title={course.status === ACTIVE_COURSE_STATUS ? copy.pauseTitle : copy.resumeTitle}
                           aria-label={course.status === ACTIVE_COURSE_STATUS ? copy.pauseTitle : copy.resumeTitle}
@@ -659,7 +659,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
                           )}
                         >
                           {course.status === ACTIVE_COURSE_STATUS ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                        </button>
+                        </button></>}
                         <button
                           onClick={() => setViewingCourse(course)}
                           className={cn(
@@ -670,7 +670,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
                         >
                           <Eye className="h-4 w-4" />
                         </button>
-                        <button
+                        {canManage && <><button
                           onClick={() => setEditingCourse(course)}
                           className={cn(
                             'p-1.5 rounded-lg transition-all border cursor-pointer',
@@ -689,7 +689,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
                           title={copy.deleteTitle}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </button></>}
                       </div>
                     </td>
                   </tr>
@@ -1080,7 +1080,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
       <NoticeDialog message={validationNotice} onClose={() => setValidationNotice(null)} />
 
       {viewingCourse && (
-        <ErpModal title={`Chi tiết khóa học: ${viewingCourse.title}`} titleClassName="font-medium" onClose={() => setViewingCourse(null)}>
+        <ErpModal title={`Chi tiết ${entityLabel.preset === "customer" ? "dịch vụ" : "khóa học"}: ${viewingCourse.title}`} titleClassName="font-medium" onClose={() => setViewingCourse(null)}>
           <div className="space-y-4 text-slate-700 text-left">
             <div className="grid grid-cols-2 gap-4">
               <div>

@@ -68,6 +68,7 @@ export const INVENTORY_SUB_TAB_ROUTES: SubTabRouteMap<InventorySubTabType> = [
   { slug: "sua-chua", value: "SỬA CHỮA" as InventorySubTabType },
   { slug: "san-pham", value: "SẢN PHẨM" },
   { slug: "bang-gia", value: "BẢNG GIÁ" },
+  { slug: "dich-vu-cu", value: "DỊCH VỤ CŨ" },
   { slug: "vat-tu-y-te", value: "VẬT TƯ Y TẾ" },
   { slug: "kho-hang", value: "KHO HÀNG" },
   { slug: "nhap-hang", value: "NHẬP HÀNG" },

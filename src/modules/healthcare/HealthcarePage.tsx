@@ -1,5 +1,4 @@
 import { isModuleEnabled } from "../../config/modules";
-import SupplyWorkspace from "./logistics/SupplyWorkspace";
 import HealthcareSidebarIcon from "./HealthcareSidebarIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import LogisticsPage from "./logistics/LogisticsPage";
@@ -33,7 +32,6 @@ const sections = [
   { key: "care", label: "Chăm sóc" },
   { key: "settings", label: "Danh mục" },
   { key: "equipment", label: "Thiết bị" },
-  { key: "supplies", label: "Vật tư" },
 ] as const;
 type ListRow = Patient | Visit | Appointment | CareTask;
 type Withdrawal =
@@ -320,11 +318,13 @@ export function HealthcareWorkspace({ branchId, hasPermission, useInventory = fa
     <ModuleNavigation label="Nghiệp vụ y tế" activeValue={tab} className="mb-2 lg:mb-0" id="healthcare_sub_tabs_bar">
       {tabs.map(({ key, label }) => <ModuleNavigationButton key={key} active={tab === key} icon={<HealthcareSidebarIcon name={key} className="size-5" />} filledIcon={<HealthcareSidebarIcon name={key} className="size-5" />} preferProvidedIcon title={label} onClick={() => navigate(key)}>{label}</ModuleNavigationButton>)}
     </ModuleNavigation>
-    {tab === "supplies" && useInventory ? <div className={panelClass}>
+    {tab === "supplies" ? <div className={panelClass}>
       <p className="text-pretty text-sm text-on-surface-variant">Quản lý vật tư, nhập kho và cấp phát theo lô tại Kho &amp; Sản phẩm.</p>
+      {useInventory ? <>
       <a className={buttonClass} href="/kho-san-pham?sub=vat-tu-y-te">Mở vật tư y tế</a>
       <a className={buttonClass} href="/kho-san-pham?sub=vat-tu-y-te&section=transactions">Cấp phát theo lô</a>
-    </div> : tab === "supplies" ? <SupplyWorkspace key={branchId} branchId={branchId} hasPermission={hasPermission} /> : <LogisticsPage key={`${branchId}:${tab}`} kind={tab} branchId={branchId} hasPermission={hasPermission} />}
+      </> : <p role="status">Bạn cần quyền xem Kho &amp; Sản phẩm để mở vật tư y tế.</p>}
+    </div> : <LogisticsPage key={`${branchId}:${tab}`} kind={tab} branchId={branchId} hasPermission={hasPermission} />}
   </div>;
   const pageTitle = tab === "settings" ? "Danh mục y tế" : sections.find(section => section.key === tab)?.label;
   const createLabel = { patients: "Thêm bệnh nhân", visits: "Ghi lượt khám", appointments: "Đặt lịch hẹn", care: "Tạo việc chăm sóc", settings: "Thêm danh mục" };

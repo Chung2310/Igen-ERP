@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HealthcareWorkspace } from "../HealthcarePage";
+import SupplyWorkspace from "./SupplyWorkspace";
 import LogisticsPage from "./LogisticsPage";
 import SupplyDocumentEditor from "./SupplyDocumentEditor";
 import SupplyEditor from "./SupplyEditor";
@@ -76,10 +77,15 @@ it("opens equipment via healthcare navigation without loading patient data", asy
     false,
   );
   const navigation = screen.getByRole("navigation", { name: "Nghiệp vụ y tế" });
-  fireEvent.click(within(navigation).getByRole("button", { name: "Vật tư" }));
-  expect(
-    await screen.findByRole("navigation", { name: "Điều hướng quản lý vật tư" }),
-  ).toBeTruthy();
+  expect(within(navigation).queryByRole("button", { name: "Vật tư" })).toBeNull();
+});
+it("keeps lot operations in inventory without a separate warehouse directory", async () => {
+  stub();
+  window.history.replaceState(null, "", "/kho-san-pham?sub=vat-tu-y-te");
+  render(<SupplyWorkspace branchId="branch" hasPermission={() => true} />);
+  const menu = within(screen.getByRole("navigation", { name: "Điều hướng quản lý vật tư" }));
+  expect(menu.queryByRole("button", { name: "Kho lưu trữ" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Kho lưu trữ" })).toBeTruthy();
   expect(
     screen.queryByRole("heading", { name: "Quản lý Vật tư & Thiết bị tiêu hao" }),
   ).toBeNull();
@@ -87,25 +93,18 @@ it("opens equipment via healthcare navigation without loading patient data", asy
     "Vật tư",
     "Nhập / Xuất kho",
     "Nhà cung cấp",
-    "Kho lưu trữ",
     "Phân loại",
     "Tồn theo lô",
     "Đơn vị quy đổi",
   ])
-    expect(
-      within(
-        screen.getByRole("navigation", { name: "Điều hướng quản lý vật tư" }),
-      ).getByRole("button", {
-        name: label,
-      }),
-    ).toBeTruthy();
+    expect(menu.getByRole("button", { name: label })).toBeTruthy();
   expect(
-    screen.getByRole("button", { name: "+ Khai báo danh mục mới" }),
+    await screen.findByRole("button", { name: "+ Khai báo danh mục mới" }),
   ).toBeTruthy();
   expect(
     screen.getByRole("button", { name: "+ Nhập kho theo lô" }),
   ).toBeTruthy();
-  expect(window.location.search).toContain("vat-tu");
+  expect(window.location.search).toContain("vat-tu-y-te");
 });
 it("keeps creation and editing hidden for a reader", async () => {
   stub([row]);
