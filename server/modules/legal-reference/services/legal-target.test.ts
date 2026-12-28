@@ -21,6 +21,7 @@ beforeAll(async () => {
   await db.collection<typeof sample & { _id: string }>("legal_seed_20260723").insertMany([
     { ...sample, _id: "95942:0" },
     { ...sample, _id: "95942:1", article: "Điều 118" },
+    { ...sample, _id: "95942:2", article: "Điều 119", text: "Hình thức giao dịch dân sự" },
     { ...sample, _id: "959420:0", id: "959420", symbol: "Khác" },
   ]);
 }, 60000);
@@ -83,6 +84,28 @@ it("ranks the regional wage table from the central APIBox update and ignores the
     expect(hits.every(hit => hit.sourceUrl === sourceUrl)).toBe(true);
   }
   expect(await findLegalMatches("Lương tối thiểu vùng I", date, { jurisdiction: "local" })).toEqual([]);
+});
+
+it("keeps general civil questions on the relevant article and respects explicit references", async () => {
+  const question = "Một giao dịch dân sự có hiệu lực khi đáp ứng những điều kiện gì?";
+  for (const [q, article] of [[question, "Điều 117"], ["giao dich dan su bang loi noi co hop le khong", "Điều 119"],
+    ["Điều 118 " + question, "Điều 118"]]) {
+    expect(await findLegalMatches(q, date, {})).toMatchObject([{ article, symbol: "91/2015/QH13" }]);
+  }
+  expect(await findLegalMatches(question, date, { jurisdiction: "local" })).toEqual([]);
+});
+
+it.each([
+  ["Thời gian làm việc bình thường tối đa một ngày và một tuần là bao nhiêu?", ["Điều 105"]],
+  ["Người lao động kết hôn có được nghỉ hưởng lương không?", ["Điều 115"]],
+  ["Làm việc 12 năm thì được bao nhiêu ngày phép năm?", ["Điều 113", "Điều 114"]],
+])("only selects the applicable labour code for %s", (q, articles) => {
+  const row = { id: "1", title: "Bộ luật Lao động", symbol: "45/2019/QH14", effectiveDate: "2021-01-01",
+    status: "effective", field: "", jurisdiction: "central", issuingAuthority: "Quốc hội" };
+  const other = { ...row, id: "2", symbol: "10/2012/QH13" };
+  expect(naturalTarget(q, [other, row], date, {})).toEqual({ ids: ["1"], articles });
+  expect(naturalTarget(q, [other], date, {}).ids).toEqual([]);
+  expect(naturalTarget(q, [row], new Date("2020-01-01"), {}).ids).toEqual([]);
 });
 
 it("does not substitute sector allowances for general annual leave when the code is absent", async () => {

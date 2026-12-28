@@ -63,7 +63,8 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
   const { rows } = await sharedCatalog();
   const target = ref.symbols.length || ref.code
     ? resolveReference(ref, rows)
-    : { ...naturalTarget(queryText, rows, asOf, filters), articles: ref.articles };
+    : naturalTarget(queryText, rows, asOf, filters);
+  if (ref.articles) target.articles = ref.articles;
   // Never substitute a keyword hit from another law for a missing citation.
   if (target.ids && !target.ids.length) return [];
   const chunkQuery = LegalChunkModel.find({
