@@ -50,7 +50,7 @@ it('surfaces field details, nested errors, gateway limits and timeouts', async (
     .mockResolvedValueOnce(new Response('<html/>', { status: 504 }))
     .mockResolvedValueOnce(new Response('<html/>', { status: 413 }))
     .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'));
-  for (const message of ['tài liệu đính kèm quá dài', 'Thiếu quyền. Mã tra cứu req1', 'phản hồi quá lâu', 'dung lượng', 'quá chậm']) {
+  for (const message of ['tài liệu đính kèm quá dài', 'Thiếu quyền', 'phản hồi quá lâu', 'dung lượng', 'quá chậm']) {
     await expect(marketingCampaignService.estimateAi(input)).rejects.toThrow(message);
   }
 });

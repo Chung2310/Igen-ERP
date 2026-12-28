@@ -1615,9 +1615,9 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                     <span>{dayCount} ngày · <strong>{totalPosts} bài đăng</strong></span>
                   </p>
                 )}
-                {(loading || (!quick && currentSetupStepIndex > 0)) && <button type="button" onClick={() => loading ? hideSetupDuringCreation() : setSetupStep('schedule')}
+                {!loading && !quick && currentSetupStepIndex > 0 && <button type="button" onClick={() => setSetupStep('schedule')}
                   className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
-                  {loading ? 'Ẩn' : 'Quay lại'}
+                  Quay lại
                 </button>}
                 {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
                   className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-on-surface hover:bg-primary/15 disabled:opacity-50">
