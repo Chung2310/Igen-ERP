@@ -37,7 +37,7 @@ it('keeps the third post album when moving between posts and reordering photos',
   const selectWeek = (number: number) => fireEvent.click(screen.getByRole('button', { name: new RegExp('Tuần ' + number) }));
   expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1);
   selectWeek(2);
-  fireEvent.click(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 3'));
+  fireEvent.click(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 3'));
   fireEvent.click(await screen.findByText(photo.name));
   fireEvent.click(screen.getByText(other.name));
   fireEvent.click(screen.getByLabelText('Đưa lên B.jpg'));
@@ -47,11 +47,11 @@ it('keeps the third post album when moving between posts and reordering photos',
   await screen.findByLabelText('Sửa tệp cho bài 3');
   selectWeek(1);
   expect(screen.queryByText('1. B.jpg')).toBeNull();
-  fireEvent.click(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2'));
+  fireEvent.click(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2'));
   fireEvent.click(await screen.findByText(clip.name));
   expect(screen.queryByText(photo.name)).toBeNull();
   fireEvent.click(screen.getByText('Hủy'));
-  expect(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2')).toBeTruthy();
+  expect(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2')).toBeTruthy();
   selectWeek(2);
   fireEvent.click(screen.getByLabelText('Thay đổi bài 3'));
   fireEvent.click(screen.getByLabelText('Sửa tệp cho bài 3'));

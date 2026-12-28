@@ -238,6 +238,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   const images = activeSlot.content?.mediaUrls?.length ? activeSlot.content.mediaUrls : activeSlot.realImageDirectUrls || [];
   const video = activeSlot.platform === 'TikTok' ? tiktokPreviewVideoUrl : activeSlot.content?.videoUrl
     || (['video', 'human-video'].includes(activeSlot.content?.mediaType || activeSlot.mediaType || '') ? images[0] : undefined);
+  const currentMedia = video ? [video] : images;
   const singleTikTok = campaign.campaignType === 'single' && activeSlot.platform === 'TikTok';
   const facebookReconnect = activeSlot.platform === "Facebook" && activeSlot.lastError?.type === "authentication";
   const autoPost = campaign.campaignType === 'single' && campaign.publishMode === 'auto' && !singleTikTok;
@@ -252,7 +253,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
     <div className="min-w-0 space-y-4">
       <div className="@container mx-auto min-w-0 max-w-3xl space-y-3">
         {activeSlot.awaitingIgenCut && <SlotRenderProgress slotId={activeSlot._id} />}
-        <CampaignPostEditor key={activeSlot._id} campaign={campaign} preview={copy} post={activeSlot} images={images}
+        <CampaignPostEditor key={activeSlot._id} campaign={campaign} preview={copy} post={activeSlot} images={currentMedia}
           canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} awaitingIgenCut={activeSlot.awaitingIgenCut}
           onChooseMedia={activeSlot.updatedAt && !activeSlot.awaitingIgenCut && canChooseMedia(activeSlot.status)
             ? () => setMediaTarget(activeSlot) : undefined}
@@ -263,14 +264,15 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
           }} />
         <CampaignPostPreview post={activeSlot} name={campaign.title} timezone={campaign.timezone}
           title={copy.title} caption={copy.caption}
-          statusLabel={actionBusy ? 'Đang xử lý…' : slotStatusLabel[activeSlot.status] || activeSlot.status}
+          statusLabel={actionBusy ? 'Đang xử lý…' : activeSlot.awaitingIgenCut && activeSlot.status === 'awaiting_assets'
+            ? 'Đã có bài viết · Chờ video iGenCut' : slotStatusLabel[activeSlot.status] || activeSlot.status}
           statusColor={slotStatusColors[activeSlot.status]}
           images={images} video={video} />
         {mediaTarget?.updatedAt && mediaTarget._id === activeSlot._id && <PostMediaDialog
           status={campaign.status === 'active' ? mediaTarget.status : undefined}
           campaignId={campaign._id} slotId={mediaTarget._id} updatedAt={mediaTarget.updatedAt}
           title={mediaTarget.content?.title || mediaTarget.topicBrief || dateFormatted} videoOnly={mediaTarget.platform === 'TikTok'} imageOnly={mediaTarget.platform === 'Zalo'}
-          existing={mediaTarget.realImageDirectUrls?.length ? mediaTarget.realImageDirectUrls : mediaTarget.content?.mediaUrls || []}
+          existing={currentMedia}
           onClose={() => setMediaTarget(null)} onSaved={() => void onRefresh?.()}
         />}
         {campaign.status === 'active' && activeSlot.status === 'ready_to_publish' && (

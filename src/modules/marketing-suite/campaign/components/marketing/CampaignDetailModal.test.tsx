@@ -10,7 +10,6 @@ vi.mock('../../../shared/components/common/MarketingDialog', () => ({
   MarketingDialog: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('../../../../../services/socketService', () => ({ socketService: { onCampaignSlotUpdate: () => () => {} } }));
-vi.mock('./CampaignRenderVideos', () => ({ RenderProgress: ({ children }: React.PropsWithChildren) => children }));
 
 const dates = { startDate: '2026-12-26', endDate: '2027-01-04', timezone: 'Asia/Ho_Chi_Minh' };
 const slots = ['2027-01-01T12:00:00Z', '2027-01-01T16:59:59Z', '2027-01-01T17:00:00Z'].map((scheduledAt, i) =>
@@ -30,6 +29,23 @@ function detail(count = 3, isOpen = true, single = false, auto = false, reconnec
   return <CampaignDetailModal {...props} />;
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('distinguishes post and slide approvals and links to pending posts across weeks', async () => {
+  const modal = detail();
+  const data = modal.props.campaignDetail!;
+  data.campaign.renderCount = 1;
+  data.slots = data.slots.map((slot, i) => i === 2 ? { ...slot, status: 'pending_approval' } : slot);
+  vi.spyOn(marketingCampaignService, 'renderTasks').mockResolvedValue({ online: 1, busy: 0, tasks: [
+    { _id: 'slide', slots: ['1'], posts: [2], status: 'awaiting_approval', progress: 0 },
+  ] });
+  render(modal);
+  const list = within(screen.getByLabelText('Lịch đăng trong ngày'));
+  await list.findByText('2 bài chờ duyệt trong chiến dịch');
+  expect(list.getByRole('button', { name: /Post 1.*Chờ duyệt kịch bản slide/ }).className).toContain('bg-tertiary-container');
+  expect(list.getByRole('button', { name: /Post 0/ }).className).not.toContain('bg-tertiary-container');
+  fireEvent.click(list.getByRole('button', { name: /Xem bài chờ duyệt ngày/ }));
+  expect(list.getByRole('button', { name: /Post 2.*Chờ duyệt bài viết/, pressed: true }).className).toContain('bg-tertiary-container');
+});
 
 it('opens an ERP confirmation and cancels without publishing by Escape or Hủy', () => {
   const publish = vi.spyOn(marketingCampaignService, 'publishNowSlot').mockResolvedValue({});
@@ -102,10 +118,11 @@ it('switches weeks, closes stale previews and resets on reopen', () => {
   expect(screen.getByText('Post 0')).toBeTruthy();
 });
 
-it('skips week navigation for a single post', () => {
+it('skips week navigation and redundant post list for a single post', () => {
   render(detail(1));
   expect(screen.queryByRole('combobox')).toBeNull();
-  expect(screen.getByText('Post 0')).toBeTruthy();
+  expect(screen.queryByLabelText('Lịch đăng trong ngày')).toBeNull();
+  expect(screen.getByText('Caption 0')).toBeTruthy();
 });
 
 it('skips week navigation for one quick post distributed to multiple channels', () => {
@@ -149,18 +166,17 @@ it('keeps the preview visible without AI logs even when the post has diagnostic 
   expect(screen.queryByText(/Internal diagnostic/)).toBeNull();
 });
 
-it('shows stable illustrative engagement only on Facebook and leaves short captions intact', () => {
+it('shows Facebook action bar without misleading engagement counts and leaves short captions intact', () => {
   render(detail());
   const preview = () => screen.getByRole('article').textContent;
   const first = preview();
-  expect(first).toContain('Tương tác minh họa');
-  expect(first).toMatch(/\d bình luận/);
-  expect(first).toMatch(/\d lượt chia sẻ/);
+  expect(first).not.toContain('Tương tác minh họa');
+  expect(first).toContain('Thích');
+  expect(first).toContain('Bình luận');
+  expect(first).toContain('Chia sẻ');
   expect(screen.queryByRole('button', { name: 'Xem thêm' })).toBeNull();
   fireEvent.click(screen.getByText('Post 1'));
-  expect(preview()).not.toContain('Tương tác minh họa');
-  fireEvent.click(screen.getByText('Post 0'));
-  expect(preview()).toBe(first);
+  expect(preview()).not.toContain('Thích');
 });
 
 it('expands and collapses a Facebook caption that exceeds three lines', () => {

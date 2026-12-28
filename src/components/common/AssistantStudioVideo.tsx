@@ -1,4 +1,4 @@
-import { useStudioBatch, studioReference } from "./StudioPostContext";
+import { useCampaignToolDraft, useStudioBatch, studioReference } from "./StudioPostContext";
 import { campaignVideoModels } from "../../../shared/marketing-suite/campaign-studio";
 import { StudioPostContext } from "./StudioPostContext";
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
@@ -592,6 +592,7 @@ export function AssistantStudioVideo({
   const restore = (kind: string) => initialRefs?.filter(ref => ref.kind === kind).map((ref,i) => ({ id: kind+i, name: ref.name, dataUrl: ref.dataUrl! })) ?? [];
   const [referenceImages, setReferenceImages] = useState<UploadedReference[]>(() => restore("image"));
   const [referenceVideos, setReferenceVideos] = useState<UploadedReference[]>(() => restore("video"));
+  useCampaignToolDraft(batch ? { post: batch.post, prompt, tool: "video", ratio: aspectRatio, model, resolution, refs: [...referenceImages.map(ref => ({ kind: "image" as const, name: ref.name, mime: "image/*" })), ...referenceVideos.map(ref => ({ kind: "video" as const, name: ref.name, mime: "video/*" }))] } : undefined);
 
   const [optimizing, setOptimizing] = useState(false);
   const [listening, setListening] = useState(false);

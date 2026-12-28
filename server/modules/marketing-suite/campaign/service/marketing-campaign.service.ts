@@ -388,10 +388,11 @@ export const marketingCampaignService = {
       ), input.sourceBrief)
       : "";
     const planningBrief = withCampaignKnowledge(input.sourceBrief, planningKnowledge);
-    await report?.("Đang nghiên cứu chủ đề chiến dịch…");
+    const singlePost = input.campaignType === "single" && schedule.length === 1;
+    if (!singlePost) await report?.("Đang nghiên cứu chủ đề chiến dịch…");
     const [researchReport, contentMatrix] = await Promise.all([
-      geminiService.conductWebResearch(input.sourceBrief),
-      CampaignMatrixGeneratorService.generateMatrix(planningBrief, schedule.length),
+      singlePost ? "" : geminiService.conductWebResearch(input.sourceBrief),
+      singlePost ? [] : CampaignMatrixGeneratorService.generateMatrix(planningBrief, schedule.length),
     ]);
     const matrixSlots = new Set<number>();
     const postPlans = schedule.map((slot, index) => {
@@ -405,6 +406,7 @@ export const marketingCampaignService = {
     const slideRequests = new Map(renderJobs.filter(job => job.status === "awaiting_approval")
       .map(job => [job.posts[0], { brief: job.notes, style: job.styleName, ratio: job.aspectRatio }]));
     const aiStrategy = await geminiService.generateScheduledCampaign({
+      singlePost,
       slideRequests,
       studioRequests: postPlans.map((plan, index) => {
         if (!plan) return null;
@@ -461,7 +463,7 @@ export const marketingCampaignService = {
 
     const estimatedCost = aiEstimate.estimatedCalls;
 
-    await report?.("Đang lưu chiến dịch và lịch đăng…");
+    await report?.(singlePost ? "Đang lưu bản nháp và đưa bài vào hàng đợi viết nội dung…" : "Đang lưu chiến dịch và lịch đăng…");
     const campaign = await MarketingCampaignModel.create({
       companyCode,
       createdBy,
@@ -555,6 +557,7 @@ export const marketingCampaignService = {
           platform: scheduledSlot.platform,
           integrationId,
           pillar: brief.pillar,
+          writingStyle: brief.writingStyle,
           studioPlan: plan,
           ...studioPrompts,
           objective: brief.objective,

@@ -296,7 +296,7 @@ async function readConfig(companyCode: string, campaignId: string) {
   return { _id: config._id, revision: config.revision, columns: await availableColumns(companyCode, config.columns) };
 }
 
-async function getOrCreateRow(companyCode: string, campaignId: string, slotId: string) {
+async function getOrCreateRow(companyCode: string, campaignId: string, slotId: string, session?: mongoose.ClientSession) {
   return CampaignSheetRowModel.findOneAndUpdate(
     { companyCode, campaignId, slotId },
     {
@@ -308,7 +308,7 @@ async function getOrCreateRow(companyCode: string, campaignId: string, slotId: s
         fields: [],
       },
     },
-    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true, session }
   );
 }
 
@@ -654,7 +654,8 @@ export const campaignContentSheetService = {
     }
     const config = await readConfig(companyCode, campaignId);
     const columnMap = new Map(config.columns.filter((column) => !column.archived).map((column) => [column.key, column]));
-    const row = await getOrCreateRow(companyCode, campaignId, slotId);
+    // The upsert also touches updatedAt. Outside this transaction it would invalidate its own snapshot.
+    const row = await getOrCreateRow(companyCode, campaignId, slotId, session);
     if (row.revision !== input.expectedRevision) {
       throw httpError("Dòng dữ liệu đã được cập nhật ở nơi khác. Hãy tải lại trước khi lưu.", 409, "REVISION_CONFLICT");
     }
@@ -810,7 +811,7 @@ export const campaignContentSheetService = {
         canonicalUpdates.marketingContentId = content._id;
         const keepDraftState = campaign.prepareInDraft && (slot.status === "awaiting_assets"
           || (slot.status === "ready_to_publish" && slot.platform !== "TikTok"));
-        canonicalUpdates.status = keepDraftState ? slot.status : "pending_approval";
+        canonicalUpdates.status = slot.awaitingIgenCut || keepDraftState ? slot.status : "pending_approval";
         canonicalUpdates.approvedBy = null;
         canonicalUpdates.approvedAt = null;
         canonicalUpdates.tiktokPublishOptions = null;
@@ -1063,11 +1064,14 @@ export const campaignContentSheetService = {
       },
     ]);
     if (allowedColumns.some(column => column.key === "bodyText") && typeof generatedFields.bodyText?.value === "string") {
-      const sheetTags = fields.get("hashtags")?.value || (allowedColumns.some(column => column.key === "hashtags") && generatedFields.hashtags?.value);
+      const sheetTags = fields.get("hashtags")?.value;
+      const aiTags = !sheetTags && allowedColumns.some(column => column.key === "hashtags") && generatedFields.hashtags?.value;
+      const generatedTags = aiTags ? (String(aiTags).match(/[\p{L}\p{M}\p{N}_]+/gu) || []).map(tag => "#" + tag).join(" ") : "";
       generatedFields.bodyText.value = formatCampaignPost(
-        generatedFields.bodyText.value, slot.topicBrief || campaign.title,
-        [...(campaign.rules?.requiredHashtags || []), String(sheetTags || "")],
+        [generatedFields.bodyText.value, generatedTags].filter(Boolean).join("\n\n"), slot.topicBrief || campaign.title,
+        [...(campaign.rules?.requiredHashtags || []), String(sheetTags || "")], "", campaign.title,
       );
+      if (aiTags) generatedFields.hashtags.value = String(generatedFields.bodyText.value).split("\n").pop()?.match(/^(?:#[\p{L}\p{M}\p{N}_]+\s*)+$/u)?.[0] || "";
     }
     const proposalFields = allowedColumns.map((column) => ({
       key: column.key,

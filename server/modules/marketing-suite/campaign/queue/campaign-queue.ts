@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Queue } from "bullmq";
 import net from "net";
-import { campaignWorkFilter } from "../campaign-work";
+import { campaignWorkFilter, canPrepareVideo } from "../campaign-work";
 import { randomUUID } from "crypto";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
@@ -126,7 +126,7 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
     const claimed = await MarketingCampaignSlotModel.findOneAndUpdate(
       {
         _id: slotId,
-        awaitingIgenCut: { $ne:true },
+        ...(type === "prepare" ? canPrepareVideo : { awaitingIgenCut: { $ne: true } }),
         status: { $in: fromStatuses },
         $or: [
           { lockExpiresAt: { $exists: false } },
@@ -174,6 +174,12 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
     }
     if (type === "prepare" || type === "media" || type === "verify") {
       await finalizeCampaignContentPreparation(String(claimed.campaignId), claimed.companyCode);
+    }
+    // Without Redis there may be no periodic worker to pick up a deferred immediate post.
+    if (type !== "publish" && claimed.companyCode) {
+      const { scanAndEnqueueDueSlots } = await import("../service/campaign-scheduler.service");
+      await scanAndEnqueueDueSlots({ immediateCompany: claimed.companyCode, limit: 1 })
+        .catch(() => console.warn("[Campaign Queue] Immediate post scan unavailable"));
     }
   } catch (error) {
     console.error(`[Campaign Queue Direct Fallback Error] Failed to execute direct ${type} on slot ${slotId}:`, error);

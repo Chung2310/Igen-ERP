@@ -118,7 +118,7 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     await validateSources([slide],owner,company);
     const drafts = campaignRenderJobs([{...slide,posts:[1,2]}],[]);
     assert.deepEqual(drafts.map(d=>d.posts),[[1],[2]]);
-    await MarketingCampaignModel.collection.insertOne({_id:campaign,companyCode:company,createdBy:owner,status:"draft"} as never);
+    await MarketingCampaignModel.collection.insertOne({_id:campaign,companyCode:company,createdBy:owner,status:"draft",prepareInDraft:true} as never);
     const slideJob = await RenderTask.create({...drafts[0],owner,company,campaign:String(campaign),slots:[String(slots[0])]});
     assert.equal(await (await worker("claim",owner,{body:JSON.stringify({ready:true,slides:true})})).json(),null);
     const edited = "Slide 1 – Đi ăn sáng";
@@ -127,8 +127,17 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     });
     assert.equal((await approve(other)).status,409);
     assert.equal((await approve(owner,"   ")).status,400);
-    const approvals=await Promise.all([approve(owner),approve(owner)]);
-    assert.deepEqual(approvals.map(a=>a.status).sort(),[200,409]);
+    const prepare = campaignQueueService.addPrepareJob;
+    const writes: string[] = [];
+    campaignQueueService.addPrepareJob = async id => { writes.push(id); return {id}; };
+    try {
+      const approvals=await Promise.all([approve(owner),approve(owner)]);
+      assert.deepEqual(approvals.map(a=>a.status).sort(),[200,409]);
+      assert.deepEqual(writes,[String(slots[0])]);
+      assert.equal(await MarketingCampaignSlotModel.countDocuments({
+        _id:slots[0],status:"queued",approvedSlideScript:edited,awaitingIgenCut:true,
+      }),1);
+    } finally { campaignQueueService.addPrepareJob = prepare; }
     await MarketingCampaignModel.deleteOne({_id:campaign});
     assert.equal(await (await worker("claim",owner)).json(),null);
     const slideClaim = await (await worker("claim",owner,{body:JSON.stringify({ready:true,slides:true})})).json();
@@ -137,6 +146,39 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     assert.equal(slideClaim.notes,edited);
     const resumedSlide = await (await worker("claim",owner,{body:JSON.stringify({ready:false,slides:true,resume:{id:slideJob.id,lease:slideClaim.lease}})})).json();
     assert.equal(resumedSlide.aspectRatio,slide.aspectRatio);
+    const media = campaignQueueService.addMediaJob;
+    const attached: string[] = [];
+    campaignQueueService.addMediaJob = async id => { attached.push(id); return {id}; };
+    const slideUrl = "/api/test-media/slide.mp4";
+    cloudinaryService.uploadMediaBuffer = async () => slideUrl;
+    try {
+      const finish = (id:string,lease:string)=>worker(id+"/result",owner,{
+        headers:{"x-render-lease":lease,"content-type":"video/mp4"},body:content,
+      });
+      await MarketingCampaignSlotModel.updateOne({_id:slots[0]},{$set:{status:"awaiting_assets",customBodyText:"Bản đã sửa"}});
+      assert.equal((await finish(slideJob.id,slideClaim.lease)).status,200);
+      assert.equal((await finish(slideJob.id,slideClaim.lease)).status,200);
+      assert.deepEqual(attached,[String(slots[0])]);
+      assert.equal(await MarketingCampaignSlotModel.countDocuments({
+        _id:slots[0],status:"generating_media",customBodyText:"Bản đã sửa",awaitingIgenCut:false,realImageDirectUrls:slideUrl,
+      }),1);
+      // A faster video must not change the writing lease or enqueue media prematurely.
+      const early = await RenderTask.create({...slide,owner,company,campaign:String(campaign),slots:[String(slots[0])]});
+      await MarketingCampaignSlotModel.updateOne({_id:slots[0]},{$set:{
+        status:"writing",lockId:"writer",mediaSource:"drive",realImageDirectUrls:[],awaitingIgenCut:true,
+      }});
+      const earlyClaim=await (await worker("claim",owner,{body:JSON.stringify({ready:true,slides:true})})).json();
+      assert.equal((await finish(early.id,earlyClaim.lease)).status,200);
+      assert.equal(await MarketingCampaignSlotModel.countDocuments({
+        _id:slots[0],status:"writing",lockId:"writer",awaitingIgenCut:false,realImageDirectUrls:slideUrl,
+      }),1);
+      assert.deepEqual(attached,[String(slots[0])]);
+      await RenderTask.deleteOne({_id:early.id});
+      await MarketingCampaignSlotModel.updateOne({_id:slots[0]},{
+        $set:{status:"planned",mediaSource:"drive",realImageDirectUrls:[],awaitingIgenCut:true},
+        $unset:{approvedSlideScript:1,lockId:1,customBodyText:1},
+      });
+    } finally { campaignQueueService.addMediaJob = media; cloudinaryService.uploadMediaBuffer = upload; }
     await RenderTask.deleteOne({_id:slideJob.id});
     const job=await RenderTask.create({...input,owner,company,campaign:String(campaign),slots:slots.map(String)});
     assert.equal(await (await worker("claim",other)).json(),null);

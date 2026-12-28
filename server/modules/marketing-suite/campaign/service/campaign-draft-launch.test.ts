@@ -10,6 +10,7 @@ import { marketingCampaignFacebookWorkerService } from "./marketing-campaign-fac
 import { defaultStudioPlan } from "../../../../../shared/marketing-suite/campaign-studio";
 
 const mocks = vi.hoisted(() => ({
+  research: vi.fn(async () => ""), matrix: vi.fn(async () => []),
   prepare: vi.fn(), publish: vi.fn(), write: vi.fn(async () => ({
     title: "Bình Trúc", bodyText: "Cách vệ sinh bình giữ nhiệt.", outline: "", mediaPrompt: "", voiceScript: "",
   })),
@@ -29,13 +30,13 @@ vi.mock("../../shared/service/ai-subscription.service", () => ({
   attachAiUsageToCampaign: vi.fn(), getAiUsageContext: () => ({ slotId: mocks.prepare.mock.calls[0]?.[0] }),
 }));
 vi.mock("../../shared/service/gemini.service", () => ({ geminiService: {
-  conductWebResearch: async () => "",
+  conductWebResearch: mocks.research,
   generateScheduledCampaign: async () => ({
     campaignTitle: "Bình Trúc", contentPillars: ["Hướng dẫn"],
-    slots: [{ topicBrief: "Vệ sinh bình", pillar: "Hướng dẫn", objective: "Hỗ trợ", mediaType: "text" }],
+    slots: [{ writingStyle: "Checklist", topicBrief: "Vệ sinh bình", pillar: "Hướng dẫn", objective: "Hỗ trợ", mediaType: "text" }],
   }),
 } }));
-vi.mock("./agents/campaign-matrix-generator.service", () => ({ CampaignMatrixGeneratorService: { generateMatrix: async () => [] } }));
+vi.mock("./agents/campaign-matrix-generator.service", () => ({ CampaignMatrixGeneratorService: { generateMatrix: mocks.matrix } }));
 vi.mock("./campaign-knowledge", () => ({ campaignKnowledgeScope: () => ({}), loadCampaignKnowledge: () => "", withCampaignKnowledge: (s: string) => s }));
 vi.mock("../../knowledge/service/ai-knowledge.service", () => ({ aiKnowledgeService: { searchRelevantContext: async () => ({ items: [] }) } }));
 vi.mock("./campaign-content-sheet.service", () => ({ campaignContentSheetService: { getWorkerInput: async () => ({}) } }));
@@ -71,6 +72,7 @@ it.each([
     const lease = { lockId: "test", lockExpiresAt: new Date(Date.now() + 60000) };
     await MarketingCampaignSlotModel.updateOne({ _id: id, status: "queued" }, { $set: { ...lease, status: "generating" } });
     await CampaignOrchestratorService.orchestratePrepare(id, lease.lockId);
+    expect(mocks.write.mock.calls[0]).toContainEqual(expect.objectContaining({ writingStyle: "Checklist" }));
     const post = await MarketingContentModel.findOne({ campaignSlotId: id }).lean();
     expect(post?.bodyText).toBe("Cách vệ sinh bình giữ nhiệt.");
     await MarketingCampaignSlotModel.updateOne({ _id: id, status: "verifying" }, { $set: lease });
@@ -144,3 +146,94 @@ it("stops automatic preparation after a provider timeout and waits for manual re
     await mongo.stop();
   }
 }, 120000);
+
+it("writes approved slide posts while rendering and resumes media if video arrives during writing", async () => {
+  vi.clearAllMocks();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  vi.stubEnv("DISABLE_LOCAL_MOCKS", "true");
+  try {
+    await mongoose.connect(mongo.getUri());
+    const { campaign } = await marketingCampaignService.create("TEST", "tester", {
+      campaignType: "campaign", startDate: "2099-01-01", endDate: "2099-01-01", postingTimes: ["09:00"],
+      postsPerDay: 1, platforms: ["Facebook"], sourceBrief: "Bình Trúc", imageMode: "order", publishMode: "auto",
+      renderVideos: [{ posts: [1], style: "chinese-saying", aspectRatio: "9:16", notes: "" }],
+    });
+    const campaignId = String(campaign._id);
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    const slot = await MarketingCampaignSlotModel.findOneAndUpdate({ campaignId }, {
+      $set: { approvedSlideScript: "Slide 1 – Vệ sinh bình", prepareAt: new Date(0) },
+    });
+    const id = String(slot!._id);
+    await scanAndEnqueueDueSlots({ campaignId, slotId: id });
+    expect(mocks.prepare).toHaveBeenCalledWith(id);
+    const lease = { lockId: "writer", lockExpiresAt: new Date(Date.now()+60000), status: "generating" };
+    await MarketingCampaignSlotModel.updateOne({ _id: id, status: "queued" }, { $set: lease });
+    await CampaignOrchestratorService.orchestratePrepare(id, lease.lockId);
+    expect(await MarketingCampaignSlotModel.findById(id).lean()).toMatchObject({ status: "awaiting_assets", awaitingIgenCut: true });
+    expect(await MarketingContentModel.findOne({ campaignSlotId: id }).lean()).toMatchObject({ bodyText: "Cách vệ sinh bình giữ nhiệt." });
+    expect(mocks.publish).not.toHaveBeenCalled();
+
+    // Exercise the reverse ordering on a second slot with an independent writing lease.
+    const secondId = new mongoose.Types.ObjectId();
+    await MarketingCampaignSlotModel.collection.insertOne({
+      ...slot!.toObject(), _id: secondId, publishIdempotencyKey: String(secondId), ...lease,
+      approvedSlideScript: "Slide 2 – Nắp bình",
+    } as never);
+    mocks.prepare.mockClear();
+    mocks.prepare(String(secondId));
+    mocks.write.mockImplementationOnce(async () => {
+      await MarketingCampaignSlotModel.updateOne({ _id: secondId }, { $set: {
+        mediaSource: "upload", realImageDirectUrls: ["https://example.invalid/slide.mp4"], awaitingIgenCut: false,
+      } });
+      return { title: "Nắp bình", bodyText: "Hướng dẫn vệ sinh nắp.", outline: "", mediaPrompt: "", voiceScript: "" };
+    });
+    await CampaignOrchestratorService.orchestratePrepare(String(secondId), lease.lockId);
+    expect(await MarketingCampaignSlotModel.findById(secondId).lean()).toMatchObject({
+      status: "generating_media", awaitingIgenCut: false, realImageDirectUrls: ["https://example.invalid/slide.mp4"],
+    });
+    expect(mocks.write).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllEnvs();
+    await mongoose.disconnect();
+    await mongo.stop();
+  }
+}, 120000);
+
+it("prepares an immediate post before the next campaign batch without exceeding the company cap", async () => {
+  vi.clearAllMocks();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  vi.stubEnv("DISABLE_LOCAL_MOCKS", "true");
+  try {
+    await mongoose.connect(mongo.getUri());
+    const input = {
+      startDate: "2099-01-01", endDate: "2099-01-01", postingTimes: ["09:00"],
+      postsPerDay: 1, platforms: ["Facebook" as const], sourceBrief: "Bình Trúc",
+      imageMode: "order" as const, mediaPolicy: "text" as const, publishMode: "auto" as const,
+    };
+    const batch = await marketingCampaignService.create("TEST", "tester", { ...input, campaignType: "campaign" });
+    const first = await MarketingCampaignSlotModel.findOne({ campaignId: batch.campaign._id }).lean().orFail();
+    await MarketingCampaignSlotModel.insertMany(Array.from({ length: 13 }, (_, i) => ({
+      ...first, _id: new mongoose.Types.ObjectId(), status: i < 2 ? "writing" : "planned",
+      scheduledAt: new Date(first.scheduledAt.getTime() + (i + 1) * 86400000),
+      publishIdempotencyKey: "batch-" + i,
+    })));
+    vi.clearAllMocks();
+    const quick = await marketingCampaignService.create("TEST", "tester", {
+      ...input, campaignType: "single", publishOnLaunch: true,
+    });
+    expect(mocks.research).not.toHaveBeenCalled();
+    expect(mocks.matrix).not.toHaveBeenCalled();
+    expect(quick.campaign.status).toBe("draft");
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    const slot = await MarketingCampaignSlotModel.findOne({ campaignId: quick.campaign._id }).lean().orFail();
+    await MarketingCampaignSlotModel.updateOne({ _id: first._id }, { $set: { status: "ready_to_publish" } });
+    expect((await scanAndEnqueueDueSlots({ limit: 1 })).slotIds).toEqual([String(slot._id)]);
+    expect((await scanAndEnqueueDueSlots({ immediateCompany: "TEST", limit: 1 })).enqueued).toBe(0);
+    expect(mocks.prepare).toHaveBeenCalledExactlyOnceWith(String(slot._id));
+    expect(mocks.publish).not.toHaveBeenCalled();
+  } finally {
+    await mongoose.disconnect();
+    await mongo.stop();
+    vi.unstubAllEnvs();
+  }
+}, 30000);

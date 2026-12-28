@@ -64,6 +64,12 @@ describe("toVietnameseErrorMessage", () => {
     )).toBe("Bạn không có quyền thực hiện thao tác này.");
   });
 
+  it("dịch lỗi vượt dung lượng tệp rõ ràng thay vì báo lỗi tải lên chung chung", () => {
+    expect(toVietnameseErrorMessage(
+      "Cloudinary error: File size too large. Got 314572800. Maximum is 104857600.",
+    )).toBe("Dung lượng tệp vượt quá giới hạn cho phép. Vui lòng chọn tệp nhỏ hơn.");
+  });
+
   it("sửa thông báo tiếng Việt bị lỗi mã hóa từ API", () => {
     expect(toVietnameseErrorMessage("SKU đã có tồn kho và không thể xóa."))
       .toBe("SKU đã có tồn kho và không thể xóa.");

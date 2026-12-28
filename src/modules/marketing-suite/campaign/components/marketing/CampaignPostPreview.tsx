@@ -39,37 +39,6 @@ function FacebookCaption({ text }: { text: string }) {
   );
 }
 
-const formatCount = new Intl.NumberFormat('vi-VN');
-
-// Keep the simulated numbers stable when navigating back to the same post.
-function FacebookEngagement({ postId }: { postId: string }) {
-  let seed = 0;
-  for (const char of postId) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0;
-  const sample = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  const reactions = 2000 + Math.floor(sample() * 23000);
-  const comments = Math.round(reactions * (0.03 + sample() * 0.12));
-  const shares = Math.round(reactions * (0.01 + sample() * 0.06));
-  const icons = ['👍', '❤️', sample() < 0.5 ? '😆' : '😮', '🥰'];
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2 text-xs tabular-nums text-on-surface-variant">
-      <span className="basis-full">Tương tác minh họa</span>
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="flex -space-x-1">
-          {icons.map(icon => <span key={icon} className="flex size-5 items-center justify-center rounded-full bg-surface-container-lowest text-base">{icon}</span>)}
-        </span>
-        {formatCount.format(reactions)}<span className="sr-only"> lượt bày tỏ cảm xúc</span>
-      </span>
-      <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 whitespace-nowrap">
-        <span>{formatCount.format(comments)} bình luận</span>
-        <span>{formatCount.format(shares)} lượt chia sẻ</span>
-      </span>
-    </div>
-  );
-}
-
 export function CampaignPostPreview({ post, caption, title, images = [], video, name, timezone, statusLabel, statusColor }: {
   post: TimelinePost;
   caption?: string;
@@ -143,7 +112,6 @@ export function CampaignPostPreview({ post, caption, title, images = [], video, 
             alt={platform === 'Zalo OA' && !index ? 'Ảnh bìa Zalo OA' : 'Ảnh bài viết ' + (index + 1)}
             className="max-h-96 w-full object-contain" />)}
           {platform === 'Zalo OA' && copy}
-          {platform === 'Facebook' && <FacebookEngagement postId={post._id} />}
           {platform === 'Facebook' && (
             <div aria-hidden="true" className="flex flex-wrap justify-around gap-2 border-t border-outline-variant p-3 text-xs text-on-surface-variant">
               <span className="flex items-center gap-1"><ThumbsUp size={14} />Thích</span>

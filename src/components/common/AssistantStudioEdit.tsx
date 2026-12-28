@@ -1,4 +1,4 @@
-import { useStudioBatch, useStudioPost, studioReference } from "./StudioPostContext";
+import { useCampaignToolDraft, useStudioBatch, useStudioPost, studioReference } from "./StudioPostContext";
 import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { ChevronRight, Download, Heart, LoaderCircle, Plus, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -97,6 +97,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
   const [fileName, setFileName] = useState(() => initialImage?.name ?? initialResult?.name ?? "");
   const [mode, setMode] = useState<StudioEditMode>(() => saved?.mode ?? initialResult?.mode ?? configured?.mode ?? "erase");
   const [prompt, setPrompt] = useState(() => saved?.prompt ?? initialResult?.prompt ?? postPrompt ?? "");
+  useCampaignToolDraft(batch ? { post: batch.post, prompt, tool: "edit-image", ratio: "original", mode, refs: sourceImage ? [{kind: "image", name: fileName, mime: "image/*"}] : undefined } : undefined);
   const [result, setResult] = useState<EditedResult | null>(initialResult);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");

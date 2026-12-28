@@ -101,9 +101,9 @@ describe("AssistantStudio", () => {
     expect(studioTitle.className).toContain("flex-wrap");
     expect(studioTitle.querySelector("svg")).not.toBeNull();
     expect(screen.queryByText("Khám phá iGen AI Studio")).toBeNull();
-    expect(screen.getByRole("button", { name: /YouTube/ }).querySelector('img[src="/ai-studio-youtube-summary.webp"]')).not.toBeNull();
-    expect(screen.getByRole("button", { name: /Tạo slide/ }).querySelector('img[src="/ai-studio-slides.webp"]')).not.toBeNull();
-    expect(screen.getByRole("button", { name: /Tạo Mindmap/ }).querySelector('img[src="/ai-studio-mindmap.webp"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: /YouTube/ }).querySelector('img[src="/ai-studio-youtube-summary-v6.webp"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Tạo slide/ }).querySelector('img[src="/ai-studio-slides-v6.webp"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Tạo Mindmap/ }).querySelector('img[src="/ai-studio-mindmap-v6.webp"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: /Soạn nội dung/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Video$/ }));
     const videoTool = screen.getByRole("button", { name: /Tạo video chuyên nghiệp bằng AI/ });

@@ -40,7 +40,7 @@ export function campaignWeeks({ startDate, endDate, timezone }: Schedule) {
   return { ranges, indexOf, dayOf, daysOf };
 }
 
-export type TimelinePost = Pick<CampaignSlot, '_id' | 'scheduledAt' | 'topicBrief' | 'platform' | 'status'> & {
+export type TimelinePost = Pick<CampaignSlot, 'awaitingIgenCut' | '_id' | 'scheduledAt' | 'topicBrief' | 'platform' | 'status'> & {
   title?: string;
   content?: { title?: string } | null;
 };

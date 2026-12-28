@@ -197,7 +197,9 @@ function CampaignDetail({
                 )}
               </div>
               <p className="text-xs text-slate-500 mt-0.5 truncate">
-                {!loadingDetail && campaignDetail && `${campaignDetail.campaign.startDate} → ${campaignDetail.campaign.endDate} · ${campaignDetail.campaign.statistics.totalSlots} bài viết`}
+                {!loadingDetail && campaignDetail && `${campaignDetail.campaign.startDate === campaignDetail.campaign.endDate
+                  ? campaignDetail.campaign.startDate.slice(0, 10).split('-').reverse().join('/')
+                  : `${campaignDetail.campaign.startDate.slice(0, 10).split('-').reverse().join('/')} – ${campaignDetail.campaign.endDate.slice(0, 10).split('-').reverse().join('/')}`} · ${campaignDetail.campaign.statistics.totalSlots} bài viết`}
               </p>
             </div>
           </div>
@@ -234,7 +236,7 @@ function CampaignDetail({
                     setActivating(false);
                   }
                 }}
-                className="ml-auto inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                className="ml-auto inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {activating ? <Loader2 size={14} aria-hidden="true" className="motion-safe:animate-spin" /> : <Play size={14} aria-hidden="true" />}
                 Khởi chạy

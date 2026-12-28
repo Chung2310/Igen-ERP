@@ -97,10 +97,6 @@ export function ensureKnowledgeContactFooter(bodyText: string, researchContext: 
   });
 
   return missingLines.length > 0
-    ? `${body}\n\n${missingLines.map((line) => {
-        if (line.startsWith("Hotline:")) return `☎️ ${line}`;
-        if (line.startsWith("Địa chỉ:")) return `📍 ${line}`;
-        return `🌐 ${line}`;
-      }).join("\n")}`
+    ? `${body}\n\n${missingLines.join("\n")}`
     : body;
 }

@@ -62,14 +62,16 @@ export function ticketOwner(ticket: string, secret: string, now = Date.now()) {
   return timingSafeEqual(digest, Buffer.from(match[3], "hex")) ? match[1] : null;
 }
 
-export function validateRender(edit: Omit<RenderInput, "posts">, devices: IGenCutDevice[] = []) {
+export function validateRender(edit: Omit<RenderInput, "posts">, devices: IGenCutDevice[] = [], mode: "studio" | "campaign" = "studio") {
   if (edit.targetDevice && !devices.some(d=>d.device === edit.targetDevice && d.online !== false)) throw new Error("Máy dựng đã ngoại tuyến. Hãy chọn lại máy.");
   const style = deviceStyles(devices,edit.targetDevice).find(item => item.id === edit.style);
   if (!style) throw new Error("Máy dựng không hỗ trợ mẫu này. Hãy chọn lại mẫu hoặc máy dựng.");
   if (edit.style === "dao-ly" && (edit.notes?.trim().length || 0) < 6) throw new Error("Nhập ít nhất 6 ký tự lời thoại cho mẫu Đạo lý.");
   if (edit.openingImageId && !style.openingImage) throw new Error("Máy dựng hoặc mẫu đã chọn không hỗ trợ ảnh mở đầu. Hãy cập nhật iGenCut.");
   if (style?.fromText) {
-    if (edit.sourceId || edit.clipId || !edit.notes || edit.notes.trim().length < 4 || edit.notes.length > 3000 ||
+    const length = edit.notes?.trim().length ?? 0;
+    const missing = length === 0 && mode === "studio";
+    if (edit.sourceId || edit.clipId || missing || (length > 0 && length < 4) || length > 3000 ||
         (edit.aspectRatio !== "9:16" && edit.aspectRatio !== "16:9")) throw new Error("Kiểm tra nội dung và tỷ lệ video slide.");
   } else if (!edit.sourceId || edit.aspectRatio) throw new Error("Kiểm tra video nguồn.");
   if (Boolean(style?.requiresClip) !== Boolean(edit.clipId)) throw new Error("Kiểm tra video bổ sung cho phong cách đã chọn.");
@@ -79,7 +81,7 @@ export function validateRender(edit: Omit<RenderInput, "posts">, devices: IGenCu
 // A text template can be reused, but each post must be reviewed independently.
 export function campaignRenderJobs(edits: RenderInput[], devices: IGenCutDevice[]) {
   return edits.flatMap(edit => {
-    const style = validateRender(edit, devices);
+    const style = validateRender(edit, devices, "campaign");
     const groups = style.fromText ? edit.posts.map(post => [post]) : [edit.posts];
     return groups.map(posts => ({
       ...edit, posts, styleName: style.name,
@@ -92,7 +94,7 @@ export function validateAssignments(edits: RenderInput[], count: number, devices
   const assigned = new Set<number>();
   for (const edit of edits) {
     if (!edit.posts.length) throw new Error("Thiếu thông tin dựng video.");
-    validateRender(edit,devices);
+    validateRender(edit, devices, "campaign");
     for (const post of edit.posts) {
       if (!Number.isInteger(post) || post < 1 || post > count || assigned.has(post)) throw new Error("Mỗi bài chỉ được gán một video và phải nằm trong lịch chiến dịch.");
       assigned.add(post);

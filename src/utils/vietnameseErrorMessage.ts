@@ -64,6 +64,10 @@ const ACTION_RULES: readonly { pattern: RegExp; message: string }[] = [
     message: "Mã nhân viên đã tồn tại. Vui lòng kiểm tra và nhập mã khác.",
   },
   {
+    pattern: /file size too large|payload too large|entity too large|\b(?:http\s*)?413\b/i,
+    message: "Dung lượng tệp vượt quá giới hạn cho phép. Vui lòng chọn tệp nhỏ hơn.",
+  },
+  {
     pattern: /upload failed\s*:|unsupported source url|cloudinary|request failed with status code/i,
     message: "Không thể tải tệp lên. Vui lòng chọn tệp khác hoặc thử lại.",
   },

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { createHmac } from "node:crypto";
-import { validateAssignments, ticketOwner } from "./igencut-render";
+import { campaignRenderJobs, validateRender, validateAssignments, ticketOwner } from "./igencut-render";
 test("ten distinct renders, one shared render, and overlapping destinations", () => {
   const edit = { sourceId:"source",style:"clean-os",notes:"Cắt khoảng lặng", posts:[1] };
   assert.equal(validateAssignments(Array.from({length:10},(_,i)=>({...edit,posts:[i+1]})),10).size,10);
@@ -22,7 +22,11 @@ test("slides and uploaded videos can share a campaign with distinct destinations
   const slide = { posts:[1], style:"chalkboard-quiz", notes:"Luyện nghe", aspectRatio:"9:16" as const };
   const video = { posts:[2], style:"clean-os", sourceId:"source", notes:"" };
   assert.equal(validateAssignments([slide,video],2).size,2);
-  assert.throws(()=>validateAssignments([{...slide,notes:"   "}],2));
+  const blank = { ...slide, notes: "" };
+  assert.equal(validateAssignments([blank],2).size,1);
+  assert.equal(campaignRenderJobs([blank],[])[0].status,"awaiting_approval");
+  assert.throws(()=>validateRender(blank));
+  assert.throws(()=>validateAssignments([{...slide,notes:"abc"}],2));
   assert.throws(()=>validateAssignments([{...slide,sourceId:"source"}],2));
   assert.throws(()=>validateAssignments([{...video,sourceId:undefined}],2));
 });

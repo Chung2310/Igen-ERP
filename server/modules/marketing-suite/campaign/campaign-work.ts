@@ -5,3 +5,8 @@ export function campaignWorkFilter(job: string) {
   }
   return { status: "active" as const };
 }
+
+// Only the writing stage may run before the approved slide video arrives.
+export const canPrepareVideo = {
+  $nor: [{ awaitingIgenCut: true, approvedSlideScript: { $in: [null, ""] } }],
+};

@@ -28,6 +28,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
       _id: false,
     },
     pillar: { type: String, default: "" },
+    writingStyle: String,
     objective: { type: String, required: true },
     topicBrief: { type: String, required: true },
     studioPlan: { type: Schema.Types.Mixed },
@@ -58,6 +59,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
     marketingContentId: { type: Schema.Types.ObjectId, ref: "MarketingContent" },
     realImageDriveUrls: { type: [String], default: [] },
     awaitingIgenCut: Boolean,
+    approvedSlideScript: String,
     realImageDirectUrls: { type: [String], default: [] },
     mediaIngestionFingerprint: { type: String },
     ingestedMedia: [{

@@ -1,4 +1,4 @@
-import { useStudioBatch, useStudioPost } from "./StudioPostContext";
+import { useCampaignToolDraft, useStudioBatch, useStudioPost } from "./StudioPostContext";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Download, LoaderCircle, Plus } from "lucide-react";
@@ -92,6 +92,7 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
   const layoutTriggerRef = useRef<HTMLButtonElement>(null);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? configured?.ratio ?? "3:4");
+  useCampaignToolDraft(batch ? { post: batch.post, prompt, tool: "infographic", ratio, layout: layoutId, tier: "nano-banana-21-1k" } : undefined);
   const [result, setResult] = useState<Result | null>(() => historyItem?.kind === "infographic" ? historyItem.payload as Result : null);
   const [history, setHistory] = useState<Result[]>(() => historyItem?.kind === "infographic" ? [historyItem.payload as Result] : []);
   const [showHistory, setShowHistory] = useState(false);

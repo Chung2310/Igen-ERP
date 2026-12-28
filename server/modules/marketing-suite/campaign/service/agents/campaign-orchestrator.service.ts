@@ -314,7 +314,7 @@ export class CampaignOrchestratorService {
           mediaPrompt: persistedContent.mediaPrompt,
           voiceScript: persistedContent.voiceScript,
         };
-      } else if (campaign.imageMode === "real") {
+      } else if (campaign.imageMode === "real" && !slot.approvedSlideScript) {
         // Step A: Research the slot and analyze only this slot's real media
         slot.status = "researching";
         slot.transitions.push({
@@ -419,8 +419,9 @@ export class CampaignOrchestratorService {
       // Serialize the final content/order/slot commit with cancellation and lease recovery.
       const nextStatus = await MarketingCampaignSlotModel.db.transaction(async (session) => {
         if (!await MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, ...campaignWorkFilter("prepare") }).session(session)) return null;
-        const fenced = await MarketingCampaignSlotModel.updateOne(lease.scope(), { $set: { lockedAt: new Date() } }, { session });
-        if (!fenced.matchedCount) return null;
+        // iGenCut may have finished while the copywriter was working. Read media under the same write fence.
+        const fenced = await MarketingCampaignSlotModel.findOneAndUpdate(lease.scope(), { $set: { lockedAt: new Date() } }, { session, returnDocument: "after" });
+        if (!fenced) return null;
         // Create Marketing Content once; retries reuse the record for this slot.
         const content = persistedContent || await MarketingContentModel.findOneAndUpdate(
           { campaignSlotId: slot._id, companyCode: slot.companyCode },
@@ -448,7 +449,7 @@ export class CampaignOrchestratorService {
         );
 
         const needsUpload = slot.mediaSource === "upload" && !slot.awaitingIgenCut && !slot.realImageDirectUrls?.some(Boolean);
-        if ((campaign.imageMode === "order" || needsUpload) && slot.mediaType !== "text") {
+        if (!slot.approvedSlideScript && (campaign.imageMode === "order" || needsUpload) && slot.mediaType !== "text") {
           const isVideo = slot.mediaType === "video" || slot.mediaType === "human-video";
           const productionBrief = buildUserFacingProductionBrief({
             outline: candidate.outline,
@@ -504,11 +505,11 @@ export class CampaignOrchestratorService {
         }
 
         // Calculate next status
-        const mediaSource = resolveSlotMediaSource(slot, campaign);
+        const mediaSource = resolveSlotMediaSource(fenced, campaign);
         const requiresManualApproval = slot.platform === "TikTok" || campaign.publishMode !== "auto";
         const nextStatus = slot.mediaType === "text"
           ? (requiresManualApproval ? "pending_approval" : "verifying")
-          : mediaSource !== "ai" && !(slot.realImageDirectUrls || []).some(Boolean)
+          : mediaSource !== "ai" && !(fenced.realImageDirectUrls || []).some(Boolean)
             ? "awaiting_assets"
             : "generating_media";
 
@@ -647,10 +648,14 @@ export class CampaignOrchestratorService {
       // Only an explicit file selection on a waiting post completes that post's setup.
       // A worker retry can append same-status transitions after the upload.
       const entry = [...slot.transitions].reverse().find(step => step.from !== step.to);
-      const postUpload = source === "upload" && entry?.from === "awaiting_assets"
-        && entry.to === "generating_media" && entry.postMediaUpload === true;
-      const queueOnUpload = postUpload && slot.platform !== "TikTok" && !slot.awaitingIgenCut;
-      const nextStatus = queueOnUpload || (slot.platform !== "TikTok" && campaign.publishMode === "auto")
+      const postUpload = source === "upload" && entry?.postMediaUpload === true
+        && entry.to === "generating_media";
+      const queueOnUpload = postUpload && entry.from === "awaiting_assets" && slot.platform !== "TikTok" && !slot.awaitingIgenCut;
+      // A replacement invalidates the previous approval. Drafts still wait for launch.
+      const verify = postUpload && entry.from !== "awaiting_assets"
+        ? entry.from === "ready_to_publish" && (campaign.status === "draft" || campaign.status === "preparing")
+        : queueOnUpload || campaign.publishMode === "auto";
+      const nextStatus = verify && slot.platform !== "TikTok"
         ? "verifying" : "pending_approval";
       if (source !== "ai" && (slot.mediaType === "video" || slot.mediaType === "human-video") && !(slot.realImageDirectUrls || []).some(Boolean)) {
         const content = await MarketingContentModel.findOne({ _id: slot.marketingContentId, companyCode: slot.companyCode });

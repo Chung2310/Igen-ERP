@@ -10,7 +10,7 @@ vi.mock("../../knowledge/service/ai-knowledge.service", () => ({ aiKnowledgeServ
 vi.mock("../../shared/model/social-integration.model", () => ({ SocialIntegrationModel: { findOne: mocks.findPage } }));
 vi.mock("./agents/campaign-utils", () => ({ loadAgentSkill: () => "" }));
 vi.mock("../../shared/service/gemini/core", () => ({
-  Type: { STRING: "string", OBJECT: "object", INTEGER: "integer", BOOLEAN: "boolean" },
+  Type: { ARRAY: "array", STRING: "string", OBJECT: "object", INTEGER: "integer", BOOLEAN: "boolean" },
   safeParseJson: JSON.parse, generateText: mocks.generate, GEMINI_HEAVY_MODEL: "test",
 }));
 vi.mock("../../shared/service/gemini.service", async () => ({
@@ -117,14 +117,14 @@ it("uses Page-scoped brand and product facts in planning, writing and scoring a 
   const grounded = "Mộc Lam giới thiệu Bình Trúc giữ nhiệt 6 giờ. Mang cà phê nóng đi làm mỗi sáng!";
   mocks.generate.mockImplementation(async (_model, prompt, config) => {
     const scoring = config.responseSchema.required.includes("matchesBusinessBrief");
-    const matches = prompt.includes("Nội dung: " + grounded);
+    const matches = prompt.includes(grounded);
     const result = scoring
       ? { matchesBusinessBrief: matches, fidelity: matches ? 20 : 25, objective: 15, platform: 15, hook: 15, conversion: 10, readability: 10, novelty: 10 }
       : { title: "Thử ngay", outline: "Giới thiệu", mediaPrompt: "Bottle", bodyText: prompt.includes("BẮT BUỘC: story") ? grounded : "Hãy khám phá các sản phẩm tuyệt vời của chúng tôi ngay hôm nay!" };
     return { text: JSON.stringify(result) };
   });
   const winner = await CandidateSelectionService.write(
-    { ...strategy.slots[0], _id: "slot", companyCode: "ACME", platform: "Facebook", mediaType: "image" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
+    { ...strategy.slots[0], approvedSlideScript: "Slide 1 – Cà phê sáng cùng Bình Trúc", _id: "slot", companyCode: "ACME", platform: "Facebook", mediaType: "image" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
     { _id: "campaign", sourceBrief: brief, candidateCount: 2, minimumScore: 70 } as unknown as Parameters<typeof CandidateSelectionService.write>[1],
     "Xu hướng trên mạng", undefined, knowledge,
   );
@@ -133,8 +133,9 @@ it("uses Page-scoped brand and product facts in planning, writing and scoring a 
     expect(config).toMatchObject({ timeoutMs: 300_000, timeoutPerModel: true, maxRetries: 1, beforeAttempt: expect.any(Function) });
   }
   for (const [, prompt] of mocks.generate.mock.calls) expect(prompt).toContain(plan);
-  expect(winner.bodyText).toBe(grounded);
+  expect(winner.bodyText).toBe(grounded + "\n\n#ThửNgay");
   expect(winner.score).toBe(95);
+  for (const [, prompt] of mocks.generate.mock.calls.slice(1)) expect(prompt).toContain("Cà phê sáng cùng Bình Trúc");
 });
 
 it("does not use a Facebook Page for TikTok or invent missing knowledge", async () => {
@@ -160,7 +161,7 @@ it("allows faithful generic copy when relevant business knowledge is unavailable
       candidateCount: 2, minimumScore: 70, qualityMode: "budget" } as unknown as Parameters<typeof CandidateSelectionService.write>[1],
     "Xu hướng sử dụng thiết bị", undefined, "",
   );
-  expect(winner.bodyText).toBe(bodyText);
+  expect(winner.bodyText).toBe(bodyText + "\n\n#ChọnTheoNhuCầu");
   expect(winner.selected).toBe(true);
   expect(mocks.generate).toHaveBeenCalled();
   expect(mocks.generate.mock.calls.some(([, prompt]) => prompt.includes("KHO TRI THỨC KHÔNG CÓ DỮ LIỆU LIÊN QUAN"))).toBe(true);
@@ -204,7 +205,7 @@ it("keeps each Studio request attached to its scheduled post even if AI reorders
   expect(resolveStudioPrompts({ ...plans[1], prompt: "Giữ nguyên" }, "So sánh", "AI").studioImagePrompt).toBe("Giữ nguyên");
 });
 
-it("assigns a slide script only to the requested post after AI reorders slots", async () => {
+it.each(["Hướng dẫn pha trà", ""])("assigns slide scripts by post after AI reorders slots with brief %j", async brief => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-only");
   const times = ["09:00", "10:00"];
   const slots = times.map((scheduledTime,i)=>({
@@ -213,8 +214,38 @@ it("assigns a slide script only to the requested post after AI reorders slots", 
   mocks.generate.mockResolvedValueOnce({text:JSON.stringify({campaignTitle:"Mộc Lam",contentPillars:["A"],slots:slots.reverse()})});
   const result = await geminiMarketingService.generateScheduledCampaign({
     prompt:"Giới thiệu", startDate:"2026-12-20",endDate:"2026-12-20",postingTimes:times,postsPerDay:2,channels:["Facebook"],
-    slideRequests:new Map([[2,{brief:"Hướng dẫn pha trà",style:"Quiz",ratio:"9:16"}]]),
+    slideRequests:new Map([[2,{brief,style:"Quiz",ratio:"9:16"}]]),
   });
-  expect(JSON.stringify(mocks.generate.mock.calls[0])).toContain("Hướng dẫn pha trà");
+  expect(JSON.stringify(mocks.generate.mock.calls[0])).toContain(brief || "Nếu slide.brief để trống");
   expect(result.slots.map(slot=>slot.slideScript)).toEqual([undefined,"Kịch bản 1"]);
+});
+
+it.each([true, false])("uses planned styles in structured captions without extra model calls (single %s)", async singlePost => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-only");
+  const slots = [
+    { scheduledDate: "2030-04-01", scheduledTime: "09:00", writingStyle: "FAB", topicBrief: "Tính năng" },
+    { scheduledDate: "2030-04-02", scheduledTime: "09:00", writingStyle: "BAB", topicBrief: "Trước và sau" },
+  ].slice(0, singlePost ? 1 : 2);
+  mocks.generate.mockResolvedValueOnce({ text: JSON.stringify({ campaignTitle: "IGEN", slots: [...slots].reverse() }) });
+  const plan = await geminiMarketingService.generateScheduledCampaign({
+    singlePost, prompt: "Giới thiệu IGEN", startDate: slots[0].scheduledDate, endDate: slots[slots.length - 1].scheduledDate,
+    postingTimes: ["09:00"], postsPerDay: 1, channels: ["Facebook"],
+  });
+  expect(plan.slots.map(s => s.writingStyle)).toEqual(slots.map(s => s.writingStyle));
+  for (const slot of plan.slots) {
+    mocks.generate.mockResolvedValueOnce({ text: JSON.stringify({
+      title: "IGEN", blocks: [{ type: "hook", text: "Hẹn khách lúc nào?", emoji: "📅" }],
+      hashtags: ["IGEN"], outline: "Tư vấn", mediaPrompt: "Scene", voiceScript: "Lời đọc",
+    }) });
+    const draft = await geminiMarketingService.generateCampaignCandidate({
+      ...slot, sourceBrief: "Giới thiệu IGEN", campaignTitle: "IGEN", businessKnowledgeAvailable: true,
+      platform: slot.channel, variant: "story",
+    });
+    expect(draft).toMatchObject({ title: "Hẹn khách lúc nào?", bodyText: "📅 Hẹn khách lúc nào?\n\n#IGEN", mediaPrompt: "Scene", voiceScript: "Lời đọc" });
+    const [, prompt, cfg] = mocks.generate.mock.calls.at(-1)!;
+    expect(prompt).toContain("Phong cách chính của bài là " + slot.writingStyle);
+    expect(cfg.responseSchema.required).toContain("blocks");
+    expect(cfg.responseSchema.required).not.toContain("bodyText");
+  }
+  expect(mocks.generate).toHaveBeenCalledTimes(1 + slots.length);
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { renderInputs } from './CampaignRenderVideos';
+import { prepareStudioVideo, renderInputs } from './CampaignRenderVideos';
 
 const slide = {
   key: 'one', targets: '1', style: 'chalkboard-quiz', notes: 'Ghi chú dựng cũ',
@@ -20,7 +20,10 @@ it('giữ tỷ lệ ngang và máy dựng cho thẻ tiếng Trung', () => {
   expect(row).toMatchObject({ aspectRatio: '16:9', targetDevice: 'pc', style: 'chinese-saying' });
 });
 
-it('yêu cầu nội dung slide và vẫn kiểm tra nguồn của video thường', () => {
-  expect(() => renderInputs([{ ...slide, prompt: '   ' }], 1)).toThrow(/nội dung|ký tự/);
+it('chỉ cho phép bỏ trống nội dung slide khi dựng trong chiến dịch', async () => {
+  const blank = { ...slide, prompt: '   ' };
+  expect(renderInputs([blank], 1)[0].notes).toBe('');
+  await expect(prepareStudioVideo(blank)).rejects.toThrow(/nội dung slide/);
+  expect(() => renderInputs([{ ...slide, prompt: 'abc' }], 1)).toThrow(/ký tự/);
   expect(() => renderInputs([{ ...slide, style: 'amber-talk', sourceId: undefined }], 1)).toThrow(/video nguồn/);
 });

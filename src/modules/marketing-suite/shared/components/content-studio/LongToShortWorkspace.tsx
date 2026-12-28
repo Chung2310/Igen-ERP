@@ -209,7 +209,35 @@ export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
 
         if (!response.ok) {
           const errText = await response.text();
-          throw new Error(`Lỗi tải lên phân đoạn sang Cloudinary: ${errText}`);
+          let detail = errText;
+          try {
+            const parsed = JSON.parse(errText) as { error?: { message?: string } | string; message?: string };
+            if (typeof parsed.error === "string") detail = parsed.error;
+            else if (typeof parsed.error?.message === "string") detail = parsed.error.message;
+            else if (typeof parsed.message === "string") detail = parsed.message;
+          } catch {
+            // Plain text error body
+          }
+          const fileMb = Math.round(totalSize / (1024 * 1024));
+          const maxMatch = detail.match(/maximum(?:\s+file\s+size)?\s+is\s+(\d+)/i);
+          if (response.status === 413 || /file size too large|payload too large|too large/i.test(detail)) {
+            const maxMb = maxMatch ? Math.round(Number(maxMatch[1]) / (1024 * 1024)) : null;
+            throw new Error(
+              maxMb
+                ? `Video quá dung lượng cho phép (${fileMb} MB). Hệ thống hiện chỉ hỗ trợ tải trực tiếp tối đa ${maxMb} MB — vui lòng nén video hoặc dán link Google Drive / YouTube.`
+                : `Video quá dung lượng cho phép (${fileMb} MB). Vui lòng nén video nhỏ hơn hoặc dán link Google Drive / YouTube.`,
+            );
+          }
+          if (/invalid video|unsupported|format|resource_type/i.test(detail)) {
+            throw new Error("Định dạng video không được hỗ trợ. Vui lòng chọn tệp MP4, MOV hoặc WebM.");
+          }
+          if (response.status === 401 || response.status === 403) {
+            throw new Error("Phiên tải lên không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.");
+          }
+          if (response.status === 420 || response.status === 429) {
+            throw new Error("Hệ thống lưu trữ đang quá tải tạm thời. Vui lòng thử lại sau ít phút.");
+          }
+          throw new Error(`Tải video lên thất bại (mã ${response.status}). Vui lòng thử lại hoặc dán link Google Drive / YouTube.`);
         }
 
         const data = await response.json();
@@ -227,7 +255,7 @@ export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
 
       if (secureUrl) {
         setVideoUrl(secureUrl);
-        toast.success("Tải video lên Cloudinary thành công!");
+        toast.success("Tải lên thành công!");
       } else {
         throw new Error("Tải lên hoàn tất nhưng không nhận được URL video.");
       }
@@ -379,7 +407,7 @@ export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
               ) : (
                 <>
                   <Upload className="size-4" aria-hidden="true" />
-                  <span>Tải tệp video từ máy tính (&lt; 1.5 GB)</span>
+                  <span>Tải tệp video từ máy tính</span>
                 </>
               )}
               <input
