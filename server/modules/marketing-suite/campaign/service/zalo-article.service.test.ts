@@ -3,7 +3,7 @@ import { articlePayload, publishArticles } from "./zalo-article.service";
 import type { IMarketingContent } from "../interface/marketing-content.interface";
 
 const mocks = vi.hoisted(() => ({
-  findOne: vi.fn(), findById: vi.fn(), create: vi.fn(), updateOne: vi.fn(), fetch: vi.fn(),
+  findOne: vi.fn(), findById: vi.fn(), create: vi.fn(), updateOne: vi.fn(), deleteOne: vi.fn(), fetch: vi.fn(),
 }));
 vi.mock("mongoose", () => ({ default: { Schema: class {}, model: () => mocks } }));
 vi.mock("../../shared/model/social-integration.model", () => ({ SocialIntegrationModel: mocks }));
@@ -15,6 +15,28 @@ const query = (value: unknown) => ({ select: () => ({ lean: async () => value })
 const prepare = vi.hoisted(() => vi.fn());
 vi.mock("./zalo-image", () => ({ prepareZaloImage: prepare }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
+
+it.each([
+  ["cover.photo_url is invalid! https://private.test/secret", "cover.photo_url"],
+  ["body[1].url is invalid!", "body[1].url"],
+  ["Invalid parameter: secret", "chưa chỉ rõ"],
+])("reports a safe field for -201 and releases the rejected reservation (%s)", async (message, expected) => {
+  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.findOne.mockReturnValue(query({ username: "oa" }));
+  mocks.findById.mockReturnValue(query(null));
+  mocks.fetch.mockResolvedValueOnce(Response.json({ error: -201, message }));
+  const result = publishArticles("A", "slot", ["id"], content);
+  await expect(result).rejects.toThrow(expected);
+  await expect(result).rejects.not.toThrow(/secret|private\.test/);
+  expect(mocks.deleteOne).toHaveBeenCalledWith({ _id: "A:slot:id" });
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps line breaks in the body and supplies a nonempty author", () => {
+  expect(articlePayload({ ...content, bodyText: "Một\n\nHai" }, "  ")).toMatchObject({
+    author: "Zalo OA", description: "Một Hai", body: [{ content: "Một\n\nHai" }, { type: "image" }],
+  });
+});
 
 it("compresses the cover and body once for all OAs without changing the original", async () => {
   vi.stubGlobal("fetch", mocks.fetch);
