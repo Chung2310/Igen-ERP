@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { findLegalMatches } from "../router";
+import { findLegalMatches, legalAnswerMessages } from "../router";
 
 const data = vi.hoisted(() => ({ documents: vi.fn(), versions: vi.fn(), chunks: vi.fn() }));
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
@@ -44,4 +44,10 @@ describe("shared legal retrieval", () => {
     expect(matches.map(match => match.text).sort()).toEqual(["Nghỉ phép chung"]);
     expect(matches.find(match => match.text === "Nghỉ phép chung")?.sourceUrl).toBe("https://apibox.io.vn/");
   });
+});
+
+it("keeps the retrieval date out of legal evidence and preserves dates in the source", () => {
+  const [system, user] = legalAnswerMessages("Mức lương vùng I?", "[1] Có hiệu lực từ 01/01/2026.");
+  expect(system.content).toContain("Không suy ra ngày hiệu lực từ ngày tra cứu");
+  expect(user.content).toBe("Câu hỏi: Mức lương vùng I?\n\nĐoạn nguồn đã lọc theo ngày tra cứu:\n[1] Có hiệu lực từ 01/01/2026.");
 });
