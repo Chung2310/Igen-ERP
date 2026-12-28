@@ -22,7 +22,6 @@ import MoneyInput from "./MoneyInput";
 
 import type { Analysis, AnalysisItem, CatalogItem, Quote, QuoteRequest, QuoteStatus, SuggestedProduct, SubscriptionPlanSummary, User } from "./types";
 
-import PriceListPanel from "./PriceListPanel";
 
 import ThemedSelect from "./ThemedSelect";
 
@@ -49,7 +48,7 @@ import "./settings.css";
 import "./quote-supplement.css";
 
 
-type Section = "quotes" | "documents" | "budgetPlanner" | "customerQuotes" | "catalog" | "templates" | "profile" | "assistant";
+type Section = "quotes" | "documents" | "budgetPlanner" | "customerQuotes" | "templates" | "profile" | "assistant";
 
 type DocumentView = "contracts" | "acceptances";
 const sectionPaths: Record<Section, string> = quotationSectionPaths;
@@ -248,6 +247,10 @@ useEffect(() => { setUser(quotationClientUser()); setCheckingSession(false); }, 
 
   useEffect(() => {
     const sub = new URLSearchParams(window.location.search).get("sub");
+    if (sub === "bang-gia") {
+      window.location.replace("/kho-san-pham?sub=bang-gia");
+      return;
+    }
     if (!sub || sub === "tong-quan") window.history.replaceState(null, "", sectionPaths.quotes);
   }, []);
 
@@ -419,7 +422,6 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
     ...(hasQuotationCapability("quotation-contract:read") ? [{ label: "Hợp đồng", icon: "contract" as const, active: section === "documents" && documentView === "contracts", onClick: () => openWorkflow("contracts") }] : []),
     ...(hasQuotationCapability("quotation-acceptance:read") ? [{ label: "Nghiệm thu", icon: "acceptance" as const, active: section === "documents" && documentView === "acceptances", onClick: () => openWorkflow("acceptances") }] : []),
     ...(hasQuotationCapability("quotation-template:read") ? [{ label: "Mẫu tài liệu", icon: "template" as const, active: !quoteId && section === "templates", onClick: () => navigateSection("templates") }] : []),
-    ...(hasQuotationCapability("quotation-price-book:read") ? [{ label: "Bảng giá", icon: "priceBook" as const, active: !quoteId && section === "catalog", onClick: () => navigateSection("catalog") }] : []),
   ];
 
   return <NotificationProvider notify={notify}><div className="app-shell">
@@ -427,7 +429,7 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
       {navigationItems.map((item) => <ModuleNavigationButton key={item.label} active={item.active} icon={<QuotationSidebarIcon name={item.icon} className="size-5" />} preferProvidedIcon title={item.label} onClick={item.onClick}>{item.label}</ModuleNavigationButton>)}
     </ModuleNavigation>
     <div className="main-column">
-      <main className="main-content">{!hasQuotationCapability(section === "documents" ? documentView === "contracts" ? "quotation-contract:read" : "quotation-acceptance:read" : section === "templates" ? "quotation-template:read" : section === "catalog" ? "quotation-price-book:read" : "quotation:read") ? <div className="empty-state" role="alert"><p>Bạn chưa có quyền xem mục này.</p><button type="button" className="button button-soft" onClick={() => navigateSection("quotes")}>Về dự toán</button></div> : section === "assistant" ? <QuotationAssistantTab /> : section === "documents" ?
+      <main className="main-content">{!hasQuotationCapability(section === "documents" ? documentView === "contracts" ? "quotation-contract:read" : "quotation-acceptance:read" : section === "templates" ? "quotation-template:read" : "quotation:read") ? <div className="empty-state" role="alert"><p>Bạn chưa có quyền xem mục này.</p><button type="button" className="button button-soft" onClick={() => navigateSection("quotes")}>Về dự toán</button></div> : section === "assistant" ? <QuotationAssistantTab /> : section === "documents" ?
         <ContractWorkflow key={`${documentView}-${quoteId ?? "list"}`} view={documentView} id={quoteId} navigate={openWorkflow} openQuote={(id) => openQuote(id)} notify={notify} confirm={confirm} />
         : quoteId && section === "customerQuotes" ?
         <CustomerQuoteDetail onCloned={openClonedQuote} key={quoteId} id={quoteId} onBack={closeQuote} onChanged={refresh} onToast={notify} onAiUsed={() => void loadUsage()} confirm={confirm} onDeleteQuote={removeQuote} onCreateEstimate={createEstimateFromCustomerQuote} />
@@ -441,9 +443,7 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
                   <CustomerQuotes onCloned={openClonedQuote} onOpen={(id) => openQuote(id, "customer")} onCreated={refresh} onQuotaExceeded={() => void loadUsage()} onAiUsed={() => void loadUsage()} onManageTemplate={() => { navigateSection("templates"); setTemplateCategoryToOpen("quote"); }} />
                   : section === "templates" ?
                     <QuoteTemplatePanel key={templateCategoryToOpen} initialCategory={templateCategoryToOpen} canManage={hasQuotationCapability("quotation-template:manage")} confirm={confirm} templateUsage={usage?.templates ?? null} usageLoading={usageLoading} usageError={Boolean(usageError)} onRefreshUsage={() => void loadUsage()} onUsageChanged={() => void loadUsage()} />
-                    : section === "catalog" ?
-                      <PriceListPanel key={refreshKey} onToast={notify} />
-                      : <QuotationSettings />}</main>
+                    : <QuotationSettings />}</main>
     </div>
     {creatingQuote && <NewQuoteDialog canManageTemplate={hasQuotationCapability("quotation-template:manage")} onQuotaExceeded={() => void loadUsage()} onAiUsed={() => void loadUsage()} onClose={() => setCreatingQuote(false)} onManageTemplate={() => { setCreatingQuote(false); navigateSection("templates"); setTemplateCategoryToOpen("estimate"); }} onCreated={(id, fileError) => { setCreatingQuote(false); refresh(); notify(fileError ? `Đã tạo dự toán nhưng chưa lưu được file AI: ${fileError}` : "Đã tạo dự toán. Trạng thái file mẫu hiển thị tại trang chi tiết.", fileError ? "error" : "success"); openQuote(id); }} />}
     {creatingContractFromQuote && <ContractCreationDialog quote={creatingContractFromQuote} onClose={() => setCreatingContractFromQuote(null)} onCreated={(id, fileError) => { setCreatingContractFromQuote(null); openWorkflow("contracts", id); notify(fileError ? `Đã tạo hợp đồng nhưng chưa tạo được file AI: ${fileError}` : "Đã tạo hợp đồng, AI đã điền mẫu và lưu file.", fileError ? "error" : "success"); }} notify={notify} />}

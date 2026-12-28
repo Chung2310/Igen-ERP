@@ -8,7 +8,7 @@ import { acceptanceFinancials, settlementContractContext } from "./acceptance-ex
 import { publicErrorMessage } from "./public-errors";
 import { availableInventoryFilter } from "./inventory-links";
 import { registerCatalogRoutes } from "./catalog.routes";
-import { createCatalogProduct, importCatalogProducts } from "./catalog.service";
+import { importCatalogProducts } from "./catalog.service";
 import { mapCatalogRow, type CatalogImportRow } from "./catalog-validation";
 import { canQuotation } from "./context";
 import { summarizeQuotationOverview } from "./overview";
@@ -1525,10 +1525,8 @@ app.patch("/budget-plans/:id", async (request, response) => {
       item = await catalog.findOne({ _id: itemId, ...await currentCatalogFilter(user.companyId) });
       if (!item) return fail(response, "Sản phẩm thay thế không còn trong bảng giá.", 422);
     } else if (isRecord(body.newProduct)) {
-      assertQuotationPermission("quotation-price-book:manage");
-      const created = await createCatalogProduct({ ...body.newProduct, description: "Bổ sung từ phương án đề xuất", currency: config.currency }, randomUUID());
-      item = created.item;
-    } else return fail(response, "Hãy chọn sản phẩm hoặc thêm sản phẩm mới.", 422);
+      return fail(response, "Chỉ thêm sản phẩm vào bảng giá tại Kho & Sản phẩm.", 403);
+    } else return fail(response, "Hãy chọn sản phẩm trong bảng giá.", 422);
     if (!result.lines.some((line) => line.catalogItemId === String(item._id))) {
       result.lines.push({ catalogItemId: String(item._id), sku: item.sku, name: item.name, description: item.description, catalogAttributes: item.attributes ?? {}, unit: item.unit, unitPrice: item.price, currency: item.currency, quantity: body.quantity ?? null, lineTotal: body.quantity ? Math.round((item.price * body.quantity + Number.EPSILON) * 100) / 100 : null, reason: `Bổ sung cho hạng mục: ${body.name}`, ...(body.quantity ? { quantityBasis: "measured" as const, quantityNote: "Số lượng do người dùng xác nhận" } : {}) });
     }

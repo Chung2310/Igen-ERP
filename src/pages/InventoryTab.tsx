@@ -70,6 +70,7 @@ function getStockLogItems(log: StockLog) {
   return [{ sku: log.sku, productName: log.productName, quantity: log.quantity }];
 }
 
+const InventoryPriceBook = lazy(() => import("../modules/quotation/InventoryPriceBook"));
 const MedicalSupplies = lazy(() => import("../modules/healthcare/logistics/SupplyWorkspace"));
 
 export default function InventoryTab() {
@@ -89,10 +90,14 @@ function InventoryWorkspace() {
   const showStock = Boolean(workspace && workspace.mode !== "services");
   const canViewSupplies = isModuleEnabled(userProfile?.enabledModules, "healthcare")
     && (hasPermission("healthcare:read") || hasPermission("healthcare:manage"));
+  const canViewPrices = isModuleEnabled(userProfile?.enabledModules, "quotation") && userProfile?.canUseAdvancedFeatures
+    && (hasPermission("quotation-price-book:read") || hasPermission("quotation-price-book:manage"));
+  const priceTab = subTab === "BẢNG GIÁ";
   const medicalTab = subTab === "VẬT TƯ Y TẾ";
-  const isHiddenStockTab = medicalTab ? !canViewSupplies : Boolean(workspace && ((workspace.mode === "services" && subTab !== "DỰ BÁO")
+  const dedicatedTab = medicalTab || priceTab;
+  const isHiddenStockTab = priceTab ? !canViewPrices : medicalTab ? !canViewSupplies : Boolean(workspace && ((workspace.mode === "services" && subTab !== "DỰ BÁO")
     || (subTab === "IMEI / SERIAL" && !workspace.hasSerial)));
-  const isCatalogTab = subTab === "SẢN PHẨM" || isHiddenStockTab || (!medicalTab && !workspace && workspaceError);
+  const isCatalogTab = subTab === "SẢN PHẨM" || isHiddenStockTab || (!dedicatedTab && !workspace && workspaceError);
   const catalogLabel = workspace?.mode === "services" ? "Dịch vụ" : workspace?.mode === "mixed" ? "Sản phẩm & dịch vụ" : "Hàng hóa";
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
@@ -742,6 +747,9 @@ function InventoryWorkspace() {
           );
           })}
         </>}
+        {canViewPrices && <ModuleNavigationButton active={priceTab} icon={<ClipboardList />} onClick={() => setSubTab("BẢNG GIÁ")}>
+          Bảng giá
+        </ModuleNavigationButton>}
         {canViewSupplies && <ModuleNavigationButton active={medicalTab} icon={<ClipboardList />} onClick={() => setSubTab("VẬT TƯ Y TẾ")}>
           Vật tư y tế
         </ModuleNavigationButton>}
@@ -751,11 +759,14 @@ function InventoryWorkspace() {
       </ModuleNavigation>
 
       <div className="inventory-workspace min-h-0 flex-1 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:p-4" id="inventory_tab_content">
+        {priceTab && canViewPrices && <Suspense fallback={<p role="status">Đang tải bảng giá…</p>}>
+          <InventoryPriceBook />
+        </Suspense>}
         {medicalTab && canViewSupplies && activeBranchId && <Suspense fallback={<p role="status">Đang tải vật tư…</p>}>
           <MedicalSupplies inInventory branchId={activeBranchId} hasPermission={hasPermission} />
         </Suspense>}
-        {!medicalTab && !workspace && !workspaceError && <p role="status" className="p-4 text-sm text-on-surface-variant">Đang tải danh mục…</p>}
-        {!medicalTab && workspaceError && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-on-surface-variant">
+        {!dedicatedTab && !workspace && !workspaceError && <p role="status" className="p-4 text-sm text-on-surface-variant">Đang tải danh mục…</p>}
+        {!dedicatedTab && workspaceError && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-on-surface-variant">
           Chưa tải được thiết lập danh mục.
           <button type="button" className="font-medium text-primary underline" onClick={() => void refreshWorkspace()}>Thử lại</button>
         </div>}

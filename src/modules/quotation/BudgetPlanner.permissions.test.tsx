@@ -58,11 +58,12 @@ describe("budget AI permission", () => {
       { _id: "bulb", sku: "DEN-01", name: "Bóng đèn LED 12W", description: "", unit: "cái", price: 120000, currency: "VND", active: true },
       { _id: "camera", sku: "CAM-01", name: "Camera IP 1080p", description: "", unit: "cái", price: 3500000, currency: "VND", active: true },
     ];
-    state.api.mockImplementation(async (path: string) => path === "/api/budget-plans" ? { plans: [plan] } : path === "/api/catalog" ? { items: products } : plan);
+    state.api.mockImplementation(async (path: string) => path === "/api/budget-plans" ? { plans: [plan] } : path === "/api/catalog?status=active" ? { items: products } : plan);
     window.history.replaceState(null, "", "/bao-gia?sub=ngan-sach&plan=plan-2");
     render(<BudgetPlanner onAiUsed={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Tìm sản phẩm thay thế cho Bóng đèn" }));
+    expect(screen.queryByText(/Thêm sản phẩm mới/)).toBeNull();
     const search = await screen.findByRole("searchbox", { name: "Tìm theo tên hoặc mã sản phẩm" }) as HTMLInputElement;
     expect(search.value).toBe("Bóng đèn");
     expect(screen.getByRole("button", { name: /Bóng đèn LED 12W/ })).toBeTruthy();

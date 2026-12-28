@@ -9,7 +9,6 @@ import {
   LoaderCircle,
   MessageSquare,
   MessageSquareText,
-  Package,
   Plus,
   Search,
   Send,
@@ -132,20 +131,6 @@ function KnowledgeNavIcon({ id }: { id: KnowledgeDocumentType }) {
             />
           </>
         );
-      case "product":
-        return (
-          <>
-            <path d="M10.8 2.8a2.5 2.5 0 0 1 2.4 0l6.8 3.8a2.4 2.4 0 0 1 1.2 2.1v6.6a2.4 2.4 0 0 1-1.2 2.1l-6.8 3.8a2.5 2.5 0 0 1-2.4 0L4 17.4a2.4 2.4 0 0 1-1.2-2.1V8.7A2.4 2.4 0 0 1 4 6.6l6.8-3.8Z" />
-            <path
-              d="M4 7.7 12 12l8-4.3M12 12v8.8"
-              fill="none"
-              stroke={cutout}
-              strokeWidth="1.85"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </>
-        );
       default:
         return (
           <>
@@ -194,10 +179,9 @@ const KNOWLEDGE_SECTIONS: Array<{
   types: KnowledgeDocumentType[];
   icon: LucideIcon;
 }> = [
-  { id: "company_profile", label: "Giới thiệu", description: "Doanh nghiệp, địa chỉ, giờ mở cửa, liên hệ", types: ["company_profile"], icon: Building2 },
+  { id: "company_profile", label: "Giới thiệu", description: "Doanh nghiệp, địa chỉ, giờ mở cửa, liên hệ", types: ["company_profile", "general", "product", "pricing", "service"], icon: Building2 },
   { id: "policy", label: "Chính sách", description: "Giao hàng, thanh toán, đặt trước, đổi trả", types: ["policy"], icon: ShieldCheck },
   { id: "scenario", label: "Kịch bản", description: "Cách tư vấn và xử lý tình huống với khách", types: ["scenario"], icon: MessageSquareText },
-  { id: "product", label: "Sản phẩm/Bảng giá", description: "Sản phẩm, thành phần, kích thước và giá bán", types: ["product", "pricing"], icon: Package },
 ];
 
 function toggleScope<T extends string>(current: T[], value: T) {
@@ -1228,7 +1212,9 @@ export default function CompanyKnowledgePage() {
                       <KnowledgeDocumentTypeSelect
                         value={editDocumentType}
                         onChange={setEditDocumentType}
-                        groups={[{ options: DOCUMENT_TYPES }]}
+                        groups={[{ options: DOCUMENT_TYPES.filter(({ id }) =>
+                          !["product", "pricing", "service"].includes(id) || id === editingDoc.documentType
+                        ) }]}
                         className="mt-2"
                       />
                     </div>

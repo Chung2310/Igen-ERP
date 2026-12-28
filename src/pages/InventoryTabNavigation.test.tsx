@@ -8,8 +8,10 @@ import { retailReportsApi } from "../modules/retail/api/retailReports.api";
 vi.mock("../modules/retail/api/retailReports.api", () => ({ retailReportsApi: { serviceForecast: vi.fn() } }));
 import type { CatalogWorkspaceSettings } from "../../shared/inventory/catalog-workspace";
 
+const prices = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../modules/quotation/InventoryPriceBook", () => ({ default: () => <div>Quản lý đơn giá theo SKU</div> }));
 vi.mock("../context/AuthContext", () => ({
-  useAuth: () => ({ user: { uid: "admin-1" }, userProfile: { role: "admin" }, hasPermission: () => true }),
+  useAuth: () => ({ user: { uid: "admin-1" }, userProfile: { role: "admin", enabledModules: prices.enabled ? ["inventory", "quotation"] : ["inventory"], canUseAdvancedFeatures: prices.enabled }, hasPermission: () => true }),
 }));
 
 vi.mock("../context/BranchContext", () => ({
@@ -48,9 +50,20 @@ import InventoryTab from "./InventoryTab";
 
 describe("InventoryTab navigation standardization", () => {
   afterEach(() => {
+    prices.enabled = false;
     cleanup();
     vi.clearAllMocks();
     window.history.replaceState(null, "", "/");
+  });
+
+  it("opens the price book in Inventory even for service businesses", async () => {
+    prices.enabled = true;
+    window.history.replaceState(null, "", "/kho-san-pham?sub=bang-gia");
+    vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "services", configured: true, hasSerial: false });
+    render(<InventoryTab />);
+    expect(await screen.findByText("Quản lý đơn giá theo SKU")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bảng giá" })).toBeTruthy();
+    expect(window.location.search).toContain("sub=bang-gia");
   });
 
   it("shows warehouse operations and Serial for companies using them", async () => {
@@ -60,6 +73,7 @@ describe("InventoryTab navigation standardization", () => {
     const nav = screen.getByRole("navigation", { name: "Mục Kho & Sản phẩm" });
     expect(nav).toBeDefined();
     expect(productCatalogService.getWorkspace).toHaveBeenCalledWith(expect.any(AbortSignal), "branch-a");
+    expect(screen.queryByRole("button", { name: "Bảng giá" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Vật tư y tế" })).toBeNull();
 
     const expectedTabs = [

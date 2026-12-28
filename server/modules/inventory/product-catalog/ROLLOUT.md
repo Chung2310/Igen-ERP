@@ -10,7 +10,7 @@
 
 ## Liên kết bảng giá
 
-Trong **Báo giá → Bảng giá**, người quản lý bảng giá có thể tìm trong Kho theo tên, SKU hoặc mã vạch khi thêm hoặc sửa dòng. Chọn mặt hàng để điền thông tin. Giá mới lấy từ giá bán chi nhánh bằng VND. Khi sửa dòng cũ, giữ nguyên giá thỏa thuận và tiền tệ. Quyền quản lý bảng giá không cấp quyền sửa Kho hoặc xem giá vốn.
+Trong **Kho & Sản phẩm → Bảng giá**, người quản lý bảng giá có thể tìm trong Kho theo tên, SKU hoặc mã vạch khi thêm hoặc sửa dòng. Chọn mặt hàng để điền thông tin. Giá mới lấy từ giá bán chi nhánh bằng VND. Khi sửa dòng cũ, giữ nguyên giá thỏa thuận và tiền tệ. Quyền quản lý bảng giá không cấp quyền sửa Kho hoặc xem giá vốn.
 
 Để chuyển dữ liệu cũ, chọn tối đa 200 dòng rồi bấm **Liên kết Kho → Xem trước thay đổi → Xác nhận**. Thao tác kiểm tra SKU, tên, đơn vị, phạm vi và trạng thái. Cả lô bị từ chối khi có mã không hợp lệ. Từng lần ghi giữ ID dòng, ghi nhật ký trước và sau trong cùng giao dịch. Không thay thế SKU của dòng đã liên kết. Mở lại dòng để cập nhật khi tên hoặc đơn vị trong Kho thay đổi.
 

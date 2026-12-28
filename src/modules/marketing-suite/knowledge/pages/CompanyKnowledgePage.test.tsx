@@ -81,6 +81,19 @@ beforeEach(() => {
 });
 
 describe("CompanyKnowledgePage", () => {
+  it("keeps older catalog documents searchable without a separate product or pricing tab", async () => {
+    vi.mocked(companyKnowledgeService.listDocuments).mockResolvedValueOnce([
+      { ...sampleDoc, documentType: "product" },
+      { ...sampleDoc, id: "p2", documentType: "pricing", title: "Giá cũ.pdf" },
+    ]);
+    render(<CompanyKnowledgePage />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText(sampleDoc.title)).toBeTruthy();
+    expect(within(table).getByText("Giá cũ.pdf")).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "Điều hướng kho tri thức" });
+    expect(within(nav).queryByRole("button", { name: /Sản phẩm|Bảng giá/ })).toBeNull();
+  });
+
   it("previews a preset and opts into campaign image titles", async () => {
     const fonts = new Set();
     const original = Object.getOwnPropertyDescriptor(document, "fonts");
