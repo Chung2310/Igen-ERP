@@ -217,20 +217,46 @@ it("submits borrow and return requests in one modal with a searchable equipment 
     reason: "Khám buổi sáng",
   });
 });
+it("uses the inventory SKU and locks the medical name and unit", async () => {
+  render(<SupplyEditor api={{} as HealthcareApi} refs={{ ...refs,
+    inventoryItems: [{ sku: "MED01", name: "Găng tay", unit: "BOX" }],
+  }} onClose={vi.fn()} onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Mã vật tư trong Kho" }));
+  fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "MED01 · Găng tay" }));
+  expect(screen.getByDisplayValue("Găng tay")).toHaveProperty("readOnly", true);
+  expect(screen.getByDisplayValue("BOX")).toHaveProperty("readOnly", true);
+  expect(screen.queryByRole("textbox", { name: "Mã vật tư" })).toBeNull();
+});
+
+it("routes healthcare staff with inventory access to one workspace", async () => {
+  window.history.replaceState(null, "", "/quan-ly-y-te?sub=vat-tu");
+  render(<HealthcareWorkspace branchId="a" hasPermission={() => true} useInventory />);
+  expect(screen.getByRole("link", { name: "Mở vật tư y tế" }).getAttribute("href")).toBe("/kho-san-pham?sub=vat-tu-y-te");
+  expect(screen.queryByRole("navigation", { name: "Điều hướng quản lý vật tư" })).toBeNull();
+});
+
 it("saves supply lot, expiry, inspection and uploads files from its editor", async () => {
   const calls: { path: string; body: unknown }[] = [];
   const api = { json: vi.fn(async (path: string, options: RequestInit) => {
     calls.push({ path, body: options.body instanceof FormData ? options.body : JSON.parse(String(options.body)) });
     return { _id: "supply-1" };
   }) } as unknown as HealthcareApi;
-  render(<SupplyEditor api={api} refs={refs} onClose={() => {}} onSaved={() => {}} />);
+  render(<SupplyEditor api={api} refs={{ ...refs,
+    categories: [{ _id: "c", name: "Tiêu hao" }],
+    suppliers: [{ _id: "s", name: "Nhà cung cấp QA" }],
+    warehouses: [{ _id: "w", name: "Kho QA" }],
+  }} onClose={() => {}} onSaved={() => {}} />);
   fireEvent.change(screen.getByLabelText(/Mã vật tư/), { target: { value: "VT02" } });
   fireEvent.change(screen.getByLabelText(/Tên vật tư/), { target: { value: "Găng tay" } });
-  fireEvent.change(screen.getByLabelText(/Đơn vị tính/), { target: { value: "Hộp" } });
+  expect(screen.getByRole("button", { name: "Đơn vị tính" }).textContent).toContain("Hộp");
+  for (const [field, option] of [["Danh mục phân loại", "Tiêu hao"], ["Nhà cung cấp / Hãng sản xuất", "Nhà cung cấp QA"], ["Vị trí kho lưu trữ", "Kho QA"]]) {
+    fireEvent.click(screen.getByRole("button", { name: field }));
+    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: option }));
+  }
   fireEvent.change(screen.getByLabelText("Số lô sản xuất (Batch/Lot)"), { target: { value: "LOT-01" } });
   fireEvent.change(screen.getByLabelText("Số phiếu / Giấy kiểm định"), { target: { value: "KD-01" } });
-  fireEvent.change(screen.getByLabelText("Tải ảnh vật tư"), { target: { files: [new File(["image"], "image.png", { type: "image/png" })] } });
-  fireEvent.change(screen.getByLabelText("Tải tài liệu vật tư"), { target: { files: [new File(["doc"], "doc.pdf", { type: "application/pdf" })] } });
+  fireEvent.change(screen.getByLabelText("Tải ảnh lên"), { target: { files: [new File(["image"], "image.png", { type: "image/png" })] } });
+  fireEvent.change(screen.getByLabelText("Đính kèm tệp"), { target: { files: [new File(["doc"], "doc.pdf", { type: "application/pdf" })] } });
   fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
   await waitFor(() => expect(calls).toHaveLength(3));
   expect(calls[0].body).toMatchObject({ batchNumber: "LOT-01", inspectionCertificateNumber: "KD-01", code: "VT02" });
@@ -278,7 +304,7 @@ it("quick-adds category, supplier, and warehouse directly from SupplyEditor drop
   expect(calls[2].body).toMatchObject({ code: "KHO-01", name: "Kho Trung Tâm Mới", active: true });
   expect(screen.getByRole("button", { name: "Danh mục phân loại" }).textContent).toContain("Vật tư tiêu hao");
   expect(screen.getByRole("button", { name: "Nhà cung cấp / Hãng sản xuất" }).textContent).toContain("Công ty Y tế Mới");
-  expect(screen.getByRole("button", { name: "Vị trí kho lưu trữ" }).textContent).toContain("Kho Trung Tâm Mới");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Vị trí kho lưu trữ" }).textContent).toContain("Kho Trung Tâm Mới"));
 });
 it("shows all source equipment table columns", async () => {
   stub([row]);

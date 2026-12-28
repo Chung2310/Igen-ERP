@@ -55,6 +55,8 @@ export default function SupplyEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [sku, setSku] = useState(record?.code || "");
+  const selected = refs.inventoryItems?.find(item => item.sku === sku);
   const [documents] = useState(record?.documents || []);
   const [image, setImage] = useState<File>();
   const [files, setFiles] = useState<File[]>([]);
@@ -130,6 +132,7 @@ export default function SupplyEditor({
         const v = formValues(data);
         return {
           ...v,
+          ...(refs.inventoryItems ? { code: sku, name: selected?.name, unit: selected?.unit } : {}),
           minQuantity: Number(v.minQuantity),
           unitPrice: Number(v.unitPrice),
           requiresExpiry,
@@ -147,14 +150,23 @@ export default function SupplyEditor({
         <>
           <input type="hidden" name="active" value={String(record?.active ?? true)} />
           <p className="text-pretty text-sm text-on-surface-variant">
-            Khai báo thông tin danh mục (Tên, Mã, ĐVT, Kho). Số lượng tồn và số lô được nhập qua Phiếu Nhập kho theo lô.
+            {refs.inventoryItems ? "Chọn hàng hóa được quản lý theo lô trong Kho & Sản phẩm. Nhập số dư bằng phiếu nhập theo lô." :
+              "Khai báo thông tin danh mục (Tên, Mã, ĐVT, Kho). Số lượng tồn và số lô được nhập qua Phiếu Nhập kho theo lô."}
           </p>
           <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-3.5">
             <h3 className="mb-3 border-b border-outline-variant pb-2 text-balance text-sm font-semibold text-on-surface">
               1. Thông tin định danh & Phân loại
             </h3>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {(
+              {refs.inventoryItems ? <>
+                <Field name="code" label="Mã vật tư trong Kho" value={sku} required error={error}
+                  disabled={Boolean(record)} onSelectChange={setSku}
+                  options={[{ value: "", label: "Chọn mã hàng theo lô" }, ...refs.inventoryItems.map(item => ({
+                    value: item.sku, label: item.sku + " · " + item.name,
+                  }))]} />
+                <Field key={sku} name="name" label="Tên vật tư tiêu hao" value={selected?.name || ""} readOnly />
+                {!refs.inventoryItems.length && <p role="status" className="text-pretty text-sm text-on-surface-variant">Tạo hàng hóa với chế độ Theo lô trong Kho &amp; Sản phẩm trước khi thêm vật tư.</p>}
+              </> : (
                 [
                   ["name", "Tên vật tư tiêu hao"],
                   ["code", "Mã vật tư"],
@@ -192,6 +204,7 @@ export default function SupplyEditor({
                     : []),
                 ]}
               />
+              {refs.inventoryItems ? <Field key={"unit-" + sku} name="unit" label="Đơn vị tính" value={selected?.unit || ""} readOnly /> :
               <Field
                 name="unit"
                 label="Đơn vị tính"
@@ -204,7 +217,7 @@ export default function SupplyEditor({
                     : []),
                   ...units.map((unit) => ({ value: unit, label: unit })),
                 ]}
-              />
+              />}
               <Field
                 name="unitPrice"
                 label="Đơn giá nhập dự kiến (VNĐ)"
@@ -252,7 +265,7 @@ export default function SupplyEditor({
                 onSelectChange={setWarehouseId}
                 required
                 error={error}
-                actionButton={{
+                actionButton={refs.inventoryItems ? undefined : {
                   label: "Thêm kho lưu trữ",
                   onClick: () => setQuickAdd("warehouses"),
                 }}

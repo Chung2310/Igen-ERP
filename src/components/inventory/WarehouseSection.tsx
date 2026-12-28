@@ -34,7 +34,7 @@ type ProductBalanceGroup = {
 
 type StockFilterType = "all" | "in_stock" | "low_stock" | "out_of_stock";
 
-export function WarehouseSection() {
+export function WarehouseSection({ inventoryRequired = false }: { inventoryRequired?: boolean } = {}) {
   const { activeBranchId } = useBranch();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [balances, setBalances] = useState<InventoryBalance[]>([]);
@@ -443,9 +443,9 @@ export function WarehouseSection() {
                 <button type="button" disabled={Boolean(tiktokBusy)} onClick={() => void syncTikTokProducts()} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
                   {tiktokBusy === "sync" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Đồng bộ sản phẩm
                 </button>
-                <button type="button" disabled={Boolean(tiktokBusy) || !activeBranchId} onClick={() => void importTikTokProducts()} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50">
+                {!inventoryRequired && <button type="button" disabled={Boolean(tiktokBusy) || !activeBranchId} onClick={() => void importTikTokProducts()} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50">
                   {tiktokBusy === "import" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Nhập vào kho
-                </button>
+                </button>}
                 <button type="button" disabled={Boolean(tiktokBusy)} onClick={() => setPublishDialogOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-pink-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-pink-700 disabled:opacity-50">
                   <Plus className="h-3.5 w-3.5" /> Đăng sản phẩm mới
                 </button>

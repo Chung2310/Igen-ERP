@@ -1,3 +1,5 @@
+import { retailScopeFromRequest } from "../../retail/contracts";
+import { requiresInventoryCatalog } from "./catalog-policy";
 import { customerScopeFromRequest } from "../../customer-management/customer-branch-scope";
 import type { NextFunction, Response } from "express";
 import type { AuthenticatedRequest } from "../../../middleware/auth";
@@ -28,7 +30,11 @@ function query(req: AuthenticatedRequest): Record<string, unknown> {
 export const productCatalogController = {
   getWorkspace: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.json({ success: true, data: await readCatalogWorkspace(companyCode(req)) });
+      const data = await readCatalogWorkspace(companyCode(req));
+      const branch = retailScopeFromRequest(req.user || {}, { companyCode: companyCode(req), branchId: req.query.branchId });
+      res.json({ success: true, data: { ...data, inventoryRequired: requiresInventoryCatalog({
+        companyCode: companyCode(req), branchId: branch.branchId || "",
+      }) } });
     } catch (error) { next(error); }
   },
   updateWorkspace: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {

@@ -1,3 +1,4 @@
+import { isModuleEnabled } from "../../config/modules";
 import SupplyWorkspace from "./logistics/SupplyWorkspace";
 import HealthcareSidebarIcon from "./HealthcareSidebarIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -88,10 +89,12 @@ export default function HealthcarePage() {
     <Feedback error={branch.error || "Chọn chi nhánh đang hoạt động để sử dụng Quản lý Hệ thống Y tế."} onRetry={branch.error ? branch.retry : undefined} />
   </div>;
   return <HealthcareWorkspace key={`${userProfile?.uid}:${userProfile?.companyCode}:${branch.activeBranchId}`}
-    branchId={branch.activeBranchId} hasPermission={hasPermission} />;
+    branchId={branch.activeBranchId} hasPermission={hasPermission}
+    useInventory={isModuleEnabled(userProfile?.enabledModules, "inventory") && isModuleEnabled(userProfile?.enabledModules, "healthcare") && hasPermission("inventory:read")} />;
 }
 
-export function HealthcareWorkspace({ branchId, hasPermission }: {
+export function HealthcareWorkspace({ branchId, hasPermission, useInventory = false }: {
+  useInventory?: boolean;
   branchId: string; hasPermission: (permission: string) => boolean;
 }) {
   const api = useMemo(() => healthcareApi(branchId), [branchId]);
@@ -317,7 +320,11 @@ export function HealthcareWorkspace({ branchId, hasPermission }: {
     <ModuleNavigation label="Nghiệp vụ y tế" activeValue={tab} className="mb-2 lg:mb-0" id="healthcare_sub_tabs_bar">
       {tabs.map(({ key, label }) => <ModuleNavigationButton key={key} active={tab === key} icon={<HealthcareSidebarIcon name={key} className="size-5" />} filledIcon={<HealthcareSidebarIcon name={key} className="size-5" />} preferProvidedIcon title={label} onClick={() => navigate(key)}>{label}</ModuleNavigationButton>)}
     </ModuleNavigation>
-    {tab === "supplies" ? <SupplyWorkspace key={branchId} branchId={branchId} hasPermission={hasPermission} /> : <LogisticsPage key={`${branchId}:${tab}`} kind={tab} branchId={branchId} hasPermission={hasPermission} />}
+    {tab === "supplies" && useInventory ? <div className={panelClass}>
+      <p className="text-pretty text-sm text-on-surface-variant">Quản lý vật tư, nhập kho và cấp phát theo lô tại Kho &amp; Sản phẩm.</p>
+      <a className={buttonClass} href="/kho-san-pham?sub=vat-tu-y-te">Mở vật tư y tế</a>
+      <a className={buttonClass} href="/kho-san-pham?sub=vat-tu-y-te&section=transactions">Cấp phát theo lô</a>
+    </div> : tab === "supplies" ? <SupplyWorkspace key={branchId} branchId={branchId} hasPermission={hasPermission} /> : <LogisticsPage key={`${branchId}:${tab}`} kind={tab} branchId={branchId} hasPermission={hasPermission} />}
   </div>;
   const pageTitle = tab === "settings" ? "Danh mục y tế" : sections.find(section => section.key === tab)?.label;
   const createLabel = { patients: "Thêm bệnh nhân", visits: "Ghi lượt khám", appointments: "Đặt lịch hẹn", care: "Tạo việc chăm sóc", settings: "Thêm danh mục" };

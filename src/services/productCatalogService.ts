@@ -222,8 +222,8 @@ export const productCatalogService = {
     });
   },
 
-  async getWorkspace(signal?: AbortSignal) {
-    const result = await apiFetch<ApiEnvelope<CatalogWorkspaceSettings>>(`${root}/workspace`, { signal });
+  async getWorkspace(signal?: AbortSignal, branchId?: string) {
+    const result = await apiFetch<ApiEnvelope<CatalogWorkspaceSettings>>(`${root}/workspace`, { signal, params: { branchId } });
     return result.data;
   },
 

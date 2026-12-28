@@ -491,7 +491,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
     {loadError && <p className="form-error" role="alert">{loadError} Hãy bấm Làm mới để tải lại.</p>}
     {importOpen && <dialog ref={importDialog} id={importDialogId} className="template-dialog catalog-bulk-dialog price-list-import-dialog" aria-labelledby={importTitleId} aria-describedby={importHelpId} onCancel={(event) => { event.preventDefault(); closeImport(); }}>
       <div className="settings-card-heading"><h2 id={importTitleId} className="text-balance">Nhập bảng giá từ Excel/CSV</h2><button type="button" className="icon-button" aria-label="Đóng cửa sổ nhập bảng giá" disabled={busy} onClick={closeImport}>×</button></div>
-      <p id={importHelpId} className="text-pretty text-sm text-on-surface-variant">Chọn một hoặc nhiều file Excel (.xlsx, .xls) hoặc CSV, tối đa 5 MB mỗi file. Kiểm tra sheet và cột trước khi xác nhận nhập.</p>
+      <p id={importHelpId} className="text-pretty text-sm text-on-surface-variant">{inventoryRequired && "Chỉ nhập SKU đã có trong Kho, khớp tên và đơn vị. "}Chọn một hoặc nhiều file Excel (.xlsx, .xls) hoặc CSV, tối đa 5 MB mỗi file. Kiểm tra sheet và cột trước khi xác nhận nhập.</p>
       <div className="preview-actions"><button type="button" autoFocus className="button button-soft" disabled={busy || !canManage} aria-describedby={importError ? `${importHelpId} ${importErrorId}` : importHelpId} onClick={() => input.current?.click()}>{pendingImports.length ? "Chọn lại file" : "Chọn file Excel/CSV"}</button></div>
       <input ref={input} type="file" hidden multiple aria-label="Chọn file bảng giá Excel hoặc CSV" aria-describedby={importError ? `${importHelpId} ${importErrorId}` : importHelpId} aria-invalid={Boolean(importError)} disabled={!canManage || busy} accept=".csv,.xlsx,.xls" onChange={(event) => void upload(event)} />
       {taskProgress && <TaskProgress {...taskProgress} />}
@@ -582,7 +582,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
             <ErpRefreshButton className="price-list-refresh-button" loading={loading} onClick={() => { setLoading(true); setSelectedIds(new Set()); setReloadKey(key => key + 1); }} />
             {products.length > 0 && <button type="button" className="button price-list-export-button price-list-excel-button" disabled={loading || exporting || !filteredProducts.length} title={`Xuất ${filteredProducts.length} sản phẩm theo kết quả tìm kiếm và bộ lọc`} onClick={() => void exportExcel()}>{exporting ? "Đang xuất…" : "Xuất Excel"}</button>}
             <button ref={importTrigger} type="button" className="button price-list-excel-button" disabled={!canManage || busy || loading} aria-haspopup="dialog" aria-expanded={importOpen} aria-controls={importOpen ? importDialogId : undefined} onClick={() => { setPendingImports([]); setImportError(""); setImportOpen(true); }}>{busy ? "Đang đọc tài liệu…" : "Nhập Excel/CSV"}</button>
-            <button type="button" className="button button-primary price-list-add-button" disabled={!canManage || busy || loading} title={canManage ? "Nhập sản phẩm trực tiếp" : "Cần quyền quản lý bảng giá"} onClick={openCreate}>Thêm sản phẩm</button>
+            <button type="button" className="button button-primary price-list-add-button" disabled={!canManage || busy || loading} title={canManage ? (inventoryRequired ? "Chọn sản phẩm từ Kho" : "Nhập sản phẩm trực tiếp") : "Cần quyền quản lý bảng giá"} onClick={openCreate}>{inventoryRequired ? "Chọn từ Kho" : "Thêm sản phẩm"}</button>
           </div>
         </div>
 
@@ -651,8 +651,8 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
         <div className="empty-state price-list-empty-state setup-empty-state">
           <QuotationEmptyIllustration kind="product" />
           <h2>Chưa có sản phẩm báo giá</h2>
-          <p>Thêm sản phẩm trực tiếp hoặc nhập danh mục từ file Excel/CSV.</p>
-          <button type="button" className="button button-primary price-list-empty-cta" disabled={!canManage || busy} onClick={openCreate}>Thêm sản phẩm đầu tiên</button>
+          <p>{inventoryRequired ? "Chọn sản phẩm từ Kho hoặc nhập bảng giá theo SKU đã có trong Kho." : "Thêm sản phẩm trực tiếp hoặc nhập danh mục từ file Excel/CSV."}</p>
+          <button type="button" className="button button-primary price-list-empty-cta" disabled={!canManage || busy} onClick={openCreate}>{inventoryRequired ? "Chọn từ Kho" : "Thêm sản phẩm đầu tiên"}</button>
           <small>Hỗ trợ CSV, XLSX, XLS · Tối đa 5 MB mỗi file · Có thể chọn nhiều file</small>
         </div>
       ) : filteredProducts.length === 0 ? (
@@ -738,7 +738,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
                         Sửa
                       </button>
                       </>}
-                      <ThemedSelect label={`Thao tác ${item.sku}`} value="" options={[{ value: "", label: "Thao tác…" }, ...(item.deletedAt ? [{ value: "restore", label: "Khôi phục" }] : [{ value: "duplicate", label: "Nhân bản" }, { value: item.active ? "deactivate" : "activate", label: item.active ? "Ngừng áp dụng" : "Bật áp dụng" }, { value: "delete", label: "Xóa" }])]} onChange={action => { if (action === "duplicate") openDuplicate(item); else if (action) setBulk({ action: action as CatalogAction, items: [item] }); }} />
+                      <ThemedSelect label={`Thao tác ${item.sku}`} value="" options={[{ value: "", label: "Thao tác…" }, ...(item.deletedAt ? [{ value: "restore", label: "Khôi phục" }] : [...(inventoryRequired ? [] : [{ value: "duplicate", label: "Nhân bản" }]), { value: item.active ? "deactivate" : "activate", label: item.active ? "Ngừng áp dụng" : "Bật áp dụng" }, { value: "delete", label: "Xóa" }])]} onChange={action => { if (action === "duplicate") openDuplicate(item); else if (action) setBulk({ action: action as CatalogAction, items: [item] }); }} />
                       </div> : <span className="muted">Chỉ xem</span>}
                     </td>
                   </tr>
@@ -784,7 +784,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
       setEditingProduct(null);
       setSelectedIds(new Set());
       if (productMode !== "edit") { setQuery(""); setStatusFilter("all"); setSortBy("default"); setCurrentPage(1); }
-      onToast(productMode === "edit" ? "Đã cập nhật sản phẩm và đơn giá." : "Đã tạo sản phẩm báo giá.");
+      onToast(productMode === "edit" ? "Đã cập nhật sản phẩm và đơn giá." : inventoryRequired ? "Đã thêm vào bảng giá." : "Đã tạo sản phẩm báo giá.");
     }} />}
     {bulk && <CatalogBulkDialog action={bulk.action} items={bulk.items} onClose={() => setBulk(null)} onApplied={items => { setProducts(current => current.map(item => items.find(updated => updated._id === item._id) || item)); setSelectedIds(new Set()); setBulk(null); onToast(`Đã áp dụng cho ${items.length} sản phẩm.`, "success"); }} />}
   </div>;

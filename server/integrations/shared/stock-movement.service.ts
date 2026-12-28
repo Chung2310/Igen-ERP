@@ -117,11 +117,18 @@ async function writeStockMovementInTransaction(input: WriteStockMovementInput & 
   if (warehouse.kind === "transit" && (input.sourceType !== "inventory-transfer" || input.purpose !== "transfer")) {
     throw Object.assign(new Error("Không được nhập/xuất trực tiếp hàng đang vận chuyển."), { statusCode: 409 });
   }
+  const medical = input.sourceType === "healthcare-supply";
+  if (!medical) {
+    const variants = input.items.flatMap(item => item.variantId ? [item.variantId] : []);
+    if (variants.length && await InventoryBalanceModel.db.collection("healthcare_supplies").findOne(
+      { companyCode, branchId, inventoryVariantId: { $in: variants } }, { session: input.session, projection: { _id: 1 } },
+    )) throw Object.assign(new Error("Hãy nhập hoặc cấp phát vật tư trong Kho & Sản phẩm → Vật tư y tế để giữ đúng lô."), { status: 409, statusCode: 409 });
+  }
   const entries: Array<StockMovementItem & Record<string, unknown>> = [];
   for (const [sourceLine, item] of input.items.entries()) {
     const quantity = Number(item.quantity);
     const balance = await ensureBalance({ companyCode, branchId, warehouseId: String(warehouse._id), isDefaultWarehouse: Boolean(warehouse.isDefault), item, session: input.session });
-    const unitCost = input.direction === "out" ? Number(balance.averageCost || 0) : Number(item.unitCost ?? balance.averageCost ?? 0);
+    const unitCost = input.direction === "out" && !medical ? Number(balance.averageCost || 0) : Number(item.unitCost ?? balance.averageCost ?? 0);
     const currentQuantity = Number(balance.quantity || 0);
     const reservedQuantity = Number(balance.reservedQuantity || 0);
     const tolerance = stockQuantityTolerance(currentQuantity, reservedQuantity, quantity);
@@ -133,7 +140,9 @@ async function writeStockMovementInTransaction(input: WriteStockMovementInput & 
     const nextQuantity = input.direction === "out" && !input.allowNegativeStock && Math.abs(rawNextQuantity - reservedQuantity) <= tolerance ? reservedQuantity : rawNextQuantity;
     const nextAverageCost = input.direction === "in"
       ? currentQuantity <= 0 ? unitCost : ((currentQuantity * Number(balance.averageCost || 0)) + quantity * unitCost) / nextQuantity
-      : Number(balance.averageCost || 0);
+      : medical && nextQuantity > 0
+        ? Math.max(0, (currentQuantity * Number(balance.averageCost || 0) - quantity * unitCost) / nextQuantity)
+        : Number(balance.averageCost || 0);
     const balanceUpdate = await InventoryBalanceModel.findOneAndUpdate(
       { _id: balance._id, version: Number(balance.version || 0), ...(input.direction === "out" && !input.allowNegativeStock ? { $expr: { $gte: [{ $subtract: ["$quantity", "$reservedQuantity"] }, quantity - tolerance] } } : {}) },
       { $set: { quantity: nextQuantity, averageCost: nextAverageCost }, $inc: { version: 1 } },

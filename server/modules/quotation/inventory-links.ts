@@ -1,3 +1,4 @@
+import { requiresLinkedQuotationSelection } from "../inventory/product-catalog/catalog-policy";
 import mongoose, { type ClientSession } from "mongoose";
 import { requiresInventoryCatalog, sellableVariants, type SellableVariant } from "../inventory/product-catalog/company-catalog";
 import { assertQuotationPermission, quotationContext } from "./context";
@@ -53,7 +54,7 @@ function scopedItems(linkedOnly = false) {
 export async function availableInventoryFilter() {
   const ctx = quotationContext();
   const rows = await scopedItems(true).toArray();
-  const alternatives: Record<string, unknown>[] = requiresInventoryCatalog(ctx) ? [] : [{ inventoryVariantId: { $exists: false } }];
+  const alternatives: Record<string, unknown>[] = requiresLinkedQuotationSelection(ctx) ? [] : [{ inventoryVariantId: { $exists: false } }];
   if (rows.length) {
     const variants = await sellableVariants(ctx, { skus: rows.map(row => row.sku) });
     const bySku = new Map(variants.map(v => [v.sku, v]));

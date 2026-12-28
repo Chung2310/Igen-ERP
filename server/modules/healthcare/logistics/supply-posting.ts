@@ -1,3 +1,6 @@
+import { resolveSupply } from "./medical-inventory";
+import { writeStockMovement, type StockMovementItem } from "../../../integrations/shared/stock-movement.service";
+import { usesMedicalInventory } from "../../inventory/product-catalog/catalog-policy";
 import { createHash } from "node:crypto";
 import type { Db, ClientSession } from "mongodb";
 import { atomic, base, collection, conflict, find, replace, scope, type Actor } from "./store";
@@ -25,6 +28,7 @@ export async function postDocument(
     if (doc.status !== "approved" || doc.revision !== revision)
       conflict("Phiếu chưa được duyệt, đã thay đổi hoặc đã ghi sổ.");
     await checkLines(db, actor, doc, session);
+    const movements: StockMovementItem[] = [];
     for (const line of doc.lines) {
       // Writing the catalog record serializes posting with catalog changes.
       const supply = await find(db, "supplies", actor, line.supplyId, session);
@@ -46,6 +50,14 @@ export async function postDocument(
       if (sign < 0 && before < units) conflict("Số lượng xuất vượt tồn kho của lô.");
       const value =
         sign > 0 ? line.value : before === units ? old?.value || 0 : Math.round(((old?.value || 0) * units) / before);
+      if (supply.inventoryVariantId) {
+        const variant = await resolveSupply(db, actor, supply, supply, session);
+        if (!variant) return conflict("Không xác định được SKU vật tư.");
+        movements.push({ productId: variant.productId, variantId: variant.variantId, sku: variant.sku,
+          productName: variant.name, quantity: converted, unitCost: value / converted });
+      } else if (usesMedicalInventory(actor)) {
+        conflict("Liên kết vật tư với Kho trước khi ghi sổ.");
+      }
       const quantity = (before + sign * units) / factor;
       const nextValue = (old?.value || 0) + sign * value;
       if (!Number.isSafeInteger(Math.round(quantity * factor)) || !Number.isSafeInteger(nextValue))
@@ -61,6 +73,14 @@ export async function postDocument(
         { ...base(actor), ...match, documentId: id, quantity: sign * converted, value: sign * value },
         { session },
       );
+    }
+    if (movements.length) {
+      await writeStockMovement({
+        ...scope(actor), session, warehouseId: doc.warehouseId, operatorName: actor.actorId,
+        sourceType: "healthcare-supply", sourceId: id, idempotencyKey: "healthcare-supply:" + id,
+        direction: doc.type === "issue" ? "out" : "in", purpose: doc.type === "opening" ? "opening" : "other",
+        items: movements, reason: doc.reason, writeLegacyStockLog: false,
+      });
     }
     const result = await replace(db, "supply_documents", actor, { ...doc, status: "posted" }, revision, session);
     await collection(db, "logistics_operations").insertOne({ ...base(actor), key, fingerprint, result }, { session });

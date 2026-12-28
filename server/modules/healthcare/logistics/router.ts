@@ -1,3 +1,4 @@
+import { medicalInventoryChoices } from "./medical-inventory";
 import { equipmentExtraRouter } from "./equipment-extra";
 import { Router, type RequestHandler } from "express";
 import Joi from "joi";
@@ -141,7 +142,10 @@ for (const feature of ["equipment", "supplies"] as const) {
   logisticsRouter.get(
     `/${feature}-references`,
     permission(),
-    route(async (_req, res, db, actor) => res.json(await references(db, actor))),
+    route(async (_req, res, db, actor) => res.json({
+      ...await references(db, actor),
+      ...(feature === "supplies" ? { inventoryItems: await medicalInventoryChoices(db, actor) } : {}),
+    })),
   );
   const schema = feature === "equipment" ? equipmentInput : supplyInput;
   const save = feature === "equipment" ? saveEquipment : saveSupply;

@@ -5,7 +5,7 @@ import type { Db } from "mongodb";
 import express, { type ErrorRequestHandler } from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { saveEquipment, requestEquipment, decideEquipment } from "./equipment";
 import { saveSupply } from "./supplies";
 import { saveDocument, transitionDocument, type Draft } from "./supply-documents";
@@ -27,6 +27,7 @@ let origin: string;
 const branchId = new mongoose.Types.ObjectId().toString();
 const actor: Actor = { companyCode: "MED_LOGISTICS_TEST", branchId, actorId: new mongoose.Types.ObjectId().toString() };
 const other = { ...actor, actorId: new mongoose.Types.ObjectId().toString() };
+const supplierId = new mongoose.Types.ObjectId();
 const warehouseId = new mongoose.Types.ObjectId();
 beforeAll(async () => {
   mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
@@ -48,6 +49,7 @@ beforeAll(async () => {
   await db
     .collection("warehouses")
     .insertOne({ _id: warehouseId, companyCode: actor.companyCode, branchId, name: "Kho QA", isActive: true });
+  await db.collection("suppliers").insertOne({ _id: supplierId, companyCode: actor.companyCode, branchId, name: "QA", status: "active" });
   const app = express();
   app.use(express.json(), (req, _res, next) => {
     Object.assign(req, {
@@ -86,7 +88,7 @@ async function supply() {
   return saveSupply(
     db,
     actor,
-    input(supplyInput, { code: "VT01", name: "Găng tay", unit: "Hộp", requiresExpiry: false }),
+    input(supplyInput, { code: "VT01", name: "Găng tay", unit: "Hộp", category: "QA", supplierId: String(supplierId), warehouseId: String(warehouseId), requiresExpiry: false }),
   );
 }
 async function draft(supplyId: string, type: Draft["type"], quantity: number) {
@@ -97,7 +99,7 @@ async function draft(supplyId: string, type: Draft["type"], quantity: number) {
       type,
       warehouseId: String(warehouseId),
       reason: "Test",
-      lines: [{ supplyId, quantity, value: quantity * 1000 }],
+      lines: [{ supplyId, quantity, lot: "QA", value: quantity * 1000 }],
     }),
   );
 }
@@ -155,6 +157,34 @@ it("rejects stale edits and modifications to borrowed equipment", async () => {
   await expect(
     saveEquipment(db, actor, input(equipmentInput, { code: "TB01", name: "Sửa", category: "Chẩn đoán" }), row._id, 2),
   ).rejects.toMatchObject({ status: 409 });
+});
+it("links medical lots to a physical inventory SKU and posts exactly once in both ledgers", async () => {
+  const companyCode = actor.companyCode;
+  const product = new mongoose.Types.ObjectId(), variant = new mongoose.Types.ObjectId();
+  vi.stubEnv("INVENTORY_MEDICAL_SCOPES", companyCode + ":" + branchId);
+  try {
+    await expect(supply()).rejects.toMatchObject({ status: 409 });
+    await db.collection("productcatalogs").insertOne({ _id: product, companyCode, name: "Găng tay", productType: "physical", status: "active" });
+    await db.collection("productvariants").insertOne({ _id: variant, companyCode, productId: String(product), trackingMode: "lot", status: "active", sku: "VT01", unitCode: "Hộp" });
+    const item = await supply();
+    expect(item.inventoryVariantId).toBe(String(variant));
+    const receipt = await approve(await draft(item._id, "receipt", 5));
+    const key = randomUUID();
+    await postDocument(db, actor, receipt._id, receipt.revision, key);
+    await postDocument(db, actor, receipt._id, receipt.revision, key);
+    const issue = await approve(await draft(item._id, "issue", 2));
+    await postDocument(db, actor, issue._id, issue.revision, randomUUID());
+    const filter = { companyCode, branchId, variantId: String(variant) };
+    const { writeStockMovement } = await import("../../../integrations/shared/stock-movement.service");
+    await expect(writeStockMovement({
+      companyCode, branchId, warehouseId: String(warehouseId), direction: "out", purpose: "sale",
+      sourceType: "retail-order", sourceId: "test", operatorName: "QA", idempotencyKey: randomUUID(),
+      items: [{ productId: String(product), variantId: String(variant), productName: item.name, sku: item.code, quantity: 1 }],
+    })).rejects.toMatchObject({ status: 409 });
+    expect(await db.collection("inventorybalances").findOne(filter)).toMatchObject({ quantity: 3, averageCost: 1000 });
+    expect(await collection(db, "supply_balances").findOne({ supplyId: item._id })).toMatchObject({ quantity: 3, value: 3000 });
+    expect(await db.collection("inventoryledgerentries").countDocuments(filter)).toBe(2);
+  } finally { vi.unstubAllEnvs(); }
 });
 it("posts a receipt once, retries idempotently, and never permits overdraw", async () => {
   const item = await supply();

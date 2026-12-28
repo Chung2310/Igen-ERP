@@ -37,6 +37,7 @@ export async function saveProfile(db: Db, actor: Actor, id: string, revision: nu
   return atomic(async (session) => {
     const supply = await find(db, "supplies", actor, id, session);
     if (!supply.active) conflict("Vật tư đã ngừng sử dụng.");
+    if (supply.inventoryVariantId && profile.trackingMode !== "lot") conflict("Vật tư liên kết Kho phải theo dõi theo lô.");
     if (profile.trackingMode === "none" && profile.requiresExpiry) conflict("Vật tư có hạn dùng phải theo dõi lô.");
     const units = new Set([supply.unit.toLocaleLowerCase("vi")]);
     for (const row of profile.conversions) {

@@ -46,6 +46,11 @@ describe("quotation product management", () => {
     expect((await run(() => inventoryChoices(""), context(companyCode, "outside"))).items).toEqual([]);
     expect((await run(() => inventoryChoices(""), context("ANOTHER"))).items).toEqual([]);
     await expect(run(() => inventoryChoices(""), context(companyCode, branch, []))).rejects.toMatchObject({ statusCode: 403 });
+    vi.stubEnv("INVENTORY_CATALOG_TRANSITION_SCOPES", companyCode + ":" + branch);
+    try {
+      expect(await run(() => listCatalog({ status: "active" }), ctx)).toMatchObject({ total: 1, inventoryRequired: true });
+      await expect(run(() => createCatalogProduct(data("UNKNOWN"), randomUUID()), ctx)).rejects.toMatchObject({ statusCode: 409 });
+    } finally { vi.unstubAllEnvs(); }
     vi.stubEnv("INVENTORY_CATALOG_SCOPES", companyCode + ":" + branch);
     try {
       expect((await run(() => listCatalog({ status: "active" }), ctx)).total).toBe(0);

@@ -59,6 +59,8 @@ describe("InventoryTab navigation standardization", () => {
 
     const nav = screen.getByRole("navigation", { name: "Mục Kho & Sản phẩm" });
     expect(nav).toBeDefined();
+    expect(productCatalogService.getWorkspace).toHaveBeenCalledWith(expect.any(AbortSignal), "branch-a");
+    expect(screen.queryByRole("button", { name: "Vật tư y tế" })).toBeNull();
 
     const expectedTabs = [
       "Hàng hóa",

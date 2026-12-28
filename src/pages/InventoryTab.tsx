@@ -10,6 +10,7 @@ import { CategoryModal } from "../components/inventory/CategoryModal";
 import { ConfirmDialog } from "../components/inventory/InventoryConfirmDialog";
 import { SummaryCard } from "../components/inventory/SummaryCard";
 import "./inventory-workspace.css";
+import { isModuleEnabled } from "../config/modules";
 import { useAuth } from "../context/AuthContext";
 import { ForecastOptions, ServiceForecastPanel } from "../components/inventory/ServiceForecastPanel";
 import { useBranch } from "../context/BranchContext";
@@ -69,6 +70,8 @@ function getStockLogItems(log: StockLog) {
   return [{ sku: log.sku, productName: log.productName, quantity: log.quantity }];
 }
 
+const MedicalSupplies = lazy(() => import("../modules/healthcare/logistics/SupplyWorkspace"));
+
 export default function InventoryTab() {
   const { activeBranchId } = useBranch();
   return <ConfirmationProvider key={activeBranchId}><InventoryWorkspace /></ConfirmationProvider>;
@@ -84,9 +87,12 @@ function InventoryWorkspace() {
   const [workspaceError, setWorkspaceError] = useState(false);
   const workspaceRequest = useRef<AbortController | null>(null);
   const showStock = Boolean(workspace && workspace.mode !== "services");
-  const isHiddenStockTab = Boolean(workspace && ((workspace.mode === "services" && subTab !== "DỰ BÁO")
+  const canViewSupplies = isModuleEnabled(userProfile?.enabledModules, "healthcare")
+    && (hasPermission("healthcare:read") || hasPermission("healthcare:manage"));
+  const medicalTab = subTab === "VẬT TƯ Y TẾ";
+  const isHiddenStockTab = medicalTab ? !canViewSupplies : Boolean(workspace && ((workspace.mode === "services" && subTab !== "DỰ BÁO")
     || (subTab === "IMEI / SERIAL" && !workspace.hasSerial)));
-  const isCatalogTab = subTab === "SẢN PHẨM" || isHiddenStockTab || (!workspace && workspaceError);
+  const isCatalogTab = subTab === "SẢN PHẨM" || isHiddenStockTab || (!medicalTab && !workspace && workspaceError);
   const catalogLabel = workspace?.mode === "services" ? "Dịch vụ" : workspace?.mode === "mixed" ? "Sản phẩm & dịch vụ" : "Hàng hóa";
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
@@ -112,7 +118,7 @@ function InventoryWorkspace() {
     const controller = new AbortController();
     workspaceRequest.current = controller;
     try {
-      const result = await productCatalogService.getWorkspace(controller.signal);
+      const result = await productCatalogService.getWorkspace(controller.signal, activeBranchId);
       if (!controller.signal.aborted) {
         setWorkspace(result);
         setWorkspaceError(false);
@@ -120,7 +126,7 @@ function InventoryWorkspace() {
     } catch {
       if (!controller.signal.aborted) setWorkspaceError(true);
     }
-  }, []);
+  }, [activeBranchId]);
 
   useEffect(() => {
     void refreshWorkspace();
@@ -133,7 +139,7 @@ function InventoryWorkspace() {
 
   const applySavedWorkspace = (settings: CatalogWorkspaceSettings) => {
     workspaceRequest.current?.abort();
-    setWorkspace(settings);
+    setWorkspace(current => ({ ...settings, inventoryRequired: current?.inventoryRequired }));
     setWorkspaceError(false);
   };
 
@@ -736,14 +742,20 @@ function InventoryWorkspace() {
           );
           })}
         </>}
+        {canViewSupplies && <ModuleNavigationButton active={medicalTab} icon={<ClipboardList />} onClick={() => setSubTab("VẬT TƯ Y TẾ")}>
+          Vật tư y tế
+        </ModuleNavigationButton>}
         {workspace && <ModuleNavigationButton active={subTab === "DỰ BÁO"} icon={<TrendingUp />} onClick={() => setSubTab("DỰ BÁO")}>
           Dự báo
         </ModuleNavigationButton>}
       </ModuleNavigation>
 
       <div className="inventory-workspace min-h-0 flex-1 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:p-4" id="inventory_tab_content">
-        {!workspace && !workspaceError && <p role="status" className="p-4 text-sm text-on-surface-variant">Đang tải danh mục…</p>}
-        {workspaceError && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-on-surface-variant">
+        {medicalTab && canViewSupplies && activeBranchId && <Suspense fallback={<p role="status">Đang tải vật tư…</p>}>
+          <MedicalSupplies inInventory branchId={activeBranchId} hasPermission={hasPermission} />
+        </Suspense>}
+        {!medicalTab && !workspace && !workspaceError && <p role="status" className="p-4 text-sm text-on-surface-variant">Đang tải danh mục…</p>}
+        {!medicalTab && workspaceError && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-on-surface-variant">
           Chưa tải được thiết lập danh mục.
           <button type="button" className="font-medium text-primary underline" onClick={() => void refreshWorkspace()}>Thử lại</button>
         </div>}
@@ -763,7 +775,7 @@ function InventoryWorkspace() {
         )}
 
         {workspace && showStock && <>
-        {subTab === "KHO HÀNG" && <WarehouseSection />}
+        {subTab === "KHO HÀNG" && <WarehouseSection inventoryRequired={workspace.inventoryRequired} />}
         {subTab === "NHẬP HÀNG" && (
           <ReceivingSection
             prefill={receivingPrefill}

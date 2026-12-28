@@ -24,7 +24,16 @@ Cấu hình `INVENTORY_CATALOG_SCOPES=COMPANY_CODE:BRANCH_ID,SECOND_COMPANY:SECO
 - Chatbot đặt bánh phải có sẵn SKU và giá phù hợp. Không tự tạo sản phẩm và giá mới ở chi nhánh thí điểm.
 - Chặn tạo, sửa, xóa qua API sản phẩm cũ và chặn thao tác nhập từ TikTok có thể ghi đè sản phẩm, giá và tồn. Dùng đồng bộ sản phẩm TikTok để đối chiếu SKU hiện có.
 - Linh kiện kho trên phiếu sửa chữa cũ lấy mã biến thể theo Kho và lưu để hoàn lại đúng biến thể. Dòng ngoài kho vẫn tách riêng. Quy trình sửa chữa tổng quát tiếp tục dùng bộ tra cứu sẵn có.
-- Vật tư y tế mới ở bước kiểm kê. Chưa di chuyển số dư, gói tập, khóa học hoặc các chứng từ cũ.
+- Gói tập, khóa học và chứng từ cũ giữ nguyên.
+
+## Chuyển từng chi nhánh
+
+Các biến sau nhận danh sách cặp `COMPANY_CODE:BRANCH_ID` phân cách bằng dấu phẩy. Khởi động lại máy chủ sau khi thay đổi.
+
+- `INVENTORY_CATALOG_TRANSITION_SCOPES` áp dụng kiểm tra SKU khi ghi danh mục, nhập bảng giá, đồng bộ sàn và tạo đơn tin nhắn. Báo giá vẫn chọn được dòng cũ chưa liên kết. Sau khi đối soát, chuyển chi nhánh sang `INVENTORY_CATALOG_SCOPES` để chỉ cho chọn dòng đã liên kết. Cấu hình đầy đủ được ưu tiên nếu khai báo cả hai.
+- `INVENTORY_MEDICAL_SCOPES` áp dụng riêng cho chi nhánh có cả Y tế và Kho. Chỉ bật sau khi kiểm tra số dư cũ. Tạo hàng hóa theo lô trong Kho, sau đó chọn SKU tại **Kho & Sản phẩm → Vật tư y tế**. Tên và đơn vị lấy từ SKU. Hồ sơ y tế giữ hạn dùng, quy đổi và thông tin kiểm định.
+- Phiếu vật tư liên kết ghi số lượng và giá trị theo lô cùng giao dịch với sổ Kho. Số dư lô là chi tiết của số dư Kho, không cộng hai nguồn khi báo cáo. Các giao dịch qua dịch vụ ghi kho chung bị chặn nếu dùng SKU vật tư ngoài phiếu theo lô. Gỡ biến cấu hình không tách liên kết đã ghi.
+- Hồ sơ chưa liên kết và SKU có tồn khác 0 cần đối soát trước khi gắn mã. Không tự nhập số dư đầu kỳ lần hai. Người dùng chỉ có quyền Y tế vẫn dùng được nghiệp vụ theo quyền hiện có.
 
 ## Kiểm tra và hoàn tác
 

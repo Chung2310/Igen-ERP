@@ -1,3 +1,4 @@
+import { resolveSupply } from "./medical-inventory";
 import type { Db } from "mongodb";
 import type { Supply } from "../../../../shared/healthcare-logistics";
 import { atomic, base, collection, conflict, find, replace, scope, type Actor } from "./store";
@@ -26,10 +27,12 @@ export async function saveSupply(
         ))
       )
         conflict("Vật tư còn tồn kho, chưa thể ngừng sử dụng.");
-      return replace(db, "supplies", actor, { ...old, ...data }, revision!, session);
+      const variant = await resolveSupply(db, actor, data, old, session);
+      return replace(db, "supplies", actor, { ...old, ...data, ...(variant ? { inventoryVariantId: variant.variantId, trackingMode: "lot" as const } : {}) }, revision!, session);
     });
   }
-  const row = { ...data, ...base(actor) };
+  const variant = await resolveSupply(db, actor, data);
+  const row = { ...data, ...base(actor), ...(variant ? { inventoryVariantId: variant.variantId, trackingMode: "lot" as const } : {}) };
   await collection(db, "supplies").insertOne(row);
   return row;
 }

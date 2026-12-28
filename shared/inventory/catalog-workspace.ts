@@ -5,6 +5,7 @@ export type CatalogKind = Exclude<InventoryWorkspaceMode, "mixed">;
 export interface CatalogWorkspaceSettings {
   mode: InventoryWorkspaceMode;
   configured: boolean;
+  inventoryRequired?: boolean;
   hasSerial: boolean;
 }
 

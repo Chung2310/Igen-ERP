@@ -67,6 +67,7 @@ export interface Inspection extends LogisticsRecord {
   reportUrl: string;
 }
 export interface Supply extends LogisticsRecord {
+  inventoryVariantId?: string;
   code: string;
   name: string;
   category: string;
@@ -143,6 +144,7 @@ export interface Reference {
   name: string;
 }
 export interface LogisticsReferences {
+  inventoryItems?: { sku: string; name: string; unit: string }[];
   warehouses: Reference[];
   suppliers: Reference[];
   departments: Reference[];

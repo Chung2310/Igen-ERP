@@ -1,3 +1,4 @@
+import { usesMedicalInventory } from "../../inventory/product-catalog/catalog-policy";
 import { EMAIL_ADDRESS_OPTIONS } from "../../../../shared/email-policy";
 import { Router, type RequestHandler } from "express";
 import { ObjectId, type Db } from "mongodb";
@@ -78,6 +79,7 @@ export async function saveDirectory(
   id?: string,
   revision?: number,
 ) {
+  if (kind === "warehouses" && usesMedicalInventory(actor)) conflict("Quản lý kho lưu trữ trong Kho & Sản phẩm.");
   const coll = db.collection(kind);
   const old = id ? await coll.findOne({ ...directoryScope(actor, kind), _id: new ObjectId(id) }) : null;
   if (id && !old) throw new NotFoundError("RESOURCE_NOT_FOUND", "Không tìm thấy danh mục trong chi nhánh.");

@@ -106,11 +106,11 @@ export default function CatalogProductDialog({ item, inventoryRequired = false, 
   };
 
   return <dialog ref={dialog} className="template-dialog price-list-edit-dialog" aria-labelledby="edit-product-title" onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
-    <div className="settings-card-heading"><h2 id="edit-product-title">{mode === "create" ? "Thêm sản phẩm" : mode === "duplicate" ? "Nhân bản sản phẩm" : "Sửa sản phẩm"}</h2><button type="button" className="icon-button" aria-label="Đóng cửa sổ sửa sản phẩm" disabled={busy} onClick={onClose}>×</button></div>
+    <div className="settings-card-heading"><h2 id="edit-product-title">{inventoryRequired ? (mode === "edit" ? "Sửa dòng bảng giá" : "Thêm vào bảng giá") : mode === "create" ? "Thêm sản phẩm" : mode === "duplicate" ? "Nhân bản sản phẩm" : "Sửa sản phẩm"}</h2><button type="button" className="icon-button" aria-label="Đóng cửa sổ sửa sản phẩm" disabled={busy} onClick={onClose}>×</button></div>
     {error && <p className="form-error" id="catalog-product-error" role="alert">{error}</p>}
     <form className="email-settings-form" onSubmit={searchInventory} aria-label="Chọn sản phẩm từ Kho">
       <div className="price-list-edit-grid">
-        <label>Tìm trong Kho<input type="search" value={query} maxLength={100} placeholder="Tên, SKU hoặc mã vạch" disabled={busy}
+        <label>Tìm trong Kho<input type="search" autoFocus={inventoryRequired} value={query} maxLength={100} placeholder="Tên, SKU hoặc mã vạch" disabled={busy}
           onChange={event => { searchRequest.current?.abort(); setSearching(false); setChoices(undefined); setQuery(event.target.value); }} /></label>
         <button className="button button-soft" type="submit" disabled={busy || searching}>{searching ? "Đang tìm…" : "Tìm sản phẩm"}</button>
       </div>
@@ -131,7 +131,7 @@ export default function CatalogProductDialog({ item, inventoryRequired = false, 
     </form>
     <form aria-describedby={error ? "catalog-product-error" : undefined} className="email-settings-form price-list-edit-form" onSubmit={(event) => void save(event)} aria-busy={busy}>
       <div className="price-list-edit-grid">
-        <label>Mã hàng<input autoFocus required maxLength={100} value={sku} readOnly={locked} disabled={busy} onChange={(event) => setSku(event.target.value)} /></label>
+        <label>Mã hàng<input autoFocus={!inventoryRequired} required maxLength={100} value={sku} readOnly={locked} disabled={busy} onChange={(event) => setSku(event.target.value)} /></label>
         <label>Tên sản phẩm<input required maxLength={250} value={name} readOnly={locked} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
       </div>
       <label>Quy cách / thông số<textarea maxLength={2000} rows={3} value={description} disabled={busy} onChange={(event) => setDescription(event.target.value)} /></label>
@@ -151,7 +151,7 @@ export default function CatalogProductDialog({ item, inventoryRequired = false, 
         </div>)}
       </section>
       <label className="price-list-active-toggle"><input type="checkbox" checked={active} disabled={busy} onChange={(event) => setActive(event.target.checked)} /><span>Sản phẩm đang áp dụng báo giá</span></label>
-      <div className="preview-actions"><button type="button" className="button button-soft" disabled={busy} onClick={onClose}>Hủy</button><button type="submit" className="button button-primary" disabled={(inventoryRequired && !inventoryVariantId) || !hasQuotationCapability("quotation-price-book:manage") || (busy)}>{busy ? "Đang lưu…" : mode === "edit" ? "Lưu thay đổi" : "Tạo sản phẩm"}</button></div>
+      <div className="preview-actions"><button type="button" className="button button-soft" disabled={busy} onClick={onClose}>Hủy</button><button type="submit" className="button button-primary" disabled={(inventoryRequired && !inventoryVariantId) || !hasQuotationCapability("quotation-price-book:manage") || (busy)}>{busy ? "Đang lưu…" : mode === "edit" ? "Lưu thay đổi" : inventoryRequired ? "Thêm vào bảng giá" : "Tạo sản phẩm"}</button></div>
     </form>
   </dialog>;
 }

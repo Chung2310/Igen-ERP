@@ -177,7 +177,7 @@ function ProfileEditor({
               value={record.trackingMode || "lot"}
               options={[
                 { value: "lot", label: "Theo lô" },
-                { value: "none", label: "Không theo lô" },
+                ...(record.inventoryVariantId ? [] : [{ value: "none", label: "Không theo lô" }]),
               ]}
             />
             <Field
