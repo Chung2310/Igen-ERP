@@ -1,3 +1,4 @@
+import { parseReference, resolveReference } from "./legal-target";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
@@ -17,11 +18,13 @@ beforeAll(async () => {
   await db.collection<{ _id: string; status: string }>("legal_seed_jobs")
     .insertOne({ _id: "seed-20260723", status: "completed" });
   const sample = { symbol: "91/2015/QH13", title: "Bộ luật Dân sự", id: "95942", effectiveDate: "2017-01-01",
-    article: "Điều 117", text: "Giao dịch dân sự", vector: Buffer.alloc(384) };
+    sourceUrl: "https://example.org/95942", article: "Điều 117", text: "Giao dịch dân sự", vector: Buffer.alloc(384) };
   await db.collection<typeof sample & { _id: string }>("legal_seed_20260723").insertMany([
     { ...sample, _id: "95942:0" },
     { ...sample, _id: "95942:1", article: "Điều 118" },
     { ...sample, _id: "95942:2", article: "Điều 119", text: "Hình thức giao dịch dân sự" },
+    { ...sample, _id: "70827:0", id: "70827", article: "Điều 1", sourceUrl: "https://example.org/70827" },
+    { ...sample, _id: "95942:3", article: "Điều 1" },
     { ...sample, _id: "959420:0", id: "959420", symbol: "Khác" },
   ]);
 }, 60000);
@@ -125,4 +128,98 @@ it("narrows other topics by title, effective date and agency, without relying on
 it("bounds body-only search and handles a missing topic without querying every word", () => {
   expect(naturalTarget("tôi được nghỉ thai sản bao nhiêu ngày?", [], date, {}).anchor).toBe("nghỉ");
   expect(naturalTarget("tôi được bao nhiêu?", [], date, {}).ids).toEqual([]);
+});
+
+// 64 citations sampled from Vietnamese Legal Documents, Thịnh Ngô (CC BY 4.0),
+// snapshot 23/07/2026. Include identical local symbols and compound suffixes.
+const samples = [
+  ["21244","Điều 2","Điều 2 của 95/2003/NĐ-CP quy định gì?"],
+  ["20069","Điều 2","Điều 2 của 37/2004/QĐ-TTg quy định gì?"],
+  ["22244","Điều 2","Điều 2 của 122/2002/QĐ-TTg quy định gì?"],
+  ["9940","Điều 4","Điều 4 của 251/TTg quy định gì?"],
+  ["164045","Điều 2","Điều 2 của 91/2023/NĐ-CP quy định gì?"],
+  ["16989","Điều 2","Điều 2 của 373/2005/QĐ-CTN quy định gì?"],
+  ["123854","Điều 5","Điều 5 của 19/2017/NĐ-CP quy định gì?"],
+  ["87852","Điều 2","Điều 2 của 897/QĐ-TTCP quy định gì?"],
+  ["131940","Điều 5","Điều 5 của 05/2018/NQ-HĐTP quy định gì?"],
+  ["186663","Điều 40","Điều 40 của 113/2025/UBTVQH15 quy định gì?"],
+  ["32804","Điều 3","Điều 3 của 64/2013/QH13 quy định gì?"],
+  ["87849","Điều 8","Điều 8 của 896/QĐ-TTCP quy định gì?"],
+  ["180096","Điều 93b","Điều 93b của 211/2025/NĐ-CP quy định gì?"],
+  ["16237","Điều 2","Điều 2 của 349/QĐ-VPCP quy định gì?"],
+  ["130207","Điều 2","Điều 2 của 17/2018/NĐ-CP quy định gì?"],
+  ["147630","Điều 8","Điều 8 của 01/2021/TT-TTCP quy định gì?"],
+  ["119147","Điều 4","Điều 4 của 211/2016/TT-BTC quy định gì?"],
+  ["5848","Điều 4","Điều 4 của 72/2000/QĐ-BCN quy định gì?"],
+  ["108552","Điều 2","Điều 2 của 109/2008/QĐ-BTC quy định gì?"],
+  ["3c5a8af0-8421-11f1-aa9e-0d2a6bb7a056","Điều 9","Điều 9 của 12/2026/TTLT-BCA-BQP-TANDTC-VKSNDTC quy định gì?"],
+  ["22117","Điều 2","Điều 2 của 60/2002/QĐ-BKHCNMT quy định gì?"],
+  ["19771","Điều 3","Điều 3 của 101/2003/QĐ-BTC quy định gì?"],
+  ["107612","Điều 2","Điều 2 của 2581/QĐ-BTC quy định gì?"],
+  ["87956","Điều 2","Điều 2 của 1415/QĐ-BKHCN quy định gì?"],
+  ["142724","Điều 7","Điều 7 của 30/2020/TT-BTC quy định gì?"],
+  ["167495","Điều 9","Điều 9 của 09/2024/TT-BGDĐT quy định gì?"],
+  ["159192","Điều 23","Điều 23 của 17/2022/TT-BLĐTBXH quy định gì?"],
+  ["178671","Điều 5","Điều 5 của 21/2025/TT-BNNMT quy định gì?"],
+  ["107624","Điều 2","Điều 2 của 82/2007/QĐ-BTC quy định gì?"],
+  ["17527","Điều 3","Điều 3 của 63/2005/QĐ-BTC quy định gì?"],
+  ["109652","Điều 2","Điều 2 của 1463/QĐ-BTC quy định gì?"],
+  ["24445","Điều 3","Điều 3 của 09/2008/QĐ-BVHTTDL quy định gì?"],
+  ["3633","Điều 6","Điều 6 của 451/NQ-HĐNN7 quy định gì?"],
+  ["21098","Điều 5","Điều 5 của 692/2002/QĐ-UB quy định gì?"],
+  ["70017","Điều 2","Điều 2 của 32/2003/QĐ-UB quy định gì?"],
+  ["105229","Điều 2","Điều 2 của 1677/2006/QĐ-UBND quy định gì?"],
+  ["78974","Điều 7","Điều 7 của 788/2012/QĐ-UBND quy định gì?"],
+  ["8b959bb0-5f31-11f1-8d8f-e53b49229c76","Điều 5","Điều 5 của 39/2026/QĐ-CTUBND quy định gì?"],
+  ["181302","Điều 2","Điều 2 của 244/2003/QĐ-UB quy định gì?"],
+  ["180529","Điều 2","Điều 2 của 117/2014/NQ-HĐND17 quy định gì?"],
+  ["57289","Điều 3","Điều 3 của 69/1999/QĐ-UB quy định gì?"],
+  ["184385","Điều 4","Điều 4 của 295/2025/QĐ-UBND quy định gì?"],
+  ["45499","Điều 2","Điều 2 của 1632/QĐ-UBND quy định gì?"],
+  ["3525","Điều 2","Điều 2 của 94/HĐBT quy định gì?"],
+  ["168977","Điều 4","Điều 4 của 128/2024/NQ-HĐND quy định gì?"],
+  ["51710","Điều 2","Điều 2 của 82/QĐ-UBND quy định gì?"],
+  ["68591","Điều 2","Điều 2 của 06/2002/QĐ-UB quy định gì?"],
+  ["128467","Điều 13","Điều 13 của 16/2017/QD9-UBND quy định gì?"],
+  ["186743","Điều 17","Điều 17 của 11/2026/QĐ-UBND do UBND Tỉnh Khánh Hòa ban hành quy định gì?"],
+  ["2c182b60-74ff-11f1-8003-73955cda3c72","Điều 4","Điều 4 của 56/2026/QĐ-UBND do UBND Tỉnh Quảng Ninh ban hành quy định gì?"],
+  ["6980f290-6c83-11f1-91b2-97b46ad4360e","Điều 4","Điều 4 của 47/2026/QĐ-UBND do UBND Tỉnh An Giang ban hành quy định gì?"],
+  ["163642","Điều 8","Điều 8 của 42/2023/QĐ-UBND do UBND Tỉnh Đồng Tháp ban hành quy định gì?"],
+  ["125184","Điều 4","Điều 4 của 29/2017/QĐ-UBND do UBND Tỉnh Lào Cai ban hành quy định gì?"],
+  ["171351","Điều 3","Điều 3 của 43/2024/QĐ-UBND do UBND Tỉnh Lâm Đồng ban hành quy định gì?"],
+  ["8fe8f4e0-6874-11f1-b730-63f49371da8c","Điều 3","Điều 3 của 22/2026/QĐ-UBND do UBND Tỉnh Quảng Ngãi ban hành quy định gì?"],
+  ["185726","Điều 3","Điều 3 của 51/2025/QĐ-UBND do UBND Tỉnh Quảng Trị ban hành quy định gì?"],
+  ["153097","Điều 4","Điều 4 của 01/2021/TTLT-VKSNDTC-BCA-BQP-BNN&PTNT-BTC quy định gì?"],
+  ["23071","Điều 2","Điều 2 của 414/2001/QĐ-UB/NL2 quy định gì?"],
+  ["5728","Điều 3","Điều 3 của 145/2000/QĐ-BNN/TCCB quy định gì?"],
+  ["11929","Điều 4","Điều 4 của 111/2009/TTLT/BTC-BCT quy định gì?"],
+  ["1748","Điều 3","Điều 3 của 324/QĐ-UB/TC quy định gì?"],
+  ["66050","Điều 8","Điều 8 của 488/QĐ/UB-TH quy định gì?"],
+  ["6793","Điều 2","Điều 2 của 23/1999/QĐ-BNN/KH quy định gì?"],
+  ["7447","Điều 6","Điều 6 của 393/1998/QĐ-TCCP/CCVC quy định gì?"],
+] as const;
+
+it("resolves the sampled article and issuing document in the full catalog", async () => {
+  const { rows } = await sharedCatalog();
+  for (const [id, article, question] of samples) {
+    expect(resolveReference(parseReference(question), rows, question), question)
+      .toEqual({ ids: [id], articles: [article] });
+  }
+}, 60000);
+
+it("requires clarification for identical symbols and respects authority filters", async () => {
+  const { rows } = await sharedCatalog();
+  const q = "Điều 1 của 06/2024/QĐ-UBND";
+  const ref = parseReference(q);
+  expect(resolveReference(ref, rows, q)).toMatchObject({ ambiguous: true, ids: [] });
+  expect(resolveReference(ref, rows, q + " của Quận 1").ids).toEqual(["174747"]);
+  expect(resolveReference(ref, rows, q + " của Ủy ban nhân dân tỉnh An Giang").ids).toEqual(["169106"]);
+  expect(resolveReference(ref, rows, q, { authority: "An Giang" }).ids).toEqual(["169106"]);
+  expect(resolveReference(ref, rows, q + " của tỉnh An Giang", { authority: "Vĩnh Phúc" }).ids).toEqual([]);
+});
+
+it("does not combine a resolution with a code bearing the same number", async () => {
+  expect(await findLegalMatches("Điều 1 của 91/2015/QH13", date, {})).toEqual([]);
+  expect(await findLegalMatches("Điều 1 Bộ luật Dân sự 91/2015/QH13", date, {}))
+    .toMatchObject([{ sourceUrl: "https://example.org/95942" }]);
 });
