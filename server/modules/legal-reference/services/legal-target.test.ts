@@ -2,7 +2,7 @@ import { parseReference, resolveReference } from "./legal-target";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { findLegalMatches } from "../router";
+import { findLegalMatches, legalSourceContext } from "../router";
 import { naturalTarget, naturalRelevance } from "./legal-natural";
 import { sharedCatalog } from "./legal-seed";
 
@@ -43,6 +43,10 @@ it("uses the published catalog without scanning the chunk collection", async () 
 it("matches an exact source and article without a text index", async () => {
   for (const q of ["Điều 117 Bộ luật Dân sự 2015", "Điều 117 của 91/2015/QH13"]) {
     const results = await findLegalMatches(q, date, {});
+    const context = legalSourceContext({ ...results[0], citation: "[1]" });
+    expect(context).toContain("bản trích ngày 23/07/2026");
+    expect(context).toContain("ngày hiệu lực văn bản theo danh mục 01/01/2017");
+    expect(legalSourceContext({ ...results[0], citation: "[1]", effectiveDate: undefined })).not.toContain("ngày hiệu lực");
     expect(results).toMatchObject([{ article: "Điều 117", symbol: "91/2015/QH13", snapshot: true }]);
   }
 });
@@ -84,6 +88,9 @@ it("ranks the regional wage table from the central APIBox update and ignores the
   for (const question of ["Mức lương tối thiểu vùng I năm 2026 là bao nhiêu?", "luong toi thieu vung 1"]) {
     const hits = await findLegalMatches(question, date, {});
     expect(hits[0]).toMatchObject({ symbol: "293/2025/NĐ-CP", article: "Điều 3", clause: "1", sourceUrl });
+    const context = legalSourceContext({ ...hits[0], citation: "[1]" });
+    expect(context).toContain("ngày hiệu lực văn bản theo danh mục 01/01/2026");
+    expect(context).not.toContain("23/07/2026");
     expect(hits.every(hit => hit.sourceUrl === sourceUrl)).toBe(true);
   }
   expect(await findLegalMatches("Lương tối thiểu vùng I", date, { jurisdiction: "local" })).toEqual([]);
