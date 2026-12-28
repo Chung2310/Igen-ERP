@@ -1,3 +1,4 @@
+import { naturalTarget, naturalRelevance } from "./services/legal-natural";
 import { parseReference, resolveReference } from "./services/legal-target";
 import { seedMatches, sharedCatalog } from "./services/legal-seed";
 import { ERP_LLM_MODEL } from "../../../shared/llm-model";
@@ -59,20 +60,21 @@ type LegalMatch = {
 
 export async function findLegalMatches(queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[]> {
   const ref = parseReference(queryText);
+  const { rows } = await sharedCatalog();
   const target = ref.symbols.length || ref.code
-    ? resolveReference(ref, (await sharedCatalog()).rows)
-    : { articles: ref.articles, ids: undefined };
+    ? resolveReference(ref, rows)
+    : naturalTarget(queryText, rows, asOf, filters);
+  if (ref.articles) target.articles = ref.articles;
   // Never substitute a keyword hit from another law for a missing citation.
   if (target.ids && !target.ids.length) return [];
   const chunkQuery = LegalChunkModel.find({
     companyCode: /^@APIBOX:/,
     ...(target.ids ? { publicApiBoxId: { $in: target.ids } }
-      : { publicApiBoxId: { $exists: true }, $text: { $search: queryText } }),
+      : { publicApiBoxId: { $exists: true }, $text: { $search: target.anchor } }),
     ...(target.articles && { article: { $in: target.articles } }),
   });
   const [chunks, seed] = await Promise.all([
-    (target.ids ? chunkQuery : chunkQuery.sort({ score: { $meta: "textScore" } }))
-      .limit(target.ids ? 3000 : 250).maxTimeMS(4000).lean(),
+    chunkQuery.limit(target.terms || target.anchor ? 300 : 3000).maxTimeMS(4000).lean(),
     seedMatches(queryText, asOf, filters, target),
   ]);
   if (!chunks.length) return seed.sort((a, b) => b.score - a.score).slice(0, 20);
@@ -107,9 +109,11 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
     const key = JSON.stringify([chunk.publicApiBoxId, chunk.chunkIndex, chunk.text]);
     if (seen.has(key)) return [];
     seen.add(key);
+    const relevance = naturalRelevance(target, chunk.text, document.title);
+    if (relevance < 0) return [];
     const keywordScore = scoreLegalMatch(queryText, chunk.text, `${document.symbol} ${document.title} ${chunk.article} ${chunk.clause}`);
     const embeddingScore = legalEmbeddingSimilarity(queryEmbedding, chunk.embedding || embedLegalText(chunk.text));
-    const score = keywordScore + Math.max(0, embeddingScore) * 0.25;
+    const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
     return score > 0 ? [{
       score, keywordScore, embeddingScore, text: chunk.text, symbol: document.symbol, title: document.title,
       issuingAuthority: document.issuingAuthority, field: document.field, status: chunk.status, article: chunk.article,
