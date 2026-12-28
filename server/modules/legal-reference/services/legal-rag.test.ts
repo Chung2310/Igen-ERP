@@ -51,3 +51,11 @@ it("keeps the retrieval date out of legal evidence and preserves dates in the so
   expect(system.content).toContain("Không suy ra ngày hiệu lực từ ngày tra cứu");
   expect(user.content).toBe("Câu hỏi: Mức lương vùng I?\n\nĐoạn nguồn đã lọc theo ngày tra cứu:\n[1] Có hiệu lực từ 01/01/2026.");
 });
+
+it("distinguishes a short list entry from missing evidence without suppressing uncertainty", () => {
+  const context = "[8] Điều 2 / Khoản 6\nĐối tượng thanh tra.";
+  const [system, user] = legalAnswerMessages("Điều 2 quy định những đối tượng nào?", context);
+  expect(user.content).toContain(context);
+  expect(system.content).toContain("Không suy ra thiếu nội dung chỉ vì mục đó ngắn");
+  expect(system.content).toContain("Nếu nguồn chưa đủ để kết luận");
+});
