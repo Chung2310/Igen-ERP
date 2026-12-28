@@ -44,51 +44,54 @@ export default function CampaignItem({
   if (compact) {
     const status = campaign.waitingForIgenCut ? 'waiting' : campaign.status;
     const tone = status === 'active' ? {
-      card: 'border-l-primary hover:bg-primary/10 focus-within:bg-primary/10',
-      border: selected ? 'border-primary bg-primary/10' : 'border-primary/25 bg-primary/5',
       badge: 'bg-primary-container text-on-primary-container',
       dot: 'bg-primary',
     } : status === 'completed' ? {
-      card: 'border-l-change-up hover:bg-change-up/10 focus-within:bg-change-up/10',
-      border: selected ? 'border-change-up bg-change-up/10' : 'border-change-up/25 bg-change-up/5',
-      badge: 'bg-surface-container-lowest text-change-up',
+      badge: 'bg-change-up/12 text-change-up',
       dot: 'bg-change-up',
     } : {
-      card: 'border-l-error hover:bg-error/10 focus-within:bg-error/10',
-      border: selected ? 'border-error bg-error/10' : 'border-error/25 bg-error/5',
       badge: 'bg-error-container text-on-error-container',
       dot: 'bg-error',
     };
     const created = new Date(campaign.createdAt);
-    const actionClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
+    const actionClass = "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
     return (
-      <div className={cn("campaign-side-item rounded-xl border border-l-4 p-3", tone.border, tone.card)}>
-        <div className="flex items-start gap-1">
+      <div className={cn(
+        "campaign-side-item rounded-xl border p-3.5 transition-colors",
+        selected
+          ? "border-primary bg-primary/5 ring-1 ring-primary/20"
+          : "border-outline-variant bg-surface-container-lowest hover:border-primary/40 hover:bg-surface-container-low/40",
+      )}>
+        <div className="flex items-start justify-between gap-2">
           <button type="button" onClick={() => (onOpenChat || onOpenDetail)(campaign._id)} className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary">
             <span className="line-clamp-2 break-words text-pretty text-sm font-semibold text-on-surface" title={campaign.title}>{campaign.title}</span>
-            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
-              <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", tone.badge)}>
-                <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
-                {campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]}
-              </span>
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-on-surface-variant">
               <span className="font-semibold text-on-surface">{total} bài</span>
               {Number.isFinite(created.getTime()) && (
-                <time dateTime={campaign.createdAt} className="text-on-surface-variant">
+                <time dateTime={campaign.createdAt}>
                   Tạo ngày {created.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                 </time>
               )}
             </span>
           </button>
-          {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className={actionClass}><Pause size={16} aria-hidden="true" /></button>}
-          {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className={actionClass}><Play size={16} aria-hidden="true" /></button>}
-          {onDelete && (
-            <button type="button" title="Xóa chiến dịch" aria-label={'Xóa chiến dịch ' + campaign.title}
-              onClick={onDelete} className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-primary">
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className={actionClass}><Pause size={15} aria-hidden="true" /></button>}
+            {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className={actionClass}><Play size={15} aria-hidden="true" /></button>}
+            {onDelete && (
+              <button type="button" title="Xóa chiến dịch" aria-label={'Xóa chiến dịch ' + campaign.title}
+                onClick={onDelete} className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-error/10 hover:text-error focus-visible:outline-2 focus-visible:outline-primary">
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
         {progress}
+        <div className="mt-2 flex justify-end">
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold", tone.badge)}>
+            <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
+            {campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]}
+          </span>
+        </div>
       </div>
     );
   }

@@ -143,7 +143,7 @@ export function CampaignPostEditor(props: Props) {
     }
   }
   return (
-    <div className="@container space-y-2">
+    <div className="@container w-full min-w-0 space-y-2">
       <div role="group" aria-label="Chỉnh sửa bài viết" className="flex flex-wrap items-center gap-2">
         <button type="button" className={postAction} disabled={loading} aria-haspopup="dialog" onClick={() => void open('copy')}>
           <Pencil className={actionIcon} aria-hidden="true" />Sửa bài viết
@@ -346,7 +346,9 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
         className="flex max-h-full min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-lg">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-4 py-3">
           <h3 id={id} className="text-balance text-lg font-semibold">{imageMode ? 'Ảnh bài viết' : 'Sửa bài viết'}</h3>
-          <button type="button" aria-label="Đóng cửa sổ chỉnh sửa" className={cn(button, 'size-10 p-0')} disabled={!!busy} onClick={onClose}>
+          <button type="button" aria-label="Đóng cửa sổ chỉnh sửa"
+            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-error text-on-error transition-colors hover:bg-error/90 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+            disabled={!!busy} onClick={onClose}>
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>

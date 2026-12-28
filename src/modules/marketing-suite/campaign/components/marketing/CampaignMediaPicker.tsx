@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronRight, CloudUpload, FolderOpen, HardDrive, Home, Images, LayoutGrid, List, Search, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, CloudUpload, HardDrive, Home, Images, LayoutGrid, List, Search, Upload, X } from 'lucide-react';
 import { DriveEmptyIllustration } from '../../../../../components/resource/DriveEmptyIllustration';
+import { DriveFilledFolderIcon } from '../../../../../components/resource/DriveFilledIcons';
 import { formatBytes, formatDate } from '../../../../../components/resource/resourceHelpers';
 import { resourceService } from '../../../../../services/resourceService';
 import type { ResourceItem } from '../../../../../types/resource';
@@ -137,7 +138,7 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
         <button type="button" aria-label="Đóng cửa sổ chọn tệp" disabled={saving} className={iconButton} onClick={onClose}><X size={19} aria-hidden="true" /></button>
       </header>
       <div role="group" aria-label="Nguồn tệp" className="flex flex-wrap gap-x-3 border-b border-outline-variant px-4 sm:gap-x-5 sm:px-6">
-        {(['drive', 'device'] as const).map(key => {
+        {(renderSource ? (['drive'] as const) : (['drive', 'device'] as const)).map(key => {
           const Icon = key === 'drive' ? HardDrive : Upload;
           return <button type="button" key={key} aria-pressed={source === key} disabled={saving}
             onClick={() => { if (key !== source) { setSource(key); navigate([]); } }}
@@ -185,10 +186,12 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
                   <p role={loadError ? 'alert' : 'status'} className="text-pretty font-medium">
                     {loadError ? 'Không mở được iGen Drive.' : term ? 'Không tìm thấy tệp hoặc thư mục.' : 'Không có tệp phù hợp trong thư mục này.'}
                   </p>
-                  <button type="button" className={cn('rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-surface-container-low', focus)}
-                    onClick={() => loadError ? navigate(path) : term ? setQuery('') : path.length ? navigate(path.slice(0, -1)) : setSource('device')}>
-                    {loadError ? 'Thử lại' : term ? 'Xóa tìm kiếm' : path.length ? 'Quay lại' : 'Tải tệp lên'}
-                  </button>
+                  {(loadError || term || path.length > 0 || !renderSource) && (
+                    <button type="button" className={cn('rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-surface-container-low', focus)}
+                      onClick={() => loadError ? navigate(path) : term ? setQuery('') : path.length ? navigate(path.slice(0, -1)) : setSource('device')}>
+                      {loadError ? 'Thử lại' : term ? 'Xóa tìm kiếm' : path.length ? 'Quay lại' : 'Tải tệp lên'}
+                    </button>
+                  )}
                 </div> :
                 <ul className={cn(grid ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4' : 'divide-y divide-outline-variant')}>
                   {visible.map(item => {
@@ -203,8 +206,8 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
                           grid ? 'flex-col border border-outline-variant' : 'flex-row',
                           selected && 'bg-primary/5 ring-2 ring-primary ring-inset')}>
                         <span className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-container-low',
-                          grid ? 'aspect-video w-full' : 'size-10', folder && 'bg-primary/10 text-primary')}>
-                          {folder ? <FolderOpen size={grid ? 38 : 22} strokeWidth={1.5} aria-hidden="true" /> : <MediaPreview item={item} thumbnail />}
+                          grid ? 'aspect-video w-full' : 'size-10', folder && 'bg-amber-500/10')}>
+                          {folder ? <DriveFilledFolderIcon className={grid ? 'size-11' : 'size-6'} /> : <MediaPreview item={item} thumbnail />}
                         </span>
                         <span className={cn('min-w-0 flex-1', grid && 'w-full')}>
                           <span className="block truncate text-xs font-semibold">{item.name}</span>

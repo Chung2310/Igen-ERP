@@ -5,7 +5,7 @@ import { AssistantStudioBreadcrumb } from '../../../../../components/common/Assi
 import { AssistantStudioHistoryAction, AssistantStudioHistoryDrawer } from '../../../../../components/common/AssistantStudioHistoryDrawer';
 import { IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
 import { marketingCampaignService as api, type StudioRenderTask } from '../../services/marketingCampaignService';
-import { prepareStudioVideo, RenderForm, type VideoDraft } from './CampaignRenderVideos';
+import { draftStyle, prepareStudioVideo, RenderForm, type VideoDraft } from './CampaignRenderVideos';
 
 const action = 'min-h-10 rounded-lg px-3 text-sm font-medium hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50';
 function emptyVideo(): VideoDraft {
@@ -19,6 +19,7 @@ export function StudioVideoEditor({ onBack, onSelect, selecting }: { onBack: () 
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [validationAlert, setValidationAlert] = useState<{ title: string; description: string } | null>(null);
   const [historyError, setHistoryError] = useState('');
   const [notice, setNotice] = useState('');
   const [cancelTarget, setCancelTarget] = useState<StudioRenderTask>();
@@ -47,6 +48,20 @@ export function StudioVideoEditor({ onBack, onSelect, selecting }: { onBack: () 
   }, [historyOpen, refresh, updating]);
 
   async function submit() {
+    if (draft.style === 'dao-ly' && draft.notes.trim().length < 6) {
+      setValidationAlert({
+        title: 'Thiếu lời thoại AI',
+        description: 'Mẫu Đạo lý cần có lời thoại AI (ít nhất 6 ký tự) trước khi dựng video. Vui lòng nhập lời thoại rồi thử lại.',
+      });
+      return;
+    }
+    if (draftStyle(draft)?.fromText && (draft.prompt?.trim().length || 0) < 4) {
+      setValidationAlert({
+        title: 'Thiếu nội dung slide',
+        description: 'Vui lòng nhập nội dung slide (ít nhất 4 ký tự) trước khi dựng video.',
+      });
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
@@ -127,5 +142,17 @@ export function StudioVideoEditor({ onBack, onSelect, selecting }: { onBack: () 
       description="Tiến độ hiện tại sẽ mất. Bạn có thể dựng lại từ đầu trong Lịch sử."
       cancelLabel="Tiếp tục dựng" confirmLabel="Hủy dựng" isSubmitting={updating}
       onClose={() => setCancelTarget(undefined)} onConfirm={() => cancelTarget && updateTask(cancelTarget, 'cancel')} />
+    <ConfirmDialog
+      native
+      appearance="erp"
+      tone="primary"
+      isOpen={Boolean(validationAlert)}
+      title={validationAlert?.title || ''}
+      description={validationAlert?.description || ''}
+      showCancel={false}
+      confirmLabel="Đã hiểu"
+      onClose={() => setValidationAlert(null)}
+      onConfirm={() => setValidationAlert(null)}
+    />
   </div>;
 }

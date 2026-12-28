@@ -404,11 +404,15 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
           );
         })()}
         {activeSlot.status === 'needs_attention' && activeSlot.errorMessage && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 leading-relaxed font-sans shadow-2xs">
-            <div className="flex items-center gap-1.5 font-bold mb-1 select-none">
-              <AlertTriangle size={14} /><span>Yêu cầu sửa đổi / Từ chối bài đăng:</span>
+          <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs leading-relaxed text-on-surface">
+            <div className="mb-1 flex items-center gap-1.5 font-semibold text-on-surface select-none">
+              <AlertTriangle size={14} className="shrink-0 text-on-surface-variant" /><span>Cần chỉnh sửa trước khi đăng:</span>
             </div>
-            <p className="whitespace-pre-wrap font-medium">{activeSlot.errorMessage}</p>
+            <p className="whitespace-pre-wrap text-on-surface-variant">
+              {activeSlot.errorMessage === 'Không có phương án hợp lệ đạt điểm tối thiểu.'
+                ? 'AI chưa viết được bài phù hợp. Bạn hãy bấm Thử lại hoặc tự sửa bài viết.'
+                : activeSlot.errorMessage}
+            </p>
           </div>
         )}
 
