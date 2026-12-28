@@ -165,3 +165,11 @@ it("keeps the prior short legal question when a user specifies a date", () => {
   expect(values?.query).toContain("Nghỉ cưới mấy hôm?");
   expect(values?.asOf).toBe("2025-04-01");
 });
+
+it("labels the lookup date separately from the effective date in the answer", () => {
+  const result = legalAnswerReply({ answer: "Có hiệu lực từ 01/01/2026 [1].", asOf: "2026-12-28T00:00:00.000Z",
+    sources: [{ citation: "[1]", symbol: "293/2025/NĐ-CP" }] });
+  expect(result.reply).toContain("01/01/2026 [1]");
+  expect(result.reply).toContain("Ngày tra cứu: 07:00, 28/12/2026");
+  expect(result.reply).not.toContain("Ngày áp dụng:");
+});
