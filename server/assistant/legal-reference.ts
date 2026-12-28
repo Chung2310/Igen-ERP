@@ -41,7 +41,7 @@ export function legalAnswerReply(result: unknown): AssistantReply {
   const answer = typeof data.answer === "string" ? data.answer.trim().replace(/^(\s*\d+)\.\s+/gm, "$1) ") : "";
   if (!answer) return { status: "failed", reply: "Chưa nhận được câu trả lời từ kho văn bản pháp luật. Bạn thử lại nhé." };
   const asOf = typeof data.asOf === "string" ? formatAssistantTemporalValue(data.asOf) : undefined;
-  const datedAnswer = asOf ? `${answer}\nNgày áp dụng: ${asOf}` : answer;
+  const datedAnswer = asOf ? `${answer}\nNgày tra cứu: ${asOf}` : answer;
   const records = (Array.isArray(data.sources) ? data.sources : []).filter(source => source && typeof source === "object").map(source => {
     const value = (key: string) => typeof source[key] === "string" ? source[key] : "";
     const url = safeAssistantHttpUrl(value("sourceUrl"));
