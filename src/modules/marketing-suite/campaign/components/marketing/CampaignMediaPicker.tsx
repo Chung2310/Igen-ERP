@@ -148,8 +148,6 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
             {key === 'drive' ? 'iGen Drive' : 'Tải lên'}
           </button>;
         })}
-        {chooseSource && <button type="button" disabled={saving} className={cn('min-h-11 font-medium hover:underline sm:ml-auto', focus)}
-          onClick={() => { onClose(); chooseSource(); }}>Chọn tệp tham chiếu</button>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row">
         <div className="flex min-h-48 min-w-0 flex-1 flex-col px-4 py-3 sm:px-6 sm:py-4">
