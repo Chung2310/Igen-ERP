@@ -219,7 +219,6 @@ it('saves batch Studio plans, estimates before confirmation and submits only con
   expect(overview.textContent).toContain('Đã chọn 3/7 bài');
   expect(screen.queryByText('Mở AI Studio')).toBeNull();
   expect(screen.getByLabelText('Nhờ AI tạo cho bài 4')).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('Thay đổi bài 2'));
   fireEvent.click(screen.getByLabelText('Sửa AI cho bài 2'));
   expect(screen.getByLabelText('Chọn bài đăng').textContent).toContain('Bài 2');
   fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
@@ -556,7 +555,6 @@ it('accepts a video after single-post editing setup and blocks posting until it 
   fireEvent.drop(source, { dataTransfer: { files: [new File(['clip'], 'single.mp4', { type: 'video/mp4' })] } });
   expect(screen.getByTitle('single.mp4')).toBeTruthy();
   await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
-  fireEvent.click(screen.getByLabelText('Thay đổi bài 1'));
   fireEvent.click(screen.getByLabelText('Sửa video cho bài 1'));
   expect(within(screen.getByRole('group', { name: 'Chọn nguồn video cho video 1' })).getByText('single.mp4')).toBeTruthy();
 });
@@ -664,7 +662,6 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   fireEvent.click(await screen.findByText('Lưu cấu hình'));
   fireEvent.click(screen.getByText('Áp dụng thiết lập'));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Dùng AI cho 4 bài chưa gán' }));
-  fireEvent.click(screen.getByLabelText('Thay đổi bài 3'));
   fireEvent.click(screen.getByLabelText('Dựng video cho bài 3'));
   const posts = screen.getByLabelText('Gắn vào bài đăng');
   expect(posts.textContent).toContain('Bài 3');
@@ -679,7 +676,6 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   expect(screen.getByText(/Để trống nếu bạn muốn AI soạn kịch bản/)).toBeTruthy();
   fireEvent.click(screen.getByText('Lưu thiết lập'));
   expect(screen.getByLabelText('Sửa tệp cho bài 1')).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('Thay đổi bài 6'));
   fireEvent.click(screen.getByLabelText('Dựng video cho bài 6'));
   expect(screen.getByLabelText('Gắn vào bài đăng').textContent).toContain('Bài 6');
   fireEvent.click(screen.getByText('Hủy'));
@@ -830,7 +826,7 @@ it('keeps the saved image reference visible in Studio and on the correct campaig
   const alt = 'Ảnh tham chiếu 1 của bài 2';
   expect(within(screen.getByText('Áp dụng thiết lập').closest('[role="dialog"]')!).getByAltText(alt).getAttribute('src')).toBe(src);
   fireEvent.click(screen.getByText('Áp dụng thiết lập'));
-  const row = screen.getByLabelText('Thay đổi bài 2').closest('li')!;
+  const row = screen.getByLabelText('Sửa AI cho bài 2').closest('li')!;
   expect(within(row).getByAltText(alt).getAttribute('src')).toBe(src);
   expect(screen.getAllByAltText(alt)).toHaveLength(1);
   fireEvent.click(within(row).getByText('Gỡ ảnh'));
@@ -841,7 +837,6 @@ it('keeps the saved image reference visible in Studio and on the correct campaig
   fireEvent.drop(row, { dataTransfer: { files: [next] } });
   const updated = (await within(row).findByAltText(alt)).getAttribute('src');
   expect(updated).toMatch(/^data:image\/jpeg/);
-  fireEvent.click(screen.getByLabelText('Thay đổi bài 2'));
   fireEvent.click(screen.getByLabelText('Sửa AI cho bài 2'));
   fireEvent.click(screen.getByText('Tạo hình ảnh'));
   expect((await screen.findByAltText('Ảnh tham chiếu đã chọn')).getAttribute('src')).toBe(updated);
@@ -994,7 +989,6 @@ it('saves editing settings first, then adds, changes and removes the source on o
   await waitFor(() => expect(create.hasAttribute('disabled')).toBe(false));
   drop(new File(['new'], 'other.mov', { type: 'video/quicktime' }));
   expect(within(row).getByTitle('other.mov')).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('Thay đổi bài 2'));
   fireEvent.click(screen.getByLabelText('Sửa video cho bài 2'));
   expect(within(screen.getByRole('group', { name: 'Chọn nguồn video cho video 1' })).getByText('other.mov')).toBeTruthy();
   fireEvent.click(screen.getByText('Lưu thiết lập'));

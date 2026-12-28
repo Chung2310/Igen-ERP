@@ -53,7 +53,6 @@ it('keeps the third post album when moving between posts and reordering photos',
   fireEvent.click(screen.getByText('Hủy'));
   expect(screen.getByLabelText('Tải lên từ thiết bị hoặc iGen Drive cho bài 2')).toBeTruthy();
   selectWeek(2);
-  fireEvent.click(screen.getByLabelText('Thay đổi bài 3'));
   fireEvent.click(screen.getByLabelText('Sửa tệp cho bài 3'));
   expect(screen.getByText('1. B.jpg')).toBeTruthy();
   expect(screen.getByText('2. Ảnh.jpg')).toBeTruthy();

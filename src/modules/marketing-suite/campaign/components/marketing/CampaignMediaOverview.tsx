@@ -2,7 +2,7 @@ import { hasVideoSource, type VideoDraft } from './CampaignRenderVideos';
 import { CampaignWeekButtons } from './CampaignWeeks';
 import type { StudioWeek } from './CampaignAiMediaChoices';
 import { useState, type ReactNode } from 'react';
-import { CalendarDays, Clock, CircleCheck, Clapperboard, Pencil } from 'lucide-react';
+import { CalendarDays, Clock, CircleCheck, Clapperboard } from 'lucide-react';
 import { cn } from '../../../../student-management/lib/utils';
 import { AiCreateIllustration, IgenAiIcon, VideoEditIllustration } from './CampaignMediaIllustrations';
 import { planNames, StudioReferenceImages, type StudioPlans } from './CampaignStudioPlanForm';
@@ -106,12 +106,7 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
               </div>
               {names && <div className="size-12 overflow-hidden rounded-lg" title={names}><MediaPreview item={files[post][0]} thumbnail /></div>}
               {!names && plan && (!allowSource || imagePlan) && <StudioReferenceImages plan={plan} />}
-              {!showSingleVisualGrid && (assigned ? <details key={owner || plan?.tool || 'draft'} className="open:w-full">
-                <summary className={cn(control, 'cursor-pointer list-none flex-row')} aria-label={'Thay đổi bài ' + post}>
-                  <Pencil size={16} aria-hidden="true" />Thay đổi
-                </summary>
-                <div className="mt-2">{actions}</div>
-              </details> : actions)}
+              {!showSingleVisualGrid && actions}
             </div>
           </div>
         </>;
