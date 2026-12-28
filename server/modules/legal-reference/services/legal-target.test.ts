@@ -2,7 +2,7 @@ import { parseReference, resolveReference } from "./legal-target";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { findLegalMatches, legalAnswerSources, legalSourceContext } from "../router";
+import { findLegalMatches, legalAnswerContext, legalAnswerSources, legalSourceContext } from "../router";
 import { naturalTarget, naturalRelevance } from "./legal-natural";
 import { sharedCatalog } from "./legal-seed";
 
@@ -306,11 +306,18 @@ it("disambiguates by title and published URL without treating title text as anot
 it("keeps all 11 short fragments of a targeted article while bounding broad or large answers", async () => {
   const [sample] = await findLegalMatches("Điều 117 của 91/2015/QH13", date, {});
   const query = "Điều 2 của văn bản tại https://example.org/187281 quy định nội dung gì?";
-  const matches = ["7", "8", "3", "", "4", "3", "3", "6", "1", "5", "2"].map(clause => ({
-    ...sample, clause, article: "Điều 2", symbol: "106/2025/TT-BCA", sourceUrl: "https://example.org/187281",
+  const matches = ["7", "8", "3", "", "4", "3", "3", "6", "1", "5", "2"].map((clause, index) => ({
+    ...sample, clause, point: index === 2 ? "b" : index === 6 ? "a" : "", article: "Điều 2", symbol: "106/2025/TT-BCA", sourceUrl: "https://example.org/187281",
   }));
   const sources = legalAnswerSources(query, matches);
   expect(sources.map(s => s.clause)).toEqual(matches.map(m => m.clause));
+  const context = legalAnswerContext(sources);
+  expect(context.match(/^\[\d+\]/gm)).toEqual([
+    "[4]", "[9]", "[11]", "[6]", "[7]", "[3]", "[5]", "[10]", "[8]", "[1]", "[2]",
+  ]);
+  expect(sources[0].clause).toBe("7");
+  const mixed = [...sources, { ...sample, citation: "[12]" }];
+  expect(legalAnswerContext(mixed)).toBe(mixed.map(legalSourceContext).join("\n\n"));
   expect(sources[10].citation).toBe("[11]");
   expect(legalAnswerSources("Đối tượng áp dụng?", matches)).toHaveLength(8);
   expect(legalAnswerSources(query, [...matches, sample])).toHaveLength(8);
