@@ -1499,7 +1499,7 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                   </>}
                   {isTikTokCampaign && <p className="text-pretty text-xs text-on-surface-variant">{autoTypes.length ? 'TikTok dùng video dọc theo kịch bản, 720p và cần xác nhận trước khi đăng.' : 'Bạn cần xác nhận video trước khi đăng lên TikTok.'}</p>}
                   {quickVideo && selectedPlatforms.includes('Zalo') && <p className="text-xs text-on-surface-variant">Zalo OA dùng ảnh vuông 1:1.</p>}
-                  {(suppliedPosts.length > 0 || Object.keys(customPlans).length > 0) && <p className="text-xs tabular-nums text-on-surface-variant">Giữ media và cấu hình đã chọn cho {suppliedPosts.length + Object.keys(customPlans).length} bài.</p>}
+                  {(suppliedPosts.length > 0 || Object.keys(customPlans).length > 0) && <p className="text-xs tabular-nums text-on-surface-variant">Ảnh, video và cài đặt đã chọn cho {suppliedPosts.length + Object.keys(customPlans).length} bài vẫn được giữ nguyên.</p>}
                 </div>}
                 {isSinglePost ? !isTikTokOnly && <p className="text-pretty text-sm text-on-surface-variant">
                   AI sẽ viết bài để bạn xem và chỉnh sửa. Bài chỉ được đăng sau khi bạn bấm “Khởi chạy”.
