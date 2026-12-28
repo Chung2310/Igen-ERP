@@ -143,7 +143,7 @@ export function CampaignPostEditor(props: Props) {
     }
   }
   return (
-    <div className="@container w-full min-w-0 space-y-2">
+    <div className="min-w-0 flex-1 space-y-2">
       <div role="group" aria-label="Chỉnh sửa bài viết" className="flex flex-wrap items-center gap-2">
         <button type="button" className={postAction} disabled={loading} aria-haspopup="dialog" onClick={() => void open('copy')}>
           <Pencil className={actionIcon} aria-hidden="true" />Sửa bài viết

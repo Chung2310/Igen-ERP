@@ -30,9 +30,9 @@ for (let page = 0; page < 171; page++) {
     const row = JSON.parse(rows[i]);
     assert.equal(id, row.id);
     assert.equal(row.status, "effective");
-    const { symbol, title, issuingAuthority, field, effectiveDate, sourceUrl, status } = row;
+    const { symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status } = row;
     const jurisdiction = row.scope === "Địa phương" ? "local" : /^Bộ\s/i.test(issuingAuthority) ? "ministry" : "central";
-    entries.push({ id, symbol, title, issuingAuthority, field: field || "", effectiveDate, sourceUrl, status, jurisdiction });
+    entries.push({ id, symbol, title, issuingAuthority, field: field || "", issueDate, effectiveDate, sourceUrl, status, jurisdiction });
     chunks += row.chunks.length;
   }
 }

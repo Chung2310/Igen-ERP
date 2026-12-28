@@ -34,9 +34,9 @@ export function creationFailure(error: unknown, stage: string) {
   if (/timeout|deadline|timed out/i.test(message + e?.name)) return "AI phản hồi quá lâu. Hãy thử lại hoặc giảm số bài.";
   if (temporaryPlanningError(error) || /OpenRouter|fetch failed/i.test(message)) return "Kết nối với dịch vụ AI bị gián đoạn. Vui lòng thử lại sau.";
   if (stage === initial && e?.name === "Error" && /[À-ỹ]/u.test(message)) return message;
-  if (e?.name === "ValidationError") return "Dữ liệu chiến dịch không đáp ứng yêu cầu lưu. Hãy kiểm tra lại nội dung và lịch đăng.";
-  if (e?.name?.startsWith("Mongo")) return "Lỗi lưu dữ liệu. Hãy kiểm tra danh sách chiến dịch trước khi thử lại.";
-  return "Bước này chưa hoàn tất. Hãy kiểm tra danh sách chiến dịch trước khi thử lại.";
+  if (e?.name === "ValidationError") return "Thông tin bài viết hoặc giờ đăng chưa đúng định dạng. Bạn hãy kiểm tra lại ngày giờ và nội dung rồi bấm tạo lại.";
+  if (e?.name?.startsWith("Mongo")) return "Hệ thống chưa lưu được bản nháp do kết nối dữ liệu bị gián đoạn. Vui lòng thử bấm tạo lại sau ít phút.";
+  return "Quá trình tạo bài bị gián đoạn giữa chừng. Vui lòng thử bấm tạo lại sau ít phút.";
 }
 
 export async function readCreation(owner: Owner, id: string) {
@@ -44,7 +44,7 @@ export async function readCreation(owner: Owner, id: string) {
   const job = await jobs.findOne(scope).lean();
   if (!job) return null;
   if (job.state === "running" && Date.now() - job.updatedAt.getTime() > creationIdleTimeoutMs) {
-    const message = "Tiến trình đã ngừng phản hồi. Kiểm tra danh sách chiến dịch trước khi tạo lại.";
+    const message = "Hệ thống xử lý lâu hơn bình thường. Bạn hãy mở mục Lịch sử để xem bài đã được tạo chưa trước khi thử lại.";
     const changed = await jobs.updateOne({ ...scope, state: "running", updatedAt: job.updatedAt },
       { $set: { state: "failed", message } });
     if (changed.matchedCount) return { state: "failed", message, campaignId: undefined };
@@ -78,8 +78,8 @@ export async function startCreation(owner: Owner, id: string, input: unknown,
     } catch (error) {
       const e = error as { status?: number; name?: string; providerCode?: string; code?: string };
       console.warn("[campaign.create]", { id, stage, name: e?.name, status: e?.status, code: e?.providerCode ?? e?.code });
-      const message = stage.replace(/^(Đang )|…$/g, "") + ". " + creationFailure(error, stage);
-      await jobs.updateOne(running, { $set: { state: "failed", message: "Lỗi khi " + message } });
+      const message = creationFailure(error, stage);
+      await jobs.updateOne(running, { $set: { state: "failed", message } });
       return;
     }
     await jobs.updateOne(running, { $set: { ...result, state: "completed", message: "Đã tạo chiến dịch." } });

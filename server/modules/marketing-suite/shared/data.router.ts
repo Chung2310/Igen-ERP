@@ -84,16 +84,18 @@ async function publicLeadRecords(companyCode: string, items: Array<{ _id: unknow
 const leadStatusValues = new Set(["cold", "warm", "hot", "won", "upsell"]);
 const intakeStatusValues = new Set(["collecting", "complete", "needs_human"]);
 const intakeFieldTypes = new Set(["text", "long_text", "number", "currency", "date", "phone", "email", "single_select", "multi_select", "checkbox"]);
+const maxLeadFields = 50;
 function leadAnswers(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Object.assign(new Error("Thông tin thu thập phải là một đối tượng hợp lệ."), { statusCode: 400 });
   const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length > 50 || entries.some(([key, answer]) => !/^[a-z][a-z0-9_]{0,39}$/.test(key) || typeof answer !== "string" || answer.length > 3000)) {
-    throw Object.assign(new Error("Mỗi Lead được phép có tối đa 50 trường; tên trường và câu trả lời cần hợp lệ."), { statusCode: 400 });
+  if (entries.length > maxLeadFields || entries.some(([key, answer]) => !/^[a-z][a-z0-9_]{0,39}$/.test(key) || typeof answer !== "string" || answer.length > 3000)) {
+    throw Object.assign(new Error(`Mỗi Lead được phép có tối đa ${maxLeadFields} trường; tên trường và câu trả lời cần hợp lệ.`), { statusCode: 400 });
   }
   return Object.fromEntries(entries.map(([key, answer]) => [key, (answer as string).trim()]));
 }
 function leadFieldSnapshot(value: unknown) {
-  if (!Array.isArray(value) || value.length > 30) throw Object.assign(new Error("Danh sách trường Lead không hợp lệ."), { statusCode: 400 });
+  if (!Array.isArray(value)) throw Object.assign(new Error("Danh sách trường Lead phải là một mảng."), { statusCode: 400 });
+  if (value.length > maxLeadFields) throw Object.assign(new Error(`Biểu mẫu có ${value.length} trường Lead, vượt giới hạn ${maxLeadFields} trường.`), { statusCode: 400 });
   return value.map((rawField: unknown) => {
     const field = rawField && typeof rawField === "object" ? (rawField as Record<string, unknown>) : null;
     const fieldType = typeof field?.type === "string" && field.type ? field.type : "text";

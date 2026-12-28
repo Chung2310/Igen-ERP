@@ -544,7 +544,7 @@ function campaignError(status: number, result: {
   if (status === 504 || status === 408) return 'Máy chủ phản hồi quá lâu. Kiểm tra danh sách chiến dịch trước khi thử lại.';
   if (status === 502 || status === 503) return 'Máy chủ tạm thời không phản hồi. Hãy thử lại sau ít phút.';
   const message = result.error?.message || result.message;
-  if (typeof message === 'string') return message + (result.error?.requestId ? (message.endsWith('.') ? ' ' : '. ') + 'Mã tra cứu ' + result.error.requestId : '');
+  if (typeof message === 'string') return message;
   if (status === 429) return 'Có quá nhiều yêu cầu. Hãy đợi ít phút rồi thử lại.';
   if (status === 401) return 'Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.';
   if (status === 403) return 'Tài khoản chưa có quyền thực hiện thao tác này.';
@@ -699,13 +699,13 @@ async function createPlan(body: string, progress: (message: string) => void): Pr
       if (!accepted && [400, 409, 413, 422].includes(status)) clear();
       if (accepted || [0, 408, 502, 503, 504].includes(status)) {
         const message = error instanceof Error ? error.message : 'Chưa nhận được kết quả.';
-        throw new MarketingCampaignRequestError(message + ' Mã tra cứu ' + id.slice(0, 8) + '. Kiểm tra danh sách chiến dịch trước khi tạo lại.');
+        throw new MarketingCampaignRequestError(message + ' Vui lòng kiểm tra mục Lịch sử trước khi tạo lại.');
       }
       throw error;
     }
     if (job.state !== 'running') {
       clear();
-      if (job.state === 'failed') throw new MarketingCampaignRequestError(job.message + ' Mã tra cứu ' + id.slice(0, 8));
+      if (job.state === 'failed') throw new MarketingCampaignRequestError(job.message);
       return job;
     }
     progress(job.message);

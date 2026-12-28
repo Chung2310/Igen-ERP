@@ -5,7 +5,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { LegalDocumentModel } from "../models/legal-reference.model";
 import { runDaily, scheduledDay, dailyStatus, toggleDaily } from "./legal-daily";
-import { seedRows, pauseSeed, startSeed, seedStatus, uploadPlan, uploadPart, seedMatches, mergeCatalog } from "./legal-seed";
+import { reviewedArticles, seedRows, pauseSeed, startSeed, seedStatus, uploadPlan, uploadPart, seedMatches, mergeCatalog } from "./legal-seed";
 
 let mongo: MongoMemoryServer;
 beforeAll(async () => {
@@ -17,6 +17,21 @@ afterAll(async () => {
   vi.unstubAllGlobals();
   await mongoose.disconnect();
   await mongo?.stop();
+});
+
+it("limits the partially effective snapshot to reviewed articles and preserves point labels", () => {
+  const row = { id: "139264", symbol: "45/2019/QH14", title: "Bộ luật Lao động", issuingAuthority: "Quốc hội",
+    field: "", scope: "", status: "partially_effective", effectiveDate: "2021-01-01", expiryDate: null, sourceUrl: "test",
+    chunks: [
+      { article: "Điều 115", clause: "1", text: "Mở đầu", embedding: [] },
+      { article: "Điều 115", clause: "1", point: "a", text: "Nội dung", embedding: [] },
+      { article: "Điều 116", text: "Chưa rà soát", embedding: [] },
+    ] };
+  expect(reviewedArticles(row)).toMatchObject([{ article: "Điều 115", text: "1. Mở đầu\na) Nội dung",
+    status: "partially_effective", symbol: row.symbol }]);
+  for (const change of [{ id: "other" }, { symbol: "other" }, { status: "expired" }, { expiryDate: "2025-01-01" }]) {
+    expect(reviewedArticles({ ...row, ...change })).toEqual([]);
+  }
 });
 
 it("gates the new day at 02:00 in Vietnam", () => {

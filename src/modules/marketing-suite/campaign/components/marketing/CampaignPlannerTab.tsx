@@ -1499,7 +1499,7 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                   </>}
                   {isTikTokCampaign && <p className="text-pretty text-xs text-on-surface-variant">{autoTypes.length ? 'TikTok dùng video dọc theo kịch bản, 720p và cần xác nhận trước khi đăng.' : 'Bạn cần xác nhận video trước khi đăng lên TikTok.'}</p>}
                   {quickVideo && selectedPlatforms.includes('Zalo') && <p className="text-xs text-on-surface-variant">Zalo OA dùng ảnh vuông 1:1.</p>}
-                  {(suppliedPosts.length > 0 || Object.keys(customPlans).length > 0) && <p className="text-xs tabular-nums text-on-surface-variant">Giữ media và cấu hình đã chọn cho {suppliedPosts.length + Object.keys(customPlans).length} bài.</p>}
+                  {(suppliedPosts.length > 0 || Object.keys(customPlans).length > 0) && <p className="text-xs tabular-nums text-on-surface-variant">Ảnh, video và cài đặt đã chọn cho {suppliedPosts.length + Object.keys(customPlans).length} bài vẫn được giữ nguyên.</p>}
                 </div>}
                 {isSinglePost ? !isTikTokOnly && <p className="text-pretty text-sm text-on-surface-variant">
                   AI sẽ viết bài để bạn xem và chỉnh sửa. Bài chỉ được đăng sau khi bạn bấm “Khởi chạy”.
@@ -1615,9 +1615,9 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                     <span>{dayCount} ngày · <strong>{totalPosts} bài đăng</strong></span>
                   </p>
                 )}
-                {(loading || (!quick && currentSetupStepIndex > 0)) && <button type="button" onClick={() => loading ? hideSetupDuringCreation() : setSetupStep('schedule')}
+                {!loading && !quick && currentSetupStepIndex > 0 && <button type="button" onClick={() => setSetupStep('schedule')}
                   className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
-                  {loading ? 'Ẩn' : 'Quay lại'}
+                  Quay lại
                 </button>}
                 {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
                   className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-on-surface hover:bg-primary/15 disabled:opacity-50">
