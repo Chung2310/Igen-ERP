@@ -1,3 +1,4 @@
+import { researchIndex } from "../modules/legal-reference/services/legal-research";
 import { pauseSeed, seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
 import { dailyStatus, toggleDaily, runDaily } from "../modules/legal-reference/services/legal-daily";
 import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
@@ -120,7 +121,7 @@ superAdminRouter.post("/auth/logout", async (req: any, res) => {
 superAdminRouter.get("/legal-library", async (_req, res) => {
   try {
     res.setHeader("Cache-Control", "no-store");
-    res.json({ seed: await seedStatus(), daily: await dailyStatus() });
+    res.json({ seed: await seedStatus(), daily: await dailyStatus(), audit: await researchIndex().then(i => i.report).catch(() => undefined) });
   } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
 });
 superAdminRouter.get("/legal-library/upload", async (_req, res) => {

@@ -1,0 +1,149 @@
+import { semanticHeadings, fuseHeadings } from "./legal-semantic";
+import { readFile } from "node:fs/promises";
+import { gunzip } from "node:zlib";
+import { promisify } from "node:util";
+
+export const normalizeLegal = (s: string) =>
+  s
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/\p{M}/gu, "")
+    .replace(/[đð]/g, "d")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+type IndexData = {
+  topics: [string, string, string][];
+  links: Record<string, [string, string][]>;
+  report: Record<string, number>;
+};
+let pending: Promise<IndexData> | undefined;
+export function researchIndex(): Promise<IndexData> {
+  return (pending ??= readFile("server/assets/legal/research-20260723.json.gz")
+    .then((bytes) => promisify(gunzip)(bytes))
+    .then((bytes) => JSON.parse(bytes.toString()) as IndexData)
+    .catch((error) => {
+      pending = undefined;
+      throw error;
+    }));
+}
+
+const aliases: [RegExp, string][] = [
+  [/\b(?:nghi ngang|tu y nghi viec|bo viec)\b/g, "don phuong cham dut hop dong lao dong"],
+  [/\b(?:duoi viec|cho thoi viec)\b/g, "sa thai cham dut hop dong lao dong"],
+  [/\b(?:nghi de|nghi sinh|nghi san)\b/g, "che do thai san"],
+  [/\b(?:sang ten dat|sang ten so do|sang ten so hong|mua dat|ban dat)\b/g, "chuyen nhuong quyen su dung dat"],
+  [/\b(?:so do|so hong)\b/g, "giay chung nhan quyen su dung dat"],
+  [/\b(?:ly di|li di|li hon)\b/g, "ly hon"],
+  [/\b(?:bung no|quyt no|khong tra no)\b/g, "nghia vu tra no ben vay"],
+  [/\b(?:mo cong ty|lap cong ty)\b/g, "dang ky thanh lap doanh nghiep"],
+  [/\bden bu dat\b/g, "boi thuong thu hoi dat"],
+  [/\b(?:xay nha|lam nha|cat nha)\b(?! may| xuong| nuoc| hang)/g, "xay dung nha o rieng le"],
+  [/\bbhxh\b/g, "bao hiem xa hoi"],
+  [/\bbhyt\b/g, "bao hiem y te"],
+  [/\b(?:vat|gtgt)\b/g, "gia tri gia tang"],
+  [/\btncn\b/g, "thu nhap ca nhan"],
+];
+export function expandLegal(text: string) {
+  const value=aliases.reduce((s, [pattern, value]) => s.replace(pattern, value), normalizeLegal(text));
+  if (/\b(?:cho nha|cho can|meo cao|trau huc|bo huc|vat nuoi|suc vat)\b/.test(value)
+    && /\b(?:can|cao|huc|gay hai|gay thuong tich|thiet hai)\b/.test(value)
+    && /\b(?:den|boi thuong|chiu trach nhiem)\b/.test(value)) {
+    return value+" boi thuong thiet hai do suc vat gay ra";
+  }
+  return value;
+}
+// Restrict semantic candidates to the appropriate field. Avoid accidentally
+// applying rules for a special population (e.g. civil servants) to everyone.
+export function subjectScope(query: string) {
+  const text = expandLegal(query);
+  if (/\b(?:vien chuc|cong chuc|quan doi|nuoc ngoai|xu phat|muc phat|thue|le phi)\b/.test(text)) return;
+  if (/\b(?:ly hon|vo chong|dieu kien ket hon)\b/.test(text)) return /hon nhan va gia dinh/;
+  if (/\b(?:tra no|ben vay|vay tien|(?:muon|thue|tang cho|vay) tai san|suc vat gay ra|di chuc|thua ke|giao dich dan su)\b/.test(text)) return /dan su/;
+  if (/\b(?:sa thai|cham dut hop dong lao dong)\b/.test(text)) return /^(?:bo luat lao dong|nghi dinh .* lao dong)/;
+  if (/\bthai san\b/.test(text)) return /bao hiem xa hoi|bo luat lao dong/;
+  if (/\bquyen su dung dat\b/.test(text)) return /dat dai|quyen su dung dat/;
+  if (/\b(?:khoi cong xay dung|giay phep xay dung|xay dung nha o rieng le)\b/.test(text))
+    return /luat xay dung|giay phep xay dung/;
+}
+
+const stop = new Set(
+  "cho toi cua la va khi thi nhu nao duoc khong co the can xin hay tu neu muon hoi nay quy dinh viec vay theo nam sau ve phai voi tai luat dieu khoan phap bao nhieu trong truong hop mot nhung gi".split(
+    " ",
+  ),
+);
+function features(s: string) {
+  const words = s.split(" ");
+  const result = new Set<string>();
+  words.forEach((w, i) => {
+    if (!w || /^\d+$/.test(w) || stop.has(w)) return;
+    result.add(w);
+    if (i && !stop.has(words[i - 1])) result.add(words[i - 1] + " " + w);
+  });
+  return [...result];
+}
+
+// Sparse TF-IDF vectors over legal headings. Build postings once per process.
+function buildTopics(index: IndexData) {
+  const postings = new Map<string, number[]>(),
+    lengths: number[] = [];
+  index.topics.forEach(([, , title], i) => {
+    const terms = features(normalizeLegal(title));
+    lengths.push(terms.length);
+    for (const term of terms) {
+      const list = postings.get(term) ?? [];
+      list.push(i);
+      postings.set(term, list);
+    }
+  });
+  return { postings, lengths };
+}
+let vectors: ReturnType<typeof buildTopics> | undefined;
+export async function headingTarget(query: string, allowed: Set<string>) {
+  const expanded = expandLegal(query);
+  const terms = features(expanded);
+  if (terms.length < 2 || !allowed.size) return;
+  const [index,semantic] = await Promise.all([researchIndex(),semanticHeadings(query,allowed)]);
+  const { postings, lengths } = (vectors ??= buildTopics(index));
+  const scores = new Map<number, number>();
+  let total = 0;
+  for (const term of terms) {
+    const hits = postings.get(term);
+    if (!hits) continue;
+    const weight = Math.log(1 + index.topics.length / hits.length) * (term.includes(" ") ? 2 : 1);
+    total += weight;
+    for (const i of hits) if (allowed.has(index.topics[i][0])) scores.set(i, (scores.get(i) ?? 0) + weight);
+  }
+  const ranked = [...scores]
+    .filter(([i, score]) => {
+      if (score < total * 0.42) return false;
+      const title = " " + normalizeLegal(index.topics[i][2]) + " ";
+      return terms.filter((t) => !t.includes(" ") && title.includes(" " + t + " ")).length >= 2;
+    })
+    .sort(([a, x], [b, y]) => y / Math.sqrt(5 + lengths[b]) - x / Math.sqrt(5 + lengths[a]));
+  if (!ranked.length) return fuseHeadings(undefined,semantic,index.topics,!!subjectScope(query));
+  const id = index.topics[ranked[0][0]][0];
+  const articles = ranked
+    .filter(([i, n]) => index.topics[i][0] === id && n >= ranked[0][1] * 0.75)
+    .slice(0, 3)
+    .map(([i]) => index.topics[i][1]);
+  return fuseHeadings({ ids: [id], articles },semantic,index.topics,!!subjectScope(query));
+}
+
+export function verifyCitations<
+  T extends { citation: string; text: string; symbol: string; article?: string; effectiveDate?: string },
+>(answer: string, sources: T[]) {
+  const refs: string[] = answer.match(/\[\d+\]/g) ?? [];
+  const used = sources.filter((s) => refs.includes(s.citation));
+  if (!used.length || refs.some((ref) => !used.some((s) => s.citation === ref))) return [];
+  const evidence = used
+    .map(
+      (s) => s.symbol + " " + s.article + " " + s.text + " " + (s.effectiveDate?.split("-").reverse().join("/") ?? ""),
+    )
+    .join(" ");
+  const claims: string[] =
+    answer.match(/\b\d+\/\d{4}\/[\p{L}\d-]+|Điều\s+\d+[a-z]?|\b\d+(?:[.,]\d+)*\s*(?:%|đồng|triệu|tỷ)/giu) ?? [];
+  const normalized = " " + normalizeLegal(evidence.replace(/%/g, " phan tram ")) + " ";
+  if (claims.some((c) => !normalized.includes(" " + normalizeLegal(c.replace(/%/g, " phan tram ")) + " "))) return [];
+  return used;
+}

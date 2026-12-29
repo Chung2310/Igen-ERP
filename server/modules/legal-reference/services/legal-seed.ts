@@ -163,7 +163,7 @@ async function readReviewed() {
 }
 
 let reviewed: Promise<Part[]> | undefined;
-function loadReviewed() {
+export function loadReviewed() {
   return reviewed ??= readReviewed().catch(() => {
     // Missing or damaged upload must not take the rest of the catalog offline.
     console.warn("[LegalSeed] Cannot verify reviewed articles from shard 109");
@@ -243,6 +243,15 @@ export async function startSeed(manual = false) {
 
 export type LegalTarget = { homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
+import { chunkBoosts } from "./legal-semantic";
+
+export async function blockedSourceIds(ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const pending = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
+    .find({ _id: { $in: ids }, $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
+  return new Set(pending.map((item) => String(item._id)));
+}
+
 export async function seedMatches(query: string, date: Date, filters: { jurisdiction?: string; field?: string; authority?: string }, target: LegalTarget = {}) {
   if (!mongoose.connection.db || !await jobs().findOne({ _id: jobId, status: "completed" })) return [];
   const day = date.toISOString().slice(0, 10);
@@ -278,10 +287,9 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   if (!rows.length) return [];
   const ids = [...new Set(rows.map(r => r.id))];
   const newer = await LegalDocumentModel.find({ companyCode: { $in: ids.map(id => "@APIBOX:" + id) }, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
-  const hidden = new Set(newer.map(r => r.sourceDocumentId));
-  const pending = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
-    .find({ _id: { $in: ids }, $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
-  for (const item of pending) hidden.add(String(item._id));
+  const hidden = await blockedSourceIds(ids);
+  for (const row of newer) if (row.sourceDocumentId) hidden.add(row.sourceDocumentId);
+  const boosts = await chunkBoosts(query, ids.length === 1 && !hidden.has(ids[0]) ? ids[0] : undefined);
   const vector = embedLegalText(query);
   return rows.flatMap(({ id, vector: buffer, _id, effectiveDate, expiryDate, jurisdiction, ...part }) => {
     if (hidden.has(id)) return [];
@@ -294,7 +302,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     const keywordScore = scoreLegalMatch(query, part.text, part.symbol + " " + part.title + " " + (part.article || ""));
     const embeddingScore = legalEmbeddingSimilarity(vector, Array.from(new Float32Array(Uint8Array.from(buffer).buffer)));
     const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
-    return score > 0 ? [{ ...part, effectiveDate, score, keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
+    return score > 0 ? [{ ...part, effectiveDate, score: score + (boosts.get(_id) ?? 0), keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
   });
 }
 

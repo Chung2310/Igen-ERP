@@ -4,7 +4,7 @@ import { findLegalMatches, legalAnswerMessages } from "../router";
 const data = vi.hoisted(() => ({ documents: vi.fn(), versions: vi.fn(), chunks: vi.fn() }));
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
-vi.mock("./legal-seed", () => ({ sharedCatalog: async () => ({ rows: [] }), seedMatches: async () => [] }));
+vi.mock("./legal-seed", () => ({ sharedCatalog: async () => ({ rows: [] }), seedMatches: async () => [], blockedSourceIds: async () => new Set<string>() }));
 vi.mock("./apibox-sync.service", () => ({}));
 vi.mock("../models/legal-reference.model", () => ({
   LegalDocumentModel: { find: data.documents },
