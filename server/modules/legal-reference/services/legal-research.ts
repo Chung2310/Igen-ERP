@@ -1,3 +1,4 @@
+import { spokenHeading, spokenTerms } from "./legal-spoken";
 import { semanticHeadings, fuseHeadings } from "./legal-semantic";
 import { readFile } from "node:fs/promises";
 import { gunzip } from "node:zlib";
@@ -118,7 +119,10 @@ function buildTopics(index: IndexData) {
 }
 let vectors: ReturnType<typeof buildTopics> | undefined;
 export async function headingTarget(query: string, allowed: Set<string>, preferredIds?: string[], lawTitles?: Map<string, string>) {
-  const expanded = expandLegal(query);
+  const expanded = spokenTerms(expandLegal(query));
+  const data = await researchIndex();
+  const focused = spokenHeading(expanded, data.topics, (vectors ??= buildTopics(data)).headings, allowed);
+  if (focused) return focused;
   // In a narrative the question can be much shorter than the background.
   // Only narrow to an exact, unique heading within the already allowed laws.
   const action = expanded.match(/\b(?:co phai|co can|bat buoc phai|co duoc) (.{5,90}?) (?:hay )?khong$/)?.[1];

@@ -46,9 +46,12 @@ export function codeTopic(query: string) {
   if (/\b(?:phep nam|nghi thuong nien|nghi hang nam|nghi phep)\b/.test(text)) {
     return { symbol, articles: ["Điều 113", "Điều 114"] };
   }
-  if (/\b(?:thoi (?:gian|gio) lam viec|gio lam viec|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/.test(text)
+  const shift = /\b(?:di lam|lam viec|lam|di ca|lam ca) (?:gan |hon )?(?:\d+|tam|chin|muoi|muoi hai) (?:tieng|gio)\b/.test(text)
+    && /\b(?:moi ngay|mot ngay|ngay nao cung|moi ca|ngay lam|moi tuan)\b/.test(text)
+    && !/\b(?:hoc|bai tap|chay xe|lai xe|tuoi|nghi|ca dem|lam them|tang ca|lam viec nha|thu viec|tien luong|tinh luong|thue|nghe nghiep)\b/.test(text);
+  if (shift || (/\b(?:thoi (?:gian|gio) lam viec|gio lam viec|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/.test(text)
       && /\b(?:binh thuong|toi da|mot ngay|mot tuan|moi ngay|moi tuan)\b/.test(text)
-      && !/\b(?:lam them|tang ca|nghi giua|ban dem)\b/.test(text)) {
+      && !/\b(?:lam them|tang ca|nghi giua|ban dem)\b/.test(text))) {
     return { symbol, articles: ["Điều 105"] };
   }
 }
