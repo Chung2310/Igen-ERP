@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import { LegalChunkModel, LegalDocumentModel, LegalVersionModel } from "../models/legal-reference.model";
 import { sharedCatalog, loadReviewed } from "./legal-seed";
@@ -79,6 +80,7 @@ export async function readPublished(id: string, version?: number) {
     versions,
     current,
     related,
+    revision: fingerprint(document, live?.currentVersionId?.toString()),
     snapshot: !live,
     parts: parts.map(({ chapter, article, clause, point, text }) => ({ chapter, article, clause, point, text })),
   };
@@ -97,7 +99,9 @@ const notes = () => mongoose.connection.db!.collection<Note>("legal_personal_not
 export async function savedDocuments(owner: Owner) {
   if (!owner.userId) throw Error("Không xác định được tài khoản.");
   const list = await notes().find(owner).sort({ updatedAt: -1 }).limit(500).toArray();
+  if (!list.length) return [];
   const { rows } = await sharedCatalog();
+  const versions = await versionIds(list.map((entry) => entry.documentId));
   const catalog = new Map(rows.map((r) => [r.id, r]));
   return list.map(({ documentId, note, following, revision, updatedAt }) => {
     const doc = catalog.get(documentId);
@@ -107,20 +111,38 @@ export async function savedDocuments(owner: Owner) {
       note,
       following,
       updatedAt,
-      changed: following && (!doc || revision !== fingerprint(doc)),
+      changed: following && (!doc || revision !== fingerprint(doc, versions.get(documentId)) && revision !== legacyFingerprint(doc)),
     };
   });
 }
-function fingerprint(doc: { title: string; effectiveDate: string; status: string; sourceUrl: string }) {
+async function versionIds(ids: string[]) {
+  const records = await LegalDocumentModel.find({
+    companyCode: { $in: ids.map((id) => "@APIBOX:" + id) },
+    sourceSystem: "apibox",
+    sourceDocumentId: { $in: ids },
+  }).select("companyCode sourceDocumentId currentVersionId").lean();
+  const versions = new Map<string, string>();
+  for (const record of records) {
+    if (record.sourceDocumentId && record.companyCode === "@APIBOX:" + record.sourceDocumentId)
+      versions.set(record.sourceDocumentId, record.currentVersionId?.toString() || "pending");
+  }
+  return versions;
+}
+function fingerprint(doc: Parameters<typeof legacyFingerprint>[0], version?: string) {
+  return createHash("sha256").update(legacyFingerprint(doc) + (version || "snapshot")).digest("hex");
+}
+function legacyFingerprint(doc: { title: string; effectiveDate: string; status: string; sourceUrl: string }) {
   return JSON.stringify([doc.title, doc.effectiveDate, doc.status, doc.sourceUrl]);
 }
-export async function saveDocument(owner: Owner, documentId: string, note: string, following: boolean) {
+export async function saveDocument(owner: Owner, documentId: string, note: string, following: boolean, seen?: string) {
   const doc = (await sharedCatalog()).rows.find((r) => r.id === documentId);
   if (!doc || !owner.userId || note.length > 5000) return false;
+  const revision = fingerprint(doc, (await versionIds([documentId])).get(documentId));
+  if (seen !== undefined && seen !== revision) return false;
   const _id = JSON.stringify([owner.companyCode, owner.userId, documentId]);
   await notes().updateOne(
     { _id, ...owner },
-    { $set: { documentId, note, following, revision: fingerprint(doc), updatedAt: new Date() } },
+    { $set: { documentId, note, following, revision, updatedAt: new Date() } },
     { upsert: true },
   );
   return true;

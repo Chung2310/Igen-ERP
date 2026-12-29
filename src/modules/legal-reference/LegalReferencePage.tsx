@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import {Reader, SavedLibrary} from "./LegalReader";
+import {Reader, SavedLibrary, useSavedLibrary} from "./LegalReader";
 import {inputClass, panelClass, secondaryButtonClass, dateLabel} from "./legalStyles";
 import { Bookmark, ExternalLink, FileText, Layers, RotateCcw, Search } from "lucide-react";
 import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
@@ -51,6 +51,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export default function LegalReferencePage() {
   const [reading,setReading]=useState("");
   const open=(id:string)=>{setReading(id);setSection("read");};
+  const library = useSavedLibrary();
+  const changed = library.list?.filter((item) => item.changed).length ?? 0;
   const [section, setSection] = useState<Section>("documents");
   const [health, setHealth] = useState<LegalHealth | null>(null);
   const [documents, setDocuments] = useState<LegalDocument[]>([]);
@@ -129,7 +131,7 @@ export default function LegalReferencePage() {
         <ModuleNavigationButton active={section === "search"} icon={<Search />} preferProvidedIcon onClick={() => setSection("search")}>
           Tra cứu
         </ModuleNavigationButton>
-        <ModuleNavigationButton active={section==="saved"} icon={<Bookmark/>} preferProvidedIcon onClick={()=>setSection("saved")}>Đã lưu</ModuleNavigationButton>
+        <ModuleNavigationButton active={section==="saved"} icon={<Bookmark/>} preferProvidedIcon onClick={()=>setSection("saved")}><span aria-live="polite" className="tabular-nums">Đã lưu{changed > 0 ? " (" + changed + " thay đổi)" : ""}</span></ModuleNavigationButton>
       </ModuleNavigation>
 
       <div key={section+reading} className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3 pt-1 lg:px-0">
@@ -167,8 +169,8 @@ export default function LegalReferencePage() {
           <a className="underline" href="https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents">Vietnamese Legal Documents</a> của Thịnh Ngô (CC BY 4.0).
         </p>
         </>}
-        {section==="saved"&&<SavedLibrary open={open}/>}
-        {section==="read"&&<Reader key={reading} id={reading} open={open} close={()=>setSection("documents")} ask={q=>{
+        {section==="saved"&&<SavedLibrary library={library} open={open}/>}
+        {section==="read"&&<Reader onSaved={library.reload} key={reading} id={reading} open={open} close={()=>setSection("documents")} ask={q=>{
           setSearchForm(f=>({...f,query:q,field:"",authority:"",jurisdiction:""}));setSearched(false);
           setGeneratedAnswer("");setSearchResults([]);setSearchError("");setSection("search");
         }}/>}

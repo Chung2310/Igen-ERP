@@ -5,30 +5,56 @@ import { StyledSelect } from "../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
 import { inputClass, panelClass, secondaryButtonClass as button, dateLabel } from "./legalStyles";
 
-export function SavedLibrary({ open }: { open: (id: string) => void }) {
+export function useSavedLibrary() {
   const [list, setList] = useState<Saved[]>();
+  const [generation, bump] = useState(0);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const c = new AbortController();
-    api
-      .saved(c.signal)
-      .then(setList)
-      .catch(() => {
+    let busy = false;
+    async function refresh() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const items = await api.saved(c.signal);
+        if (!c.signal.aborted) {
+          setList(items);
+          setFailed(false);
+        }
+      } catch {
         if (!c.signal.aborted) setFailed(true);
-      });
-    return () => c.abort();
-  }, []);
+      } finally {
+        busy = false;
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      c.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [generation]);
+  return { list, failed, reload: () => bump((n) => n + 1) };
+}
+
+export function SavedLibrary({ open, library }: { open: (id: string) => void; library: ReturnType<typeof useSavedLibrary> }) {
+  const { list, failed } = library;
   return (
     <section className={cn(panelClass, "space-y-3")}>
       <h2 className="text-balance font-semibold">Văn bản và ghi chú của tôi</h2>
       {failed ? (
-        <p role="alert">Không thể tải danh sách. Hãy mở lại mục Đã lưu.</p>
+        <div role="alert" className="space-y-2">
+          <p>Không thể cập nhật danh sách.</p>
+          <button className={button} onClick={library.reload}>Thử lại</button>
+        </div>
       ) : !list ? (
         <p role="status">Đang tải…</p>
       ) : !list.length ? (
         <p>Chọn Đọc trong danh mục văn bản, sau đó bấm Lưu vào thư viện.</p>
       ) : (
-        list.map((item) => (
+        [...list].sort((a, b) => Number(b.changed) - Number(a.changed)).map((item) => (
           <article key={item.documentId} className="space-y-2 border-t border-outline-variant pt-3">
             {item.document ? (
               <button className={cn(button, "text-left")} onClick={() => open(item.documentId)}>
@@ -40,8 +66,8 @@ export function SavedLibrary({ open }: { open: (id: string) => void }) {
             {item.following && (
               <p className="text-sm text-on-surface-variant">
                 {item.changed
-                  ? "Thông tin văn bản đã thay đổi. Hãy đối chiếu lại nguồn."
-                  : "Đang theo dõi thông tin danh mục"}
+                  ? "Văn bản có thay đổi. Hãy đối chiếu nguồn và lưu lại sau khi kiểm tra."
+                  : "Đang theo dõi phiên bản và thông tin danh mục"}
               </p>
             )}
             <p className="whitespace-pre-wrap break-words text-pretty">{item.note}</p>
@@ -50,6 +76,27 @@ export function SavedLibrary({ open }: { open: (id: string) => void }) {
       )}
     </section>
   );
+}
+
+function compareArticles(data: Reading, prior: Reading) {
+  function group(value: Reading) {
+    const result = new Map<string, string[]>();
+    for (const p of value.parts) {
+      const label = p.article || "Nội dung";
+      if (!result.has(label)) result.set(label, []);
+      result.get(label)!.push(JSON.stringify([p.clause, p.point, p.text]));
+    }
+    return result;
+  }
+  const now = group(data);
+  const before = group(prior);
+  const changes = new Map<string, string>();
+  for (const key of new Set([...now.keys(), ...before.keys()])) {
+    if (!now.has(key)) changes.set(key, "Chỉ có ở bản cũ");
+    else if (!before.has(key)) changes.set(key, "Chỉ có ở bản mới");
+    else if (now.get(key)!.join("\n") !== before.get(key)!.join("\n")) changes.set(key, "Khác nội dung");
+  }
+  return changes;
 }
 
 function articleText(data: Reading, article: string) {
@@ -63,7 +110,9 @@ export function Reader({
   open,
   ask,
   close,
+  onSaved,
 }: {
+  onSaved: () => void;
   id: string;
   open: (id: string) => void;
   ask: (q: string) => void;
@@ -109,14 +158,16 @@ export function Reader({
     return () => c.abort();
   }, [compare, id]);
   async function save() {
+    if (!data) return;
     setSaving(true);
     setError("");
     setMessage("");
     try {
-      await api.save(id, note, following);
+      await api.save(id, note, following, data.revision);
+      onSaved();
       setMessage("Đã lưu văn bản và ghi chú riêng.");
     } catch {
-      setError("Không thể lưu ghi chú. Vui lòng thử lại.");
+      setError("Không thể lưu. Hãy sao chép ghi chú rồi mở lại văn bản để kiểm tra phiên bản mới.");
     } finally {
       setSaving(false);
     }
@@ -128,6 +179,7 @@ export function Reader({
   const current = data ? articleText(data, active) : "";
   const old = prior ? articleText(prior, active) : "";
   const doc = data?.document;
+  const changes = data && prior ? compareArticles(data, prior) : new Map<string, string>();
   return (
     <section className={cn(panelClass, "space-y-4")}>
       <button className={button} onClick={close}>
@@ -169,7 +221,11 @@ export function Reader({
                 appearance="erp"
                 ariaLabel="So sánh phiên bản"
                 value={compare}
-                onChange={setCompare}
+                onChange={(value) => {
+                  setError("");
+                  setPrior(undefined);
+                  setCompare(value);
+                }}
                 options={[
                   { value: "", label: "Chọn bản đối chiếu" },
                   ...data.versions
@@ -179,6 +235,24 @@ export function Reader({
               />
             )}
           </div>
+          {compare && !prior && !error && <p role="status">Đang đối chiếu…</p>}
+          {prior && (
+            <div className="space-y-2 text-sm tabular-nums">
+              <p className="text-pretty" role="status">
+                Có {changes.size} mục khác nhau. Ngày dưới đây áp dụng cho phiên bản văn bản.
+                Cần kiểm tra hiệu lực riêng của từng điều tại nguồn gốc.
+              </p>
+              {data.versions.filter((v) => v.current || v.number === prior.current).map((v) => (
+                <p key={v.number}>Bản {v.number} · Từ {dateLabel(v.from)}{v.to && " đến " + dateLabel(v.to)}</p>
+              ))}
+              {changes.size > 0 && (
+                <StyledSelect appearance="erp" ariaLabel="Chuyển đến mục có thay đổi"
+                  value={changes.has(active) ? active : ""} onChange={select}
+                  options={[{ value: "", label: "Chọn mục có thay đổi" },
+                    ...Array.from(changes, ([value, reason]) => ({ value, label: value + " · " + reason }))]} />
+              )}
+            </div>
+          )}
           {active ? (
             <div className="grid gap-4 lg:grid-cols-4">
               <div className="min-w-0">
@@ -220,7 +294,7 @@ export function Reader({
                 </h3>
                 {prior && (
                   <p role="status">
-                    {old === current ? "Hai bản giống nhau ở mục này." : "Nội dung mục này khác nhau giữa hai bản."}
+                    {changes.get(active) ?? "Hai bản giống nhau ở mục này."}
                   </p>
                 )}
                 <div className={cn("grid gap-4", prior && "md:grid-cols-2")}>
@@ -311,7 +385,7 @@ export function Reader({
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={following} onChange={(e) => follow(e.target.checked)} />
-            Theo dõi thay đổi tên, trạng thái, ngày hiệu lực và nguồn trong mục Đã lưu
+            Theo dõi thay đổi phiên bản, tên, trạng thái, ngày hiệu lực và nguồn trong mục Đã lưu
           </label>
           <button className={primaryCreateButtonClass} onClick={() => void save()} disabled={saving}>
             {saving ? "Đang lưu…" : "Lưu vào thư viện"}

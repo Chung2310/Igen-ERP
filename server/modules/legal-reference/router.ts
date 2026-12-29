@@ -71,7 +71,7 @@ legalReferenceRouter.get("/saved",readPermission as never,async(req,res)=>{
 legalReferenceRouter.put("/saved/:id",readPermission as never,async(req,res)=>{
   try {
     const ok=typeof req.body?.note==="string" && typeof req.body.following==="boolean"
-      && await saveDocument(userScope(req as AuthenticatedRequest),req.params.id,req.body.note,req.body.following);
+      && await saveDocument(userScope(req as AuthenticatedRequest),req.params.id,req.body.note,req.body.following,req.body.revision);
     return ok ? res.json({ok}) : res.status(400).json({message:"Kiểm tra văn bản và ghi chú tối đa 5.000 ký tự."});
   } catch(error){return fail(res,error,"Không thể lưu ghi chú.");}
 });

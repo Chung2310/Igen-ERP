@@ -64,17 +64,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if self.path != "/rank" or not 0 < length <= 4096 or self.headers.get("Origin"):
+            if self.path not in ("/rank", "/chunks") or not 0 < length <= 4096 or self.headers.get("Origin"):
                 self.send_error(400)
                 return
-            query = json.loads(self.rfile.read(length))["query"]
+            body = json.loads(self.rfile.read(length))
+            query = body["query"]
+            doc = body.get("id")
+            if self.path == "/chunks" and (not isinstance(doc, str) or not doc.isdecimal()):
+                raise ValueError()
             if not isinstance(query, str) or not 0 < len(query) <= 500:
                 raise ValueError()
         except (KeyError, TypeError, ValueError):
             self.send_error(400)
             return
-        scores = vectors @ embed(["query: " + query])[0]
-        results = [[*topics[i][:2], float(scores[i])] for i in np.argsort(-scores)[:40]]
+        if self.path == "/chunks":
+            results = chunks.rank(doc, embed(["query: " + query])[0]) if chunks and doc in chunks.docs else []
+        else:
+            scores = vectors @ embed(["query: " + query])[0]
+            results = [[*topics[i][:2], float(scores[i])] for i in np.argsort(-scores)[:40]]
         data = json.dumps(results, allow_nan=False).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -84,6 +91,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    chunks = None
+    if os.environ.get("IGEN_E5_CHUNKS"):
+        from legal_chunks import ChunkIndex, identity
+        signature = identity(model, tokenizer)
+        chunks = ChunkIndex(Path(os.environ["IGEN_E5_CHUNKS"]) / signature / "full", signature)
     vectors = build()
     print("Ready", len(vectors), flush=True)
     HTTPServer(("127.0.0.1", 18345), Handler).serve_forever()

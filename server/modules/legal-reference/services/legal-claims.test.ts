@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { scopeExcerpt, checkLegalAnswer, acceptsReview, segmentAnswer } from "./legal-claims";
 import { openrouterChat } from "../../../service/openrouter.service";
-import { semanticHeadings, fuseHeadings } from "./legal-semantic";
+import { chunkBoosts, semanticHeadings, fuseHeadings } from "./legal-semantic";
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -45,6 +45,16 @@ it("requires an ordered verdict for each statement and rejects fabricated verdic
   expect(await checkLegalAnswer("Điều 1 [1]", [one])).toEqual([one]);
   expect(openrouterChat).toHaveBeenCalledWith(expect.objectContaining({ maxRetries: 1, allowFallback: false }));
   expect(await checkLegalAnswer("Điều 1 [1]", [one])).toEqual([]);
+});
+it("bounds chunk boosts to a single document and ignores invalid or unavailable scores", async () => {
+  vi.stubEnv("LEGAL_SEMANTIC_SEARCH", "true");
+  const request = vi.fn().mockResolvedValueOnce(Response.json([[0, 0.99], [-1, 1], [1, 0.7], ["2", 1], [3, 5]]))
+    .mockRejectedValueOnce(Error("down"));
+  vi.stubGlobal("fetch", request);
+  expect(await chunkBoosts("test")).toEqual(new Map());
+  expect(request).not.toHaveBeenCalled();
+  expect(await chunkBoosts("test", "15")).toEqual(new Map([["15:0", 0.25]]));
+  expect(await chunkBoosts("test", "15")).toEqual(new Map());
 });
 it("ignores blocked IDs and unexpected model results and fails back to lexical ranking", async () => {
   vi.stubEnv("LEGAL_SEMANTIC_SEARCH", "true");

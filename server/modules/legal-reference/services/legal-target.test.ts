@@ -99,6 +99,16 @@ it("returns ordered public text and isolates personal notes by both company and 
   const owner={companyCode:"A",userId:"u"};
   expect(await saveDocument(owner,"185659","riêng",true)).toBe(true);
   expect(await savedDocuments(owner)).toMatchObject([{note:"riêng",following:true,changed:false}]);
+  const collection = mongoose.connection.db!.collection("legalreferencedocuments");
+  const inserted = await collection.insertOne({companyCode:"@APIBOX:185659",sourceSystem:"apibox",
+    sourceDocumentId:"185659",currentVersionId:new mongoose.Types.ObjectId()});
+  try {
+    expect(await savedDocuments(owner)).toMatchObject([{changed:true}]);
+    expect(await saveDocument(owner,"185659","cũ",true,read?.revision)).toBe(false);
+    expect(await savedDocuments(owner)).toMatchObject([{changed:true,note:"riêng"}]);
+  } finally {
+    await collection.deleteOne({_id:inserted.insertedId});
+  }
   expect(await savedDocuments({...owner,userId:"v"})).toEqual([]);
   expect(await savedDocuments({...owner,companyCode:"B"})).toEqual([]);
 });

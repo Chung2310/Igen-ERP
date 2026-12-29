@@ -243,6 +243,8 @@ export async function startSeed(manual = false) {
 
 export type LegalTarget = { homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
+import { chunkBoosts } from "./legal-semantic";
+
 export async function seedMatches(query: string, date: Date, filters: { jurisdiction?: string; field?: string; authority?: string }, target: LegalTarget = {}) {
   if (!mongoose.connection.db || !await jobs().findOne({ _id: jobId, status: "completed" })) return [];
   const day = date.toISOString().slice(0, 10);
@@ -282,6 +284,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   const pending = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
     .find({ _id: { $in: ids }, $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
   for (const item of pending) hidden.add(String(item._id));
+  const boosts = await chunkBoosts(query, ids.length === 1 && !hidden.has(ids[0]) ? ids[0] : undefined);
   const vector = embedLegalText(query);
   return rows.flatMap(({ id, vector: buffer, _id, effectiveDate, expiryDate, jurisdiction, ...part }) => {
     if (hidden.has(id)) return [];
@@ -294,7 +297,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     const keywordScore = scoreLegalMatch(query, part.text, part.symbol + " " + part.title + " " + (part.article || ""));
     const embeddingScore = legalEmbeddingSimilarity(vector, Array.from(new Float32Array(Uint8Array.from(buffer).buffer)));
     const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
-    return score > 0 ? [{ ...part, effectiveDate, score, keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
+    return score > 0 ? [{ ...part, effectiveDate, score: score + (boosts.get(_id) ?? 0), keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
   });
 }
 

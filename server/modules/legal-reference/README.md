@@ -57,6 +57,29 @@ The assistant displays the grounded answer with a shared source table containing
 
 Conversation regression coverage: `server/assistant/legal-reference-conversation.test.ts` (mocked business HTTP and session storage; no live legal database or model calls).
 
+## Optional passage index and version alerts
+
+With the same Python environment and IGEN_E5_MODEL as the heading service, run
+`python tools/legal_chunks.py <extracted-snapshot> <private-output> --sample 120`
+for a small benchmark. Omit the sample option to index all 171 pages. Run only
+one writer per output directory. Restart the same command to reuse complete pages.
+A failed checksum requires restoring or rebuilding the affected page. Reserve at
+least 1.5 GB for the float16 vectors plus working space. E5 sees up to 128 tokens
+per passage. Keep the index outside the repository and web root.
+
+After completion, mount the output read-only into the Python service, set
+IGEN_E5_CHUNKS to that directory and restart the service. Only the full index
+for the matching model is accepted. With LEGAL_SEMANTIC_SEARCH enabled, the ERP
+requests a small ranking bonus for eligible single-document ZIP results. This
+cannot add sources or replace live APIBox results. It does not run a global
+nearest-neighbour search. Leave IGEN_E5_CHUNKS unset for headings only.
+Run `python tools/test_legal_chunks.py` for restart and integrity checks.
+
+The open legal module refreshes saved items every minute while visible and
+when the tab becomes visible. Saving records the current revision as reviewed.
+The comparison lists textual differences by article label across two published
+versions. Version dates do not establish separate effective dates for articles.
+
 ## APIBox references
 
 - [Search](https://apibox.io.vn/vi/docs/vn-law-search/)

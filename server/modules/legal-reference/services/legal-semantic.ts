@@ -1,3 +1,29 @@
+export async function chunkBoosts(query: string, id?: string) {
+  const boosts = new Map<string, number>();
+  if (process.env.LEGAL_SEMANTIC_SEARCH !== "true" || !id || !/^\d+$/.test(id) || query.length > 500) return boosts;
+  try {
+    const response = await fetch("http://127.0.0.1:18345/chunks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, id }),
+      redirect: "error",
+      signal: AbortSignal.timeout(1200),
+    });
+    if (!response.ok) return boosts;
+    const rows: unknown = await response.json();
+    if (!Array.isArray(rows)) return boosts;
+    for (const row of rows.slice(0, 40)) {
+      if (!Array.isArray(row)) continue;
+      const [index, score] = row;
+      if (!Number.isSafeInteger(index) || index < 0 || !Number.isFinite(score) || score < 0.8 || score > 1.001) continue;
+      boosts.set(id + ":" + index, Math.min(0.25, (score - 0.8) * 2));
+    }
+  } catch {
+    // The optional index may still be building.
+  }
+  return boosts;
+}
+
 type Ranked = [string, string, number];
 
 export async function semanticHeadings(query: string, allowed: Set<string>): Promise<Ranked[]> {
