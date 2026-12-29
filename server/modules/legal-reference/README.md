@@ -79,6 +79,11 @@ The open legal module refreshes saved items every minute while visible and
 when the tab becomes visible. Saving records the current revision as reviewed.
 The comparison lists textual differences by article label across two published
 versions. Version dates do not establish separate effective dates for articles.
+The article timeline follows supersedesVersionId from the published current
+revision. Rejected revisions can also carry the superseded status and must
+never be inferred from lifecycleStatus alone. Only linked, indexed revisions
+with non-overlapping dates participate in reading, comparisons and retrieval.
+Missing text in a prior edition is presented as missing, not as repeal.
 
 ## APIBox references
 

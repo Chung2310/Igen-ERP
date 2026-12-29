@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
+import { publishedChain } from "./legal-history";
 import mongoose from "mongoose";
 import { LegalChunkModel, LegalDocumentModel, LegalVersionModel } from "../models/legal-reference.model";
 import { sharedCatalog, loadReviewed } from "./legal-seed";
 import { researchIndex } from "./legal-research";
 
 type Fragment = { article?: string; chapter?: string; clause?: string; point?: string; text: string };
-export async function readPublished(id: string, version?: number) {
+async function publication(id: string) {
   const { rows } = await sharedCatalog();
   const document = rows.find((r) => r.id === id);
   if (!document) return;
@@ -16,28 +17,53 @@ export async function readPublished(id: string, version?: number) {
     .findOne({ _id: id, $or: [{ pending: true }, { excluded: true }] });
   if (blocked) return;
   const live = await LegalDocumentModel.findOne({ companyCode, sourceSystem: "apibox", sourceDocumentId: id }).lean();
+  const candidates = live?.currentVersionId ? await LegalVersionModel.find({
+    companyCode,
+    documentId: live._id,
+    extractionStatus: "indexed",
+    lifecycleStatus: { $in: ["current", "superseded"] },
+  }).select("_id companyCode documentId versionNumber effectiveFrom effectiveTo lifecycleStatus extractionStatus supersedesVersionId").lean() : [];
+  const history = live ? publishedChain(live, new Map(candidates.map((v) => [String(v._id), v]))) : [];
+  if (live && !history.length) return;
+  return { document, live, history, companyCode, db, rows };
+}
+
+export async function articleHistory(id: string, article: string) {
+  const source = await publication(id);
+  if (!source?.live || !article || article.length > 150) return;
+  const { live, history, companyCode } = source;
+  const chunks = await LegalChunkModel.find({
+    companyCode, documentId: live._id, versionId: { $in: history.map((v) => v._id) }, publicApiBoxId: id, article,
+  }).select("versionId clause point text").sort({ chunkIndex: 1 }).limit(5001).maxTimeMS(4000).lean();
+  if (!chunks.length || chunks.length > 5000) return;
+  const parts = new Map<string, string[]>();
+  for (const part of chunks) {
+    const key = String(part.versionId);
+    if (!parts.has(key)) parts.set(key, []);
+    parts.get(key)!.push(JSON.stringify([part.clause, part.point, part.text]));
+  }
+  let previous: string | undefined;
+  return history.slice().reverse().map((v) => {
+    const text = parts.get(String(v._id))?.join("\n");
+    const state = !text ? "missing" : !previous ? "present" : text === previous ? "same" : "changed";
+    previous = text;
+    return { number: v.versionNumber, from: v.effectiveFrom, to: v.effectiveTo, state };
+  });
+}
+
+export async function readPublished(id: string, version?: number) {
+  const source = await publication(id);
+  if (!source) return;
+  const { document, live, history, companyCode, db, rows } = source;
   let parts: Fragment[] = [];
   let versions: { number: number; from?: Date; to?: Date; current: boolean }[] = [];
   let current = 1;
   const projection = { article: 1, chapter: 1, clause: 1, point: 1, text: 1, _id: 0 };
   if (live) {
-    if (!live.currentVersionId) return;
-    const history = await LegalVersionModel.find({
-      companyCode,
-      documentId: live._id,
-      extractionStatus: "indexed",
-      $or: [
-        { _id: live.currentVersionId, lifecycleStatus: "current" },
-        { lifecycleStatus: "superseded", effectiveTo: { $ne: null } },
-      ],
-    })
-      .select("_id versionNumber effectiveFrom effectiveTo lifecycleStatus")
-      .sort({ versionNumber: -1 })
-      .lean();
     const selected = history.find((v) =>
       version === undefined ? String(v._id) === String(live.currentVersionId) : v.versionNumber === version,
     );
-    if (!selected || !history.some((v) => String(v._id) === String(live.currentVersionId))) return;
+    if (!selected) return;
     versions = history.map((v) => ({
       number: v.versionNumber,
       from: v.effectiveFrom,
@@ -56,6 +82,7 @@ export async function readPublished(id: string, version?: number) {
       .limit(5001)
       .lean();
   } else if (id === "139264") {
+    if (version !== undefined && version !== 1) return;
     parts = await loadReviewed();
   } else {
     if (version !== undefined && version !== 1) return;

@@ -1,4 +1,4 @@
-import { savedDocuments, saveDocument, readPublished } from "./legal-reader";
+import { articleHistory, savedDocuments, saveDocument, readPublished } from "./legal-reader";
 import { parseReference, resolveReference } from "./legal-target";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -144,6 +144,44 @@ it("ranks the regional wage table from the central APIBox update and ignores the
     expect(hits.every(hit => hit.sourceUrl === sourceUrl)).toBe(true);
   }
   expect(await findLegalMatches("Lương tối thiểu vùng I", date, { jurisdiction: "local" })).toEqual([]);
+
+  const accepted = new mongoose.Types.ObjectId();
+  const rejected = new mongoose.Types.ObjectId();
+  const versions = db.collection("legalreferenceversions");
+  await versions.updateOne({ _id: versionId }, { $set: { versionNumber: 3, supersedesVersionId: accepted } });
+  const old = { companyCode, documentId, extractionStatus: "indexed", lifecycleStatus: "superseded",
+    effectiveFrom: new Date("2025-01-01"), effectiveTo: new Date("2025-12-31T23:59:59.999Z") };
+  await versions.insertMany([
+    { ...old, _id: accepted, versionNumber: 1 },
+    { ...old, _id: rejected, versionNumber: 2 },
+  ]);
+  const past = { ...base, article: "Điều 3", clause: "1", chunkIndex: 0, effectiveFrom: old.effectiveFrom };
+  await db.collection("legalreferencechunks").insertMany([
+    { ...past, versionId: accepted, text: "Mức lương tối thiểu vùng I bản trước" },
+    { ...past, versionId: rejected, text: "Mức lương tối thiểu vùng I đã từ chối" },
+  ]);
+  expect((await readPublished("183939"))?.versions.map((v) => v.number)).toEqual([3, 1]);
+  expect(await readPublished("183939", 2)).toBeUndefined();
+  expect(await articleHistory("183939", "Điều 3")).toMatchObject([
+    { number: 1, state: "present" }, { number: 3, state: "changed" },
+  ]);
+  expect(await articleHistory("183939", "Điều 1")).toMatchObject([
+    { number: 1, state: "missing" }, { number: 3, state: "present" },
+  ]);
+  expect(await articleHistory("183939", "Điều 999")).toBeUndefined();
+  const historical = await findLegalMatches("Điều 3 Nghị định 293/2025/NĐ-CP", new Date("2025-12-01"), {});
+  expect(historical.map((m) => m.text)).toEqual(["Mức lương tối thiểu vùng I bản trước"]);
+  const queue = db.collection<{ _id: string; pending: boolean; excluded?: boolean }>("legal_daily_queue");
+  await queue.insertOne({ _id: "183939", pending: true });
+  try {
+    expect(await articleHistory("183939", "Điều 3")).toBeUndefined();
+    expect(await findLegalMatches("Mức lương tối thiểu vùng I", date, {})).toEqual([]);
+    await queue.updateOne({ _id: "183939" }, { $set: { pending: false, excluded: true } });
+    expect(await readPublished("183939")).toBeUndefined();
+    expect(await findLegalMatches("Mức lương tối thiểu vùng I", date, {})).toEqual([]);
+  } finally {
+    await queue.deleteOne({ _id: "183939" });
+  }
 });
 
 it("keeps general civil questions on the relevant article and respects explicit references", async () => {

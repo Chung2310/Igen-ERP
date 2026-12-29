@@ -51,11 +51,21 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export type Saved = {documentId:string;document?:LegalDocument;note:string;following:boolean;changed:boolean};
+export type ArticleVersion = {
+  number: number;
+  from?: string;
+  to?: string;
+  state: "present" | "missing" | "same" | "changed";
+};
 export type Reading = {revision:string;document:LegalDocument;parts:Pick<LegalSearchMatch,"article"|"clause"|"chapter"|"point"|"text">[];
   versions:{number:number;from?:string;to?:string;current:boolean}[];related:{id:string;relation:string;title:string}[];
   current:number;snapshot:boolean};
 const base="/api/v1/legal-reference";
 export const legalReferenceService = {
+  history: (id: string, article: string, signal: AbortSignal) => requestJson<ArticleVersion[]>(
+    base + "/read/" + encodeURIComponent(id) + "/history?" + new URLSearchParams({ article }),
+    { signal, cache: "no-store" },
+  ),
   read:(id:string,signal:AbortSignal,version="")=>requestJson<Reading>(base+"/read/"+encodeURIComponent(id)+(version?"?version="+encodeURIComponent(version):""),{signal}),
   saved:(signal:AbortSignal)=>requestJson<Saved[]>(base+"/saved",{signal,cache:"no-store"}),
   save:(id:string,note:string,following:boolean,revision:string)=>requestJson(base+"/saved/"+encodeURIComponent(id),{method:"PUT",body:JSON.stringify({note,following,revision})}),

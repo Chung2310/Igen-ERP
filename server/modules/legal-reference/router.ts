@@ -1,10 +1,11 @@
-import { readPublished, savedDocuments, saveDocument } from "./services/legal-reader";
+import { publishedChain } from "./services/legal-history";
+import { articleHistory, readPublished, savedDocuments, saveDocument } from "./services/legal-reader";
 import { formatAssistantTemporalValue } from "../../../src/shared/assistant-date";
 import { checkLegalAnswer, scopeExcerpt } from "./services/legal-claims";
 import { headingTarget, subjectScope, normalizeLegal } from "./services/legal-research";
 import { eligible, codeTopic, naturalTarget, naturalRelevance } from "./services/legal-natural";
 import { parseReference, resolveReference } from "./services/legal-target";
-import { seedMatches, sharedCatalog } from "./services/legal-seed";
+import { blockedSourceIds, seedMatches, sharedCatalog } from "./services/legal-seed";
 import { ERP_LLM_MODEL } from "../../../shared/llm-model";
 import { Router, type Response } from "express";
 import { requirePermission, type AuthenticatedRequest } from "../../middleware/auth";
@@ -52,6 +53,18 @@ legalReferenceRouter.get("/documents", readPermission as never, async (request, 
     const offset = Math.max(0, Math.floor(Number(request.query.offset) || 0));
     return response.json({ documents: matches.slice(offset, offset + 50), total: matches.length });
   } catch (error) { return fail(response, error, "Không thể tải danh mục dùng chung."); }
+});
+
+legalReferenceRouter.get("/read/:id/history", readPermission as never, async (req, res) => {
+  try {
+    userScope(req as AuthenticatedRequest);
+    res.setHeader("Cache-Control", "no-store");
+    const article = typeof req.query.article === "string" ? req.query.article.trim() : "";
+    const history = await articleHistory(req.params.id, article);
+    return history ? res.json(history) : res.status(404).json({ message: "Chưa có lịch sử cho điều này." });
+  } catch (error) {
+    return fail(res, error, "Không thể đọc lịch sử của điều này.");
+  }
 });
 
 legalReferenceRouter.get("/read/:id", readPermission as never, async (req,res)=>{
@@ -148,13 +161,16 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
   if (filters.field) docQuery.field = { $regex: escapeRegexLiteral(filters.field.slice(0, 80)), $options: "i" };
   if (filters.authority) docQuery.issuingAuthority = { $regex: escapeRegexLiteral(filters.authority.slice(0, 100)), $options: "i" };
   const documents = await LegalDocumentModel.find(docQuery).select("_id companyCode sourceSystem sourceDocumentId symbol title issuingAuthority sourceUrl field status effectiveDate currentVersionId").lean();
-  const usableDocuments = documents.filter((document) => Boolean(document.currentVersionId));
+  const blocked = await blockedSourceIds(documents.flatMap((doc) => doc.sourceDocumentId ? [doc.sourceDocumentId] : []));
+  const usableDocuments = documents.filter((doc) => doc.currentVersionId && doc.sourceDocumentId && !blocked.has(doc.sourceDocumentId));
   const versions = await LegalVersionModel.find({
-    _id: { $in: chunks.map(chunk => chunk.versionId) },
+    extractionStatus: "indexed",
     documentId: { $in: usableDocuments.map((document) => document._id) },
     lifecycleStatus: { $in: ["current", "superseded"] },
-  }).select("_id companyCode documentId versionNumber effectiveFrom effectiveTo lifecycleStatus extractionStatus").lean();
-  const versionMap = new Map(versions.map((version) => [String(version._id), version]));
+  }).select("_id companyCode documentId versionNumber effectiveFrom effectiveTo lifecycleStatus extractionStatus supersedesVersionId").lean();
+  const candidates = new Map(versions.map((version) => [String(version._id), version]));
+  const versionMap = new Map(usableDocuments.flatMap((doc) => publishedChain(doc, candidates))
+    .map((version) => [String(version._id), version]));
   const documentMap = new Map(usableDocuments.map((document) => [String(document._id), document]));
   const queryEmbedding = embedLegalText(queryText);
   const seen = new Set<string>();

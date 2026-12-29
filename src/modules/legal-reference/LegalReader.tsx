@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { legalReferenceService as api, type Reading, type Saved } from "./legalReferenceService";
+import { legalReferenceService as api, type ArticleVersion, type Reading, type Saved } from "./legalReferenceService";
 import { cn } from "../student-management/lib/utils";
 import { StyledSelect } from "../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
@@ -78,6 +78,71 @@ export function SavedLibrary({ open, library }: { open: (id: string) => void; li
   );
 }
 
+const historyLabels = {
+  present: "Có nội dung",
+  missing: "Không tìm thấy trong bản này",
+  same: "Giống bản liền trước",
+  changed: "Khác bản liền trước",
+};
+
+function ArticleHistory({ id, article, data, compare }: {
+  id: string;
+  article: string;
+  data: Reading;
+  compare: (value: string) => void;
+}) {
+  const [expanded, expand] = useState(false);
+  const [history, setHistory] = useState<ArticleVersion[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!expanded || history) return;
+    const c = new AbortController();
+    setFailed(false);
+    api.history(id, article, c.signal).then((rows) => {
+      if (c.signal.aborted) return;
+      if (!rows.length || rows[rows.length - 1].number !== data.current) setFailed(true);
+      else setHistory(rows);
+    }).catch(() => {
+      if (!c.signal.aborted) setFailed(true);
+    });
+    return () => c.abort();
+  }, [expanded, id, article, history, data.current]);
+  return (
+    <details onToggle={(event) => expand(event.currentTarget.open)} className="space-y-2 text-sm">
+      <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-primary">
+        Lịch sử {article}
+      </summary>
+      <p className="text-pretty text-on-surface-variant">
+        Các mốc dưới đây thuộc phiên bản văn bản. Chưa xác nhận hiệu lực riêng của {article}.
+      </p>
+      {failed ? (
+        <p role="alert">Không thể tải lịch sử. Hãy mở lại văn bản để cập nhật.</p>
+      ) : !history ? (
+        <p role="status">Đang tải lịch sử…</p>
+      ) : (
+        <ol className="space-y-2 tabular-nums">
+          {history.map((row) => (
+            <li key={row.number} className="flex flex-wrap items-center gap-2">
+              <span>Bản {row.number} · Từ {dateLabel(row.from)}{row.to && " đến " + endLabel(row.to)}</span>
+              <span>{historyLabels[row.state]}</span>
+              {row.number !== data.current && (
+                <button className={button} onClick={() => compare(String(row.number))}>
+                  Đối chiếu bản {row.number}
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
+  );
+}
+
+// Review closes an earlier version one millisecond before the next UTC calendar day.
+function endLabel(value: string) {
+  return dateLabel(value.endsWith("T23:59:59.999Z") ? value.slice(0, 10) : value);
+}
+
 function compareArticles(data: Reading, prior: Reading) {
   function group(value: Reading) {
     const result = new Map<string, string[]>();
@@ -153,7 +218,10 @@ export function Reader({
         if (!c.signal.aborted) setPrior(v);
       })
       .catch(() => {
-        if (!c.signal.aborted) setError("Không thể tải phiên bản đã chọn.");
+        if (!c.signal.aborted) {
+          setCompare("");
+          setError("Không thể tải phiên bản đã chọn. Hãy chọn lại để thử lần nữa.");
+        }
       });
     return () => c.abort();
   }, [compare, id]);
@@ -178,6 +246,12 @@ export function Reader({
   const active = labels.includes(article) ? article : labels[0];
   const current = data ? articleText(data, active) : "";
   const old = prior ? articleText(prior, active) : "";
+  function chooseComparison(value: string) {
+    if (value === compare) return;
+    setError("");
+    setPrior(undefined);
+    setCompare(value);
+  }
   const doc = data?.document;
   const changes = data && prior ? compareArticles(data, prior) : new Map<string, string>();
   return (
@@ -221,11 +295,7 @@ export function Reader({
                 appearance="erp"
                 ariaLabel="So sánh phiên bản"
                 value={compare}
-                onChange={(value) => {
-                  setError("");
-                  setPrior(undefined);
-                  setCompare(value);
-                }}
+                onChange={chooseComparison}
                 options={[
                   { value: "", label: "Chọn bản đối chiếu" },
                   ...data.versions
@@ -243,7 +313,7 @@ export function Reader({
                 Cần kiểm tra hiệu lực riêng của từng điều tại nguồn gốc.
               </p>
               {data.versions.filter((v) => v.current || v.number === prior.current).map((v) => (
-                <p key={v.number}>Bản {v.number} · Từ {dateLabel(v.from)}{v.to && " đến " + dateLabel(v.to)}</p>
+                <p key={v.number}>Bản {v.number} · Từ {dateLabel(v.from)}{v.to && " đến " + endLabel(v.to)}</p>
               ))}
               {changes.size > 0 && (
                 <StyledSelect appearance="erp" ariaLabel="Chuyển đến mục có thay đổi"
@@ -292,6 +362,9 @@ export function Reader({
                 <h3 aria-live="polite" className="text-balance font-semibold">
                   {active}
                 </h3>
+                {data.versions.length > 1 && active !== "Nội dung" && (
+                  <ArticleHistory key={active} id={id} article={active} data={data} compare={chooseComparison} />
+                )}
                 {prior && (
                   <p role="status">
                     {changes.get(active) ?? "Hai bản giống nhau ở mục này."}
