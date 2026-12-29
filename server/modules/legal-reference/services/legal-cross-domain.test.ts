@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { findLegalMatches, legalAnswerSources } from "../router";
 import { sharedCatalog } from "./legal-seed";
 import { researchIndex } from "./legal-research";
+import { balanceSubjects, pairedTarget } from "./legal-paired";
 import { naturalTarget } from "./legal-natural";
 import { parseReference, resolveReference } from "./legal-target";
 
@@ -71,6 +72,37 @@ beforeAll(async () => {
 afterAll(async () => {
   await mongoose.disconnect();
   await mongo?.stop();
+});
+
+it.each([
+  ["quy định mới về tạm trú và thường trú", "68/2020/QH14", ["Điều 20","Điều 27","Điều 22","Điều 28"]],
+  ["quy định về thường trú và tạm trú", "68/2020/QH14", ["Điều 20","Điều 27"]],
+  ["quy định mới về đăng ký khai sinh và khai tử", "60/2014/QH13", ["Điều 16","Điều 34"]],
+  ["quyền và nghĩa vụ của người tiêu dùng", "19/2023/QH15", ["Điều 4","Điều 5"]],
+])("keeps both subjects in evidence for %s", async (query, symbol, articles) => {
+  const evidence = legalAnswerSources(query, await findLegalMatches(query, new Date("2026-12-29"), {}));
+  const selected = evidence.filter(m => m.symbol === symbol).map(m => m.article);
+  expect(selected).toEqual(expect.arrayContaining(articles));
+  expect(evidence.every(m => m.issuingAuthority === "Quốc hội")).toBe(true);
+});
+
+it("requires both topics and checks the amending law is eligible", async () => {
+  const query = "quy định mới về tạm trú và thường trú";
+  const titles = new Map([["146648", "Luật Cư trú số 68/2020/QH14"]]);
+  expect((await pairedTarget(query, titles))?.amendment).toBeUndefined();
+  expect(await pairedTarget(query + " tại Vĩnh Long", titles)).toBeUndefined();
+  expect(await pairedTarget(query + " cho người nước ngoài", titles)).toBeUndefined();
+  titles.set("185923", "Luật sửa đổi, bổ sung");
+  const pair = (await pairedTarget(query, titles))!;
+  expect(pair.amendment).toEqual({ id: "185923", article: "Điều 4" });
+  const part = (article: string, clause: string, text: string, point = "") =>
+    ({ article, clause, point, text, score: 1, symbol: "sample" });
+  const base = [part("Điều 20", "1", "A"), part("Điều 20", "2", "old"), part("Điều 27", "1", "B")];
+  const changes = [part("Điều 4", "4", "Sửa đổi, bổ sung một số khoản của Điều 20 như sau:"),
+    part("Điều 4", "4", "Sửa đổi, bổ sung khoản 2 như sau: mới", "a")];
+  expect(balanceSubjects(pair, base, changes).map(m => m.text)).toEqual(["B","A", ...changes.map(m => m.text)]);
+  expect(balanceSubjects(pair, base.slice(0, 2), changes)).toEqual([]);
+  expect(balanceSubjects(pair, base, []).map(m => m.text)).toContain("old");
 });
 
 it("includes all eleven short clauses and excludes nearby articles for a natural list question", async () => {

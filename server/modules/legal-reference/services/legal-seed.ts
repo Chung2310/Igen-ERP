@@ -242,7 +242,7 @@ export async function startSeed(manual = false) {
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
 
-export type LegalTarget = { listArticle?: boolean; ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
+export type LegalTarget = { checkSources?: boolean; listArticle?: boolean; ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
 import { chunkBoosts } from "./legal-semantic";
 
