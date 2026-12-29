@@ -84,7 +84,7 @@ it("keeps a short conclusion attached to its cited exception and separates perso
   expect(JSON.parse(String(model.mock.calls[1][0].messages[1].content)).checks).toHaveLength(1);
 });
 
-it("uses Sol for the initial answer and verification, then the prior policy for regeneration", async () => {
+it("uses Luna for the initial answer and verification, then the prior policy for regeneration", async () => {
   lookup.mockResolvedValueOnce([temp]);
   model.mockResolvedValueOnce({text:"Nội dung đăng ký tạm trú [1]."})
     .mockResolvedValueOnce(review(["unsupported"]))
@@ -93,8 +93,8 @@ it("uses Sol for the initial answer and verification, then the prior policy for 
   await answer("Tôi có đủ điều kiện đăng ký tạm trú không?");
   expect(model.mock.calls[2][0].messages[1].content).toContain("banNhapChuaXacMinh");
   expect(model.mock.calls.map(([p]) => [p.model, p.modelPolicy, p.allowFallback])).toEqual([
-    ["openai/gpt-6-sol", "legal-reference", undefined],
-    ["openai/gpt-6-sol", "legal-reference", false],
+    ["openai/gpt-6-luna", "legal-reference", undefined],
+    ["openai/gpt-6-luna", "legal-reference", false],
     ["openai/gpt-6-luna", undefined, undefined],
     ["openai/gpt-6-luna", undefined, false],
   ]);

@@ -49,26 +49,26 @@ it("pins language calls to GPT-6 Luna despite legacy primary/fallback model sett
   expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).not.toHaveProperty("temperature");
 });
 
-it("only replaces the first model for legal chat and keeps the remaining provider batches", async () => {
+it("starts legal chat with Luna and keeps the remaining provider batches", async () => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-key");
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response("busy", {status:503}))
     .mockResolvedValueOnce(Response.json({choices:[{message:{content:"ok"}}]}));
   vi.stubGlobal("fetch", fetchMock);
   await openrouterChat({model:"ignored", modelPolicy:"legal-reference", messages:[{role:"user",content:"fixture"}]});
   const models = fetchMock.mock.calls.flatMap(([,init]) => JSON.parse(init.body).models);
-  expect(models).toEqual(["openai/gpt-6-sol", ...ERP_LLM_FALLBACK_MODELS.slice(0,5)]);
+  expect(models).toEqual(["openai/gpt-6-luna", ...ERP_LLM_FALLBACK_MODELS.slice(0,5)]);
 });
 
-it("uses Sol for a legal check without enabling fallback or changing the next assistant call", async () => {
+it("uses Luna for a legal check without enabling fallback or changing the next assistant call", async () => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-key");
   const fetchMock = vi.fn().mockImplementation(async () => Response.json({choices:[{message:{content:"ok"}}]}));
   vi.stubGlobal("fetch", fetchMock);
   const params = {model:ERP_LLM_MODEL,allowFallback:false,jsonMode:true,messages:[{role:"user" as const,content:"fixture"}]};
-  await withAiUsage({ companyCode:"IGEN",assistantModel:ERP_LLM_MODEL },async()=>{
+  await withAiUsage({ companyCode:"IGEN",assistantModel:"openai/gpt-6-sol" },async()=>{
     await openrouterChat({...params,modelPolicy:"legal-reference"});
     await openrouterChat(params);
   });
-  expect(fetchMock.mock.calls.map(([,init])=>JSON.parse(init.body).model)).toEqual(["openai/gpt-6-sol",ERP_LLM_MODEL]);
+  expect(fetchMock.mock.calls.map(([,init])=>JSON.parse(init.body).model)).toEqual(["openai/gpt-6-luna","openai/gpt-6-sol"]);
 });
 
 it("keeps the previous assistant network backup when a legal primary fails", async () => {
@@ -81,7 +81,7 @@ it("keeps the previous assistant network backup when a legal primary fails", asy
     messages:[{role:"user",content:"fixture"}],
   }));
   const requests = fetchMock.mock.calls.map(([,init])=>JSON.parse(init.body));
-  expect(requests[0].models[0]).toBe("openai/gpt-6-sol");
+  expect(requests[0].models[0]).toBe("openai/gpt-6-luna");
   expect(requests[1].model).toBe("openai/gpt-6-sol");
 });
 
