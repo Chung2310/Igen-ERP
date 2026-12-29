@@ -27,9 +27,11 @@ Run `node --import tsx tools/legal-benchmark.mjs` after the index is ready. The 
 
 ## Optional review of legal statements
 
-Set `LEGAL_CLAIM_REVIEW=true` to ask the configured ERP text model to independently review each statement against its own cited sources. This uses the existing billing path. It can add one call per generation attempt, including one retry for a rejected answer. A missing or invalid verdict never releases the unverified draft. The source list remains available for manual review. With the switch off, deterministic citation and selected numeric checks still run per sentence.
+Questions that involve applying a rule, comparing subjects, penalties, procedures, conditions or changes use a second call to the configured ERP model by default. The review checks each cited statement and the overall answer against the question and retrieved evidence, including exceptions. A missing material fact requires a conditional answer and a focused follow-up question. This review is automated and can still make mistakes.
 
-Both options default to off. The semantic service indexes article headings of selected laws only. It does not encode all paragraphs or automatically include later releases.
+Set `LEGAL_CLAIM_REVIEW=true` to extend statement review to simple lookups. This uses the existing billing path. It can add one call per generation attempt, including one retry for a rejected answer. A missing or invalid verdict never releases the unverified draft. The source list remains available for manual review. With the switch off, deterministic citation and selected numeric checks still run per sentence.
+
+The optional switches default to off. The default semantic index covers article headings of selected laws. Passage retrieval requires the additional setup below.
 
 ## Shared catalog
 

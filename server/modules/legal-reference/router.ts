@@ -8,6 +8,7 @@ import { verifiedAuthority } from "./services/legal-authority";
 import { publishedChain } from "./services/legal-history";
 import { articleHistory, readPublished, savedDocuments, saveDocument } from "./services/legal-reader";
 import { formatAssistantTemporalValue } from "../../../src/shared/assistant-date";
+import { analysisFor, guidance } from "./services/legal-analysis";
 import { checkLegalAnswer, scopeExcerpt } from "./services/legal-claims";
 import { asksForList, headingTarget, subjectScope, normalizeLegal } from "./services/legal-research";
 import { eligible, codeTopic, naturalTarget, naturalRelevance } from "./services/legal-natural";
@@ -261,7 +262,8 @@ async function retrieve(queryText: string, asOf: Date, filters: LegalSearchFilte
 }
 
 function parseSearchInput(body: Record<string, unknown>) {
-  const query = String(body.query || "").trim().slice(0, 500);
+  const query = String(body.query || "").trim();
+  if (query.length > 3000) throw Object.assign(new Error("Câu hỏi và thông tin bổ sung vượt 3.000 ký tự. Vui lòng rút gọn, giữ các điều kiện quan trọng."), {status: 400});
   const asOfText = String(body.asOf || "");
   const asOf = asOfText ? new Date(asOfText) : new Date();
   return { query, asOf, filters: { jurisdiction: String(body.jurisdiction || ""), field: String(body.field || "").trim(), authority: String(body.authority || "").trim() } };
@@ -373,22 +375,28 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (!sources.length) response.locals.legalOutcome = "empty";
     if (!sources.length) return response.json({ query, asOf: asOf.toISOString(), answer: "Kho văn bản chưa có đoạn đã được xác nhận phù hợp với câu hỏi tại ngày đã chọn.", sources });
     const context = legalAnswerContext(sources);
+    const analysis = await analysisFor(query);
+    const [system, input] = legalAnswerMessages(query, context);
     const generate = (retry = false) => openrouterChat({
       model: ERP_LLM_MODEL,
       temperature: 0.1,
       maxTokens: 1200,
-      messages: legalAnswerMessages(query, context + (retry ? "\n\nHãy kiểm tra lại số liệu và dùng đúng các mã nguồn trong ngoặc vuông cho từng nhận định." : "")),
+      messages: [
+        { ...system, content: [system.content, guidance(analysis), retry ?
+          "Kiểm tra lại căn cứ, từng ý hỏi, số liệu, điều kiện và ngoại lệ. Nếu thiếu dữ kiện, chỉ kết luận có điều kiện và hỏi thông tin còn thiếu. Không suy diễn." : ""].filter(Boolean).join(" ") },
+        input,
+      ],
     });
     let result = await generate();
-    const check = (text:string) => checkLegalAnswer(text, sources).catch(() => null);
+    const check = (text:string) => checkLegalAnswer(text, sources, analysis).catch(() => null);
     let used = await check(result.text);
-    if (used && !used.length && !scopeExcerpt(query, sources)) {
+    if (used && !used.length && (analysis || !scopeExcerpt(query, sources))) {
       result = await generate(true);
       used = await check(result.text) ?? [];
     }
     if (!used?.length) {
       response.locals.legalOutcome = "unverified";
-      const excerpt = scopeExcerpt(query, sources);
+      const excerpt = analysis ? undefined : scopeExcerpt(query, sources);
       if (excerpt) {
         const attribution = excerpt.source.snapshot ? "\nBản trích 23/07/2026 · Vietnamese Legal Documents, Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents)." : "";
         return response.json({query, asOf:asOf.toISOString(), sources:[excerpt.source], answer:excerpt.answer+attribution});
@@ -398,7 +406,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         if (!names.has(source.sourceUrl)) names.set(source.sourceUrl, source.title + " " + source.citation);
       }
       return response.json({query, asOf:asOf.toISOString(), sources,
-        answer:"Chưa xác minh được kết luận. Văn bản tìm thấy để đối chiếu:\n" + [...names.values()].join("\n")});
+        answer:(analysis ? "Chưa xác minh được cách áp dụng các quy định cho câu hỏi này. Bạn có thể đối chiếu các văn bản sau.\n" : "Chưa xác minh được kết luận. Văn bản tìm thấy để đối chiếu:\n") + [...names.values()].join("\n")});
     }
     sources = used;
     return response.json({ query, asOf: asOf.toISOString(), answer: result.text + (sources.some(s => s.snapshot) ? "\n\nCó sử dụng bản trích ngày 23/07/2026 từ Vietnamese Legal Documents của Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents). Cần kiểm tra các sửa đổi và hiệu lực sau ngày này." : ""), sources });
