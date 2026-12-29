@@ -54,6 +54,14 @@ it("distinguishes the requested action from a background role and related proced
   expect(await headingTarget("Hồ sơ gia hạn tạm trú", new Set())).toBeUndefined();
 });
 
+it("keeps the requested registration separate from an existing registration at another address", async () => {
+  const allowed = new Set(["146648"]);
+  const q = "Em thuê trọ ngoài xã nơi đăng ký thường trú nhưng chưa biết sẽ ở bao lâu, cần đăng ký tạm trú ngay ko?";
+  expect((await headingTarget(q, allowed))?.articles).toEqual(["Điều 27"]);
+  const reverse = "Tôi ở ngoài nơi đăng ký tạm trú, muốn đăng ký thường trú thì cần điều kiện gì?";
+  expect((await headingTarget(reverse, allowed))?.articles[0]).toBe("Điều 20");
+});
+
 it("prefers national titles on ties while preserving explicit local filters", () => {
   const shared = { title: "Luật Giáo dục", status: "effective", field: "", effectiveDate: "2020-01-01", issuingAuthority: "" };
   const local = { ...shared, title: "Kế hoạch giáo dục", jurisdiction: "local", id: "1" };

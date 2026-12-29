@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { articleExcerpts, scopeExcerpt, reviewLegalAnswer, checkLegalAnswer, acceptsReview, segmentAnswer } from "./legal-claims";
+import { durationClarification, articleExcerpts, scopeExcerpt, reviewLegalAnswer, checkLegalAnswer, acceptsReview, segmentAnswer } from "./legal-claims";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { chunkBoosts, semanticHeadings, fuseHeadings } from "./legal-semantic";
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
@@ -63,6 +63,18 @@ it("allows repeated references in clarification questions, never new numbers",()
   expect(acceptsReview(review,[first,"Bạn có thuộc diện tại Điều 2 không?"])).toBe(false);
   expect(acceptsReview(review,[first,"Bạn đã ở 30 ngày chưa?"])).toBe(false);
 });
+it("does not assume a threshold for another action, duration, law or an omitted exception", () => {
+  const row = { ...one, sourceUrl: "https://example.org/a", article: "Điều 1",
+    text: "Người tham gia từ 10 ngày trở lên thì phải đăng ký hoạt động." };
+  const q = "Chưa biết sẽ tham gia bao lâu, có phải đăng ký hoạt động ngay không?";
+  expect(durationClarification(q, [row])?.answer).toContain("10 ngày");
+  expect(durationClarification(q.replace("đăng ký", "chấm dứt"), [row])).toBeUndefined();
+  expect(durationClarification(q + " Tôi đã tham gia 3 ngày", [row])).toBeUndefined();
+  expect(durationClarification(q, [row, { ...row, text: "Từ 20 ngày trở lên." }])).toBeUndefined();
+  expect(durationClarification(q, [row, { ...row, article: "Điều 2" }])).toBeUndefined();
+  expect(durationClarification(q, [row, { ...row, text: "Trừ trường hợp sau:" }])).toBeUndefined();
+});
+
 it("quotes only complete excerpts with a traceable citation",()=>{
   const row={...one,sourceUrl:"https://example.org/doc",article:"Điều 1",text:"Nội dung điều khoản được dùng để kiểm tra liên kết và trích dẫn."};
   const result=articleExcerpts([{...row,text:row.text+":"},row,{...row,citation:"[2]"}]);

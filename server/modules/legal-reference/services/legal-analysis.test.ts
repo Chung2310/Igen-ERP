@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { amendmentFocus, analysisIssues, analysisAccepted, analysisFor, guidance } from "./legal-analysis";
 
 it.each([
+  ["Toi chua biet se lam viec bao lau, co phai dang ky khong?", "thời gian đã thực hiện"],
   ["Em ở nhà trọ, chủ nhà không cho đăng ký thì sao?", "điều kiện"],
   ["Làm vậy dc ko?", "ngoại lệ"],
   ["Tôi bị chấm dứt hợp đồng có đúng luật không?", "ngoại lệ"],

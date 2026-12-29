@@ -161,6 +161,29 @@ it("returns cited excerpts instead of a rejected draft when regeneration fails",
   expect(result.answer).not.toContain("Kết luận không có căn cứ.");
   expect(result.sources[0].citation).toBe("[1]");
 });
+it("quotes one directly matching threshold with its exception and asks for missing time without a model", async () => {
+  const rule = { ...temp, text: "Người tham gia từ 30 ngày trở lên thì phải thực hiện đăng ký hoạt động." };
+  const exception = { ...temp, text: "Không áp dụng cho người đang học tập." };
+  lookup.mockResolvedValueOnce([rule, exception]);
+  const result = await answer("Em chưa biết sẽ tham gia bao lâu, cần đăng ký hoạt động ngay không?");
+  expect(result.answer).toContain("“từ 30 ngày trở lên” [1]");
+  expect(result.answer).toContain(exception.text);
+  expect(result.answer).toContain("được bao lâu?");
+  expect(model).not.toHaveBeenCalled();
+});
+
+it("asks for elapsed time and quotes the rule when the planned duration is unknown and review fails", async () => {
+  const text = "Người tham gia từ 30 ngày trở lên phải đáp ứng các điều kiện sau đây.";
+  lookup.mockResolvedValueOnce([{ ...temp, text }]);
+  model.mockResolvedValueOnce({ text: "Bạn phải đăng ký ngay [1]." })
+    .mockRejectedValueOnce(Object.assign(Error("unavailable"), { status: 502 }));
+  const result = await answer("Em chưa biết mình sẽ tham gia bao lâu, có phải đăng ký ngay không?");
+  expect(result.answer).toContain("được bao lâu?");
+  expect(result.answer).toContain(text);
+  expect(result.answer).not.toContain("Bạn phải đăng ký ngay");
+  expect(result.sources).toHaveLength(1);
+});
+
 it("does not release an unverified conclusion on reviewer failure",async()=>{
   lookup.mockResolvedValueOnce([temp]);
   model.mockResolvedValueOnce({text:"Bạn đủ điều kiện [1]."}).mockRejectedValueOnce(Error("timeout"));

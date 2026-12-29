@@ -186,7 +186,12 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   const asksWhere = /\b(?:o dau|co quan nao|noi nao)\b/.test(expanded);
   const asksDuration = /\b(?:bao lau|may ngay|bao nhieu ngay)\b/.test(expanded);
   const cues = headingHints(last !== query.trim() ? spokenTerms(expandLegal(last)) : expanded);
-  const subject = expanded.replace(/\b(?:o dau|co quan nao|noi nao|bao lau|may ngay|bao nhieu ngay|lam sao|lam the nao|nhu the nao)\b/g, " ")
+  // A registration attached to a place of origin is background. Only
+  // discount it when a different action is explicitly requested later.
+  const rankingText = /\b(?:va|hay|hoac|so sanh|phan biet|ca hai|khac nhau|cau hoi tiep)\b/.test(expanded)
+    ? expanded
+    : expanded.replace(/\bnoi (?:da )?dang ky (tam|thuong) tru\b(?=.+\b(?:can|phai|muon|xin|duoc) dang ky (?!\1 )(?:tam|thuong) tru\b)/, " ");
+  const subject = rankingText.replace(/\b(?:o dau|co quan nao|noi nao|bao lau|may ngay|bao nhieu ngay|lam sao|lam the nao|nhu the nao)\b/g, " ")
     .replace(/\s+/g, " ").trim();
   // Context words can swamp a legal phrase in a conversational question.
   // Strip filler for ranking only. Keep the original query for analysis.

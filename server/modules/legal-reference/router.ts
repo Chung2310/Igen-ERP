@@ -13,7 +13,7 @@ import { formatAssistantTemporalValue } from "../../../src/shared/assistant-date
 import { analysisFor, guidance, amendmentFocus } from "./services/legal-analysis";
 import { verifiedAnswerKey, verifiedAnswer, rememberVerifiedAnswer } from "./services/legal-answer-cache";
 import { clarificationFor, situationGuidance } from "./services/legal-situation";
-import { articleExcerpts, reviewLegalAnswer, scopeExcerpt } from "./services/legal-claims";
+import { articleExcerpts, durationClarification, reviewLegalAnswer, scopeExcerpt } from "./services/legal-claims";
 import { asksForList, headingTarget, subjectScope, normalizeLegal } from "./services/legal-research";
 import { eligible, codeTopic, naturalTarget, naturalRelevance } from "./services/legal-natural";
 import { parseReference, resolveReference } from "./services/legal-target";
@@ -433,6 +433,14 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (!sources.length) return response.json({ query, asOf: asOf.toISOString(), answer: "Kho văn bản chưa có đoạn đã được xác nhận phù hợp với câu hỏi tại ngày đã chọn.", sources });
     const summary = await sourceSummary(query, sources).catch(() => undefined);
     if (summary) return response.json({ query, asOf: asOf.toISOString(), ...summary });
+    const sendExcerpts = (excerpts: {answer:string; sources:typeof sources}) => {
+      const notice = excerpts.sources.some(row => row.snapshot)
+        ? "\n\nBản trích 23/07/2026 · Vietnamese Legal Documents, Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents)."
+        : "";
+      return response.json({query, asOf:asOf.toISOString(), sources:excerpts.sources, answer:excerpts.answer + notice});
+    };
+    const clarificationWithSources = durationClarification(query, sources);
+    if (clarificationWithSources) return sendExcerpts(clarificationWithSources);
     const context = legalAnswerContext(sources);
     const analysis = await analysisFor(query);
     const [system, input] = legalAnswerMessages(query, context);
@@ -478,12 +486,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       const focused = sources.every(row => row[pairedEvidence]) ||
         sources.every(row => row.sourceUrl === sources[0].sourceUrl && row.article === sources[0].article);
       const excerpts = focused && articleExcerpts(sources, query);
-      if (excerpts) {
-        const notice = excerpts.sources.some(row => row.snapshot)
-          ? "\n\nBản trích 23/07/2026 · Vietnamese Legal Documents, Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents)."
-          : "";
-        return response.json({query, asOf:asOf.toISOString(), sources:excerpts.sources, answer:excerpts.answer + notice});
-      }
+      if (excerpts) return sendExcerpts(excerpts);
       const names = new Map<string, string>();
       for (const source of sources) {
         if (!names.has(source.sourceUrl)) names.set(source.sourceUrl, source.title + " " + source.citation);

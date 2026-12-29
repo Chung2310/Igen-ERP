@@ -7,10 +7,19 @@ export type LegalAnalysis = {
   tasks: string[];
 };
 
+export function durationUnknown(query: string) {
+  const text = normalizeLegal(query);
+  return /\b(?:chua biet|chua ro|chua xac dinh|khong biet chac|chua chac)\b(?: \w+){0,6} (?:bao lau|may ngay|bao nhieu (?:ngay|thang|tuan)|den khi nao)\b/.test(text)
+    && !/\b(?:cau hoi tiep|\d+ (?:ngay|tuan|thang|nam|gio))\b/.test(text);
+}
+
 export async function analysisFor(query: string): Promise<LegalAnalysis | undefined> {
   const text = normalizeLegal(query);
   const plan = await planLegalIntent(query);
   const tasks: string[] = [];
+  if (durationUnknown(query)) tasks.push(
+    "Người hỏi chưa biết thời lượng. Không giả định đã đạt ngưỡng. Nêu điều kiện áp dụng, hai trường hợp đạt và chưa đạt nếu nguồn cho phép, cùng ngoại lệ có thể thay đổi kết quả. Phân biệt ngưỡng thời lượng với hạn làm thủ tục. Nếu không có hạn cụ thể, nói rõ. Hỏi một dữ kiện có thể trả lời ngay như thời gian đã thực hiện, không yêu cầu nhắc lại dự định chưa biết.",
+  );
   const application =
     /\b(?:truong hop|neu|co duoc|co dc|co (?:can|phai)|(?:duoc|dc) (?:khong|ko|k)|khong duoc|dung luat|trai luat|hop phap|vi pham|xu ly|lam gi|lam sao|co quyen|du dieu kien|chiu trach nhiem|bi phat|mien|ngoai le|ngoai tru|tru khi|khong phai|bat buoc|duoc phep|khong can|cau hoi tiep|(?:toi|minh|em|nha em|ben em|cty|chung toi|cong ty toi|gia dinh toi) (?!hoi\b|muon biet\b|biet\b)(?=\w)|\d+ (?:tuoi|ngay|thang|nam|trieu|ty|met|tang|gio|tieng))\b/.test(
       text,
@@ -72,7 +81,7 @@ export function guidance(plan?: LegalAnalysis) {
   return [
     plain,
     ...plan.tasks,
-    "Với câu hỏi cụ thể, ưu tiên 2 đến 4 câu ngắn. Chỉ nêu các điều kiện và ngoại lệ có thể thay đổi kết quả người dùng hỏi. Bỏ các thủ tục, tình huống phát sinh sau đó nếu không được hỏi. Nếu nguồn đặt nhiều giới hạn đồng thời, ghi rõ từng ngưỡng và đơn vị trong cùng câu có căn cứ. Câu hỏi làm rõ đứng cuối, không thêm số liệu hay mã trích dẫn vào câu hỏi.",
+    "Với câu hỏi cụ thể, ưu tiên 2 đến 4 câu ngắn. Chỉ nêu các điều kiện và ngoại lệ có thể thay đổi kết quả người dùng hỏi. Bỏ các thủ tục, tình huống phát sinh sau đó nếu không được hỏi. Nếu nguồn đặt nhiều giới hạn đồng thời, ghi rõ từng ngưỡng và đơn vị trong cùng câu có căn cứ. Mỗi nhận định một câu có dẫn nguồn riêng. Không nối nhận định khác sau mã trích dẫn bằng dấu chấm phẩy. Câu hỏi làm rõ đứng cuối, không thêm số liệu hay mã trích dẫn vào câu hỏi.",
     ...(plan.topics.length > 1 ? [
       "Tóm tắt từng chủ đề trong hai đến ba câu, tổng cộng dưới 220 từ. Với câu hỏi tổng quan, ưu tiên điều kiện chính và điểm sửa đổi có căn cứ, bỏ chi tiết hồ sơ và thời hạn xử lý nếu không được hỏi. Không viết tiêu đề riêng. Khi nói về điều bị sửa, dẫn cả đoạn xác định số điều và đoạn chứa nội dung sửa đổi.",
     ] : []),
