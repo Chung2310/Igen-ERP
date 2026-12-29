@@ -19,7 +19,12 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
   const dateCorrection = pendingLegalDate && /^ngay\s+\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(text);
   const detail = /^(?:\d+(?:[.,]\d+)? (?:ngay|thang|nam|tuoi|tuan|gio|trieu|ty|met|m2)\b|(?:toi |minh )?(?:da|chua|khong|co)(?: (?:ky|dang ky|dong|nhan|nop|lam|du|tham gia|duoc cap)\b|[.!]?$)|(?:la )?(?:ca nhan|to chuc|doanh nghiep|nguoi lao dong|nguoi su dung lao dong)[.!]?$|o |tai |toi xay |nha (?:toi |co )?\d+ tang|\d+ tang|dien tich |dat (?:o|tho cu)\b)/;
-  const followUp = dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && detail.test(text) || lastLink === "/van-ban-phap-luat"
+  // A short answer can complete the previous fact pattern. Require the legal
+  // conversation and an entire factual phrase, not just a pronoun or number.
+  const factReply = /^(?:(?:em|minh|toi|nha em|nha toi) )?(?:(?:o|thue|lam|lam viec|dong|tham gia|duoc|da o|da lam|o duoc|o tam|dinh o|moi o|moi lam) )?(?:(?:tam|khoang|hon|gan|duoc) )?\d+(?:[.,]\d+)? (?:ngay|hom|tuan|thang|nam|tieng|gio|tuoi)(?: (?:roi|thoi|a|moi ngay|mot ngay|nay)){0,2}[.!]?$/;
+  const continuation = (value: string) => detail.test(value) || factReply.test(value)
+    || /^(?:(?:em|minh|toi) )?(?:chua|roi|chua co|co roi|chua lam|chua nop|chua dang ky|da dang ky|khong co|ko co|k co)(?: a)?[.!]?$/.test(value);
+  const followUp = dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"
     && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
   let prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
@@ -29,7 +34,7 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
       if (m.role !== "user") continue;
       history.unshift(m.content);
       const normalized=normalize(m.content).trim();
-      if (history.length>=5 || (!detail.test(normalized) && !/^(?:con|neu|vay|the|truong hop|giai thich|noi ro|chi tiet|ap dung|ngay ban hanh)\b/.test(normalized))) break;
+      if (history.length>=5 || (!continuation(normalized) && !/^(?:con|neu|vay|the|truong hop|giai thich|noi ro|chi tiet|ap dung|ngay ban hanh)\b/.test(normalized))) break;
     }
     if(history.length) prior=history.join("\n");
   }

@@ -12,7 +12,7 @@ export async function analysisFor(query: string): Promise<LegalAnalysis | undefi
   const plan = await planLegalIntent(query);
   const tasks: string[] = [];
   const application =
-    /\b(?:truong hop|neu|co duoc|co (?:can|phai)|duoc khong|khong duoc|dung luat|trai luat|hop phap|vi pham|xu ly|lam gi|lam sao|co quyen|du dieu kien|chiu trach nhiem|bi phat|mien|ngoai le|ngoai tru|tru khi|khong phai|bat buoc|duoc phep|khong can|cau hoi tiep|(?:toi|minh|chung toi|cong ty toi|gia dinh toi) (?!hoi\b|muon biet\b|biet\b)(?=\w)|\d+ (?:tuoi|ngay|thang|nam|trieu|ty|met|tang))\b/.test(
+    /\b(?:truong hop|neu|co duoc|co dc|co (?:can|phai)|(?:duoc|dc) (?:khong|ko|k)|khong duoc|dung luat|trai luat|hop phap|vi pham|xu ly|lam gi|lam sao|co quyen|du dieu kien|chiu trach nhiem|bi phat|mien|ngoai le|ngoai tru|tru khi|khong phai|bat buoc|duoc phep|khong can|cau hoi tiep|(?:toi|minh|em|nha em|ben em|cty|chung toi|cong ty toi|gia dinh toi) (?!hoi\b|muon biet\b|biet\b)(?=\w)|\d+ (?:tuoi|ngay|thang|nam|trieu|ty|met|tang))\b/.test(
       text,
     );
   if (application || plan.kind === "conditions" || /(?:^|\s)cấm(?:\s|$)/iu.test(query))
@@ -63,9 +63,10 @@ export function amendmentFocus(rows: {citation: string; text: string}[]) {
 }
 
 export function guidance(plan?: LegalAnalysis) {
-  if (!plan) return "";
+  const plain = "Dùng cách nói gần với câu hỏi. Trả lời việc người hỏi cần biết ngay ở câu đầu, sau đó giải thích ngắn gọn vì sao và họ cần làm gì nếu nguồn có hướng dẫn. Khi cần dùng thuật ngữ pháp lý, giải thích bằng lời thông thường. Không sửa lỗi chính tả của người hỏi trong câu trả lời, không mở đầu bằng danh sách luật. Phân biệt việc đã xảy ra với giả định và câu phủ định. Nếu một từ có nhiều cách hiểu làm thay đổi kết quả, hỏi lại một câu cụ thể trước khi kết luận.";
+  if (!plan) return plain;
   return [
-    "Trả lời thẳng vấn đề ở câu đầu bằng ngôn ngữ phổ thông. Chỉ nêu kết quả và căn cứ cần thiết để người đọc kiểm tra.",
+    plain,
     ...plan.tasks,
     ...(plan.topics.length > 1 ? [
       "Tóm tắt từng chủ đề trong hai đến ba câu, tổng cộng dưới 220 từ. Với câu hỏi tổng quan, ưu tiên điều kiện chính và điểm sửa đổi có căn cứ, bỏ chi tiết hồ sơ và thời hạn xử lý nếu không được hỏi. Không viết tiêu đề riêng. Khi nói về điều bị sửa, dẫn cả đoạn xác định số điều và đoạn chứa nội dung sửa đổi.",
