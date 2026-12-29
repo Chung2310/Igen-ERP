@@ -10,6 +10,15 @@ import { sharedCatalog } from "./legal-seed";
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
 
+it("never substitutes a same-number resolution for a missing act", () => {
+  const row = {id:"a",symbol:"100/2015/QH13",title:"Nghị quyết số 100/2015/QH13",issuingAuthority:"Quốc hội",jurisdiction:"central"};
+  for (const query of ["Bộ luật Hình sự số 100/2015/QH13","Luật số 100/2015/QH13"]) {
+    expect(resolveReference(parseReference(query), [row], query).ids).toEqual([]);
+  }
+  const query="Nghị quyết 100/2015/QH13";
+  expect(resolveReference(parseReference(query), [row], query).ids).toEqual(["a"]);
+});
+
 let mongo: MongoMemoryServer;
 const date = new Date("2026-07-23");
 beforeAll(async () => {

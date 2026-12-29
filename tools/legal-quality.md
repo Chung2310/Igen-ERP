@@ -29,3 +29,23 @@ Công cụ xác minh bản kê và từng lô, tạo một câu tra cứu cho m�
 `questions.jsonl` chứa câu tra cứu, văn bản, số hiệu, điều đầu tiên nhận diện được, liên kết và tối đa 400 ký tự trích dẫn. `report.json` đếm riêng văn bản có điều, văn bản chưa nhận diện điều và những câu cần URL. `failed.json` lưu các lỗi cần xem lại. Không cộng điểm tìm điều cho văn bản chưa nhận diện điều. Phép đo kiểm tra việc phân giải thông tin được nêu rõ trong câu hỏi. Nó không đo khả năng tự tìm điều khi người dùng chỉ mô tả tình huống.
 
 Để chấm lại tệp câu hỏi đã tạo hoặc kiểm tra kết quả từ `tools/legal-audit.mjs`, chạy `node --import tsx tools/legal-coverage.mjs <thư mục có questions.jsonl>`. Lệnh chấm lại thay thế `failed.json` trong thư mục đó.
+
+## Đối chiếu văn bản sửa đổi và câu hỏi đời thường
+
+Chạy với bản ZIP đã giải nén và một thư mục kết quả riêng.
+
+```powershell
+$env:LEGAL_TEST_ARCHIVE = "E:/Igen/legal-data-20260723"
+$out = Join-Path $env:LOCALAPPDATA "igen-legal-quality/audit"
+node tools/legal-audit.mjs $env:LEGAL_TEST_ARCHIVE $out
+node --import tsx tools/legal-gaps.mjs $out
+node_modules/.bin/vitest.cmd run tools/legal-title-replay.test.ts
+```
+
+Trong `gaps.json`, kiểm tra `explicitReferences` để phân biệt số hiệu không tìm thấy với trường hợp chỉ tìm thấy nghị quyết cùng số. Trường `records` ghép tên luật trong tiêu đề sửa đổi với danh mục. Không khớp tên chỉ là dấu hiệu cần đối chiếu vì tiêu đề có thể ghi khác nhau hoặc bị cắt ngắn. Báo cáo dùng dữ liệu của ZIP ngày 23/07/2026, không bao gồm văn bản đồng bộ bổ sung trên máy chủ.
+
+Mục `results` ghi từng câu tình huống, điều dự kiến, kết quả của hàm tìm tiêu đề và thời gian. Các nhãn do người viết bộ thử chọn, có thể có nguồn hợp lệ khác. Cần thẩm định nội dung và ngoại lệ trước khi dùng để chấm câu trả lời. Không cộng tỷ lệ của phép đo này với tỷ lệ câu tự sinh.
+
+Bài thử tên luật dùng MongoDB tạm thời với phần trích Điều 1 của những luật có tên không trùng trong tập đã chọn. Ngày tra cứu cố định là 29/12/2026. Bài thử đối chiếu tên gốc, cách viết không dấu và yêu cầu tìm bản mới nhất. Văn bản quá ngày hết hiệu lực trong dữ liệu phải bị loại. Mỗi lượt chỉ đo đường tìm nguồn cục bộ. Bài thử tự bỏ qua khi chưa khai báo `LEGAL_TEST_ARCHIVE`.
+
+Để đo riêng API tìm kiếm trên staging, cấp biến môi trường `LEGAL_STAGING_TOKEN` qua phiên kiểm thử và chạy `node tools/legal-situations.mjs`. Công cụ gửi tuần tự 18 câu hỏi trong `tools/legal-situations.json`, chỉ kiểm tra năm đoạn nguồn đầu. Nhãn là nguồn dự kiến để rà soát, chưa được thẩm định pháp lý. Không đưa mã truy cập vào tệp kết quả.

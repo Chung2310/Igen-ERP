@@ -3,6 +3,13 @@ import { naturalTarget } from "./legal-natural";
 import { isLegalChunkApplicable } from "./legal-reference.service";
 import { expandLegal, headingTarget, verifyCitations, researchIndex } from "./legal-research";
 
+it("translates everyday actions without losing the subject", () => {
+  expect(expandLegal("tôi muốn làm tạm trú")).toContain("dang ky tam tru");
+  expect(expandLegal("giữ hộ di chúc")).toContain("luu giu di chuc");
+  expect(expandLegal("nhập khẩu hàng hóa")).not.toContain("thuong tru");
+  expect(expandLegal("làm giấy khai sinh")).toContain("dang ky khai sinh");
+});
+
 it("keeps scope restrictions when matching concepts against article headings", async () => {
   expect(expandLegal("Tôi bị đuổi việc")).toContain("sa thai");
   expect(expandLegal("sang tên sổ đỏ")).toContain("chuyen nhuong");
