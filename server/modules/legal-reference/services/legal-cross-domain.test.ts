@@ -1,0 +1,91 @@
+import { beforeAll, afterAll, expect, it, vi } from "vitest";
+import { MongoMemoryServer } from "mongodb-memory-server";
+import mongoose from "mongoose";
+import { findLegalMatches, legalAnswerSources } from "../router";
+import { sharedCatalog } from "./legal-seed";
+import { researchIndex } from "./legal-research";
+import { naturalTarget } from "./legal-natural";
+import { parseReference, resolveReference } from "./legal-target";
+
+vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
+vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
+
+// Targets come from the pinned headings. Check evidence selection, not LLM output.
+const cases: [string, string, number][] = [
+  ["Tôi muốn rút khiếu nại thì làm sao?","02/2011/QH13",10],
+  ["Khiếu nại lần đầu được giải quyết trong bao lâu?","02/2011/QH13",28],
+  ["Tôi phải đăng ký khai tử ở đâu?","60/2014/QH13",32],
+  ["Đăng ký khai tử trong thời hạn bao lâu?","60/2014/QH13",33],
+  ["Xin gia hạn tạm trú cần hồ sơ gì?","68/2020/QH14",28],
+  ["Khi nào bị xóa đăng ký tạm trú?","68/2020/QH14",29],
+  ["Muốn công chứng di chúc thì làm thế nào?","46/2024/QH15",58],
+  ["Có thể gửi giữ di chúc ở đâu?","91/2015/QH13",641],
+  ["Dừng xe đỗ xe trên đường phải làm sao?","36/2024/QH15",18],
+  ["Miễn giảm học phí được quy định thế nào?","43/2019/QH14",85],
+  ["Luật nào quy định về giáo dục đại học?","125/2025/QH15",1],
+  ["Bảo vệ dữ liệu cá nhân được quy định trong luật nào?","91/2025/QH15",1],
+  ["Luật nào điều chỉnh giao dịch điện tử?","20/2023/QH15",1],
+  ["Văn bản nào quy định về bảo hiểm tiền gửi?","111/2025/QH15",1],
+  ["Luật nào về quản lý thuế?","108/2025/QH15",1],
+  ["Luật nào quy định về hợp tác xã?","17/2023/QH15",1],
+  ["Luật nào quy định về phòng chống bạo lực gia đình?","13/2022/QH15",1],
+  ["Thời hiệu khiếu nại là bao lâu?","02/2011/QH13",9],
+  ["Đăng ký thường trú cần hồ sơ gì?","68/2020/QH14",21],
+  ["Thủ tục đăng ký khai sinh như thế nào?","60/2014/QH13",16],
+  ["Người tiêu dùng có những quyền gì?","19/2023/QH15",4],
+  ["Tiêu chuẩn bổ nhiệm công chứng viên là gì?","46/2024/QH15",10],
+  ["Vượt xe và nhường đường cho xe xin vượt thế nào?","36/2024/QH15",14],
+  ["Giá trị pháp lý của thông điệp dữ liệu là gì?","20/2023/QH15",8],
+  ["Quyền của hợp tác xã là gì?","17/2023/QH15",9],
+  ["Nguyên tắc quản lý thuế là gì?","108/2025/QH15",6],
+  ["Điều kiện đăng ký tạm trú là gì?","68/2020/QH14",27],
+  ["Sự đồng ý của chủ thể dữ liệu cá nhân được quy định thế nào?","91/2025/QH15",9],
+];
+
+let mongo: MongoMemoryServer;
+const date = new Date("2026-12-29");
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+  const db = mongoose.connection.db!;
+  await db.collection<{ _id: string; status: string }>("legal_seed_jobs")
+    .insertOne({ _id: "seed-20260723", status: "completed" });
+  const { rows } = await sharedCatalog();
+  const catalog = new Map(rows.map((row) => [row.id, row]));
+  const { topics } = await researchIndex();
+  const chunks = topics.map(([id, article, text], i) => ({
+    ...catalog.get(id)!, _id: id + ":" + i, article, text, vector: Buffer.alloc(384),
+  }));
+  const parts = db.collection<typeof chunks[number]>("legal_seed_20260723");
+  await parts.insertMany(chunks);
+  await parts.createIndex({ text: "text" }, { default_language: "none" });
+}, 90000);
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo?.stop();
+});
+
+it.each(cases)("retrieves evidence across domains for %s", async (query, symbol, number) => {
+  const matches = await findLegalMatches(query, date, {});
+  const evidence = legalAnswerSources(query, matches);
+  expect(evidence.some((row) => row.symbol === symbol && row.article === "Điều " + number)).toBe(true);
+  expect(evidence.every((row) => row.symbol === symbol)).toBe(true);
+});
+
+it("avoids silently choosing between editions and respects scope and time", async () => {
+  const { rows } = await sharedCatalog();
+  const law = rows.find((r) => r.symbol === "20/2023/QH15")!;
+  const q = "Luật nào điều chỉnh giao dịch điện tử?";
+  expect(naturalTarget(q, [law, { ...law, id: "other" }], date, {}).ambiguous).toBe(true);
+  expect(naturalTarget(q, rows, date, { jurisdiction: "local" }).ids).toEqual([]);
+  expect(naturalTarget(q, rows, new Date("2000-01-01"), {}).ids).toEqual([]);
+});
+
+it("keeps nested quotes in titles and asks for clarification on duplicate titles", () => {
+  const row = { title: 'Quyết định phê duyệt “Dự án” và "Kế hoạch"', symbol: "11/QĐ", id: "x",
+    issuingAuthority: "Cơ quan", jurisdiction: "central" };
+  const ref = parseReference("Văn bản “" + row.title + "” quy định gì?");
+  expect(resolveReference(ref, [row]).ids).toEqual(["x"]);
+  expect(resolveReference(ref, [row, { ...row, id: "y" }]).ambiguous).toBe(true);
+});

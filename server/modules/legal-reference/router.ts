@@ -110,13 +110,17 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
     ? resolveReference(ref, rows, queryText, filters)
     : naturalTarget(queryText, rows, asOf, filters);
   if ("terms" in target && target.terms?.length && !ref.articles && !filters.jurisdiction?.match(/^(local|ministry)$/)
-      && !/\b(?:tinh|thanh pho|quan|huyen|dia phuong|ha noi|ho chi minh)\b/.test(normalizeLegal(queryText))) {
+      && !/(?:^|\s)(?:tỉnh|thành phố|quận|huyện)(?:\s|$)/iu.test(queryText)
+      && !/\b(?:tinh (?!thue|phi|luong|lai|thoi|theo)|thanh pho |quan (?!ly|he|trong|su|doi|tam|cao)|huyen |dia phuong|ha noi|ho chi minh)\b/.test(normalizeLegal(queryText))) {
     const day = asOf.toISOString().slice(0,10);
     const scope=subjectScope(queryText);
-    const allowed = new Set(rows.filter(row => row.status === "effective" && /\/QH\d+$/i.test(row.symbol)
-      && (!scope || scope.test(normalizeLegal(row.title))) && eligible(row, day, filters)).map(row => row.id));
-    const candidate = await headingTarget(queryText, allowed).catch(() => undefined);
-    if (candidate && (scope || !target.ids || target.ids.includes(candidate.ids[0]))) target = candidate;
+    const foreign = /\b(?:nuoc ngoai|nguoi ngoai quoc|nhap canh|xuat canh|thi thuc|visa)\b/.test(normalizeLegal(queryText));
+    const titles = new Map(rows.filter(row => row.status === "effective" && /\/QH\d+$/i.test(row.symbol)
+      && (foreign || !/\bnguoi nuoc ngoai\b/.test(normalizeLegal(row.title)))
+      && (!scope || scope.test(normalizeLegal(row.title))) && eligible(row, day, filters)).map(row => [row.id, row.title] as const));
+    const candidate = await headingTarget(queryText, new Set(titles.keys()), scope ? undefined : target.ids, titles).catch(() => undefined);
+    if (candidate && (scope || !target.ids || target.ids.includes(candidate.ids[0])
+      || !/\b(?:nghi dinh|thong tu|quyet dinh|nghi quyet|xu phat|muc phat)\b/.test(normalizeLegal(queryText)))) target = candidate;
   }
   if ("ambiguous" in target && target.ambiguous) return null;
   if (ref.articles) target.articles = ref.articles;
@@ -163,7 +167,7 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
   const issuer = filters.authority ? new RegExp(escapeRegexLiteral(filters.authority.slice(0, 100)), "i") : undefined;
   const records = await LegalDocumentModel.find(docQuery).select("_id companyCode sourceSystem sourceDocumentId symbol title issuingAuthority jurisdiction sourceUrl field status effectiveDate currentVersionId").lean();
   const documents = records.filter((doc) => {
-    const verified = verifiedAuthority(doc.sourceDocumentId, doc.symbol);
+    const verified = verifiedAuthority(doc.symbol, doc.title);
     if (verified) {
       doc.issuingAuthority = verified.issuingAuthority;
       doc.jurisdiction = verified.jurisdiction;

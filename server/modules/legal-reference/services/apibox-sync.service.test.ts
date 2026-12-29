@@ -22,10 +22,11 @@ beforeEach(() => {
   db.create.mockResolvedValue({ document: { reviewRequired: false } });
 });
 describe("APIBox sync", () => {
-  it("corrects the construction law only when both identifiers match", () => {
-    const law = { ...detail, id: "185659", number: "135/2025/QH15", agency: "Bộ Xây dựng" };
+  it("validates the document type and QH code independently of vendor IDs", () => {
+    const law = { ...detail, id: "185659", number: "135/2025/QH15", title: "Luật Xây dựng số 135/2025/QH15", agency: "Bộ Xây dựng" };
     expect(normalizeApiBoxDocument(law)).toMatchObject({ issuingAuthority: "Quốc hội", jurisdiction: "central" });
-    for (const other of [{ ...law, id: "1" }, { ...law, number: "135/2025/TT-BXD" }]) {
+    expect(normalizeApiBoxDocument({ ...law, id: "1" }).issuingAuthority).toBe("Quốc hội");
+    for (const other of [{ ...law, title: "Thông tư hướng dẫn Luật Xây dựng" }, { ...law, number: "101/2025/QH15" }, { ...law, number: "135/2025/TT-BXD" }]) {
       expect(normalizeApiBoxDocument(other)).toMatchObject({ issuingAuthority: "Bộ Xây dựng", jurisdiction: "ministry" });
     }
   });
