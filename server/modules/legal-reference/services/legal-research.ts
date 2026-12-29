@@ -1,3 +1,4 @@
+import { articleMatch } from "./legal-article-match";
 import { spokenHeading, spokenTerms } from "./legal-spoken";
 import { semanticHeadings, fuseHeadings } from "./legal-semantic";
 import { readFile } from "node:fs/promises";
@@ -89,7 +90,9 @@ export function subjectScope(query: string) {
   if (/\bdat coc\b/.test(text) && !/\b(?:dau gia|kinh doanh bat dong san|du an)\b/.test(text)) return /dan su/;
   if (/\bcay coi gay ra\b/.test(text)) return /dan su/;
   if (/\bcong chung\b/.test(text)) return /cong chung/;
-  if (/\b(?:ly hon|vo chong|dieu kien ket hon)\b/.test(text)) return /hon nhan va gia dinh/;
+  if (/\b(?:thoa thuan trong tai|trong tai thuong mai|hoi dong trong tai)\b/.test(text)) return /trong tai thuong mai/;
+  if (/\b(?:gui giu di chuc|luu giu di chuc)\b/.test(text)) return /cong chung|dan su/;
+  if (/\b(?:ly hon|vo chong|thoi ky hon nhan|dieu kien ket hon)\b/.test(text)) return /hon nhan va gia dinh/;
   if (/\b(?:tra no|ben vay|vay tien|(?:muon|thue|tang cho|vay) tai san|suc vat gay ra|di chuc|thua ke|giao dich dan su)\b/.test(text)) return /dan su/;
   if (/\b(?:sa thai|cham dut hop dong lao dong)\b/.test(text)) return /^(?:bo luat lao dong|nghi dinh .* lao dong)/;
   if (/\bthai san\b/.test(text)) return /bao hiem xa hoi|bo luat lao dong/;
@@ -171,6 +174,16 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
     && !/\b(?:ngoai tru|nuoc ngoai|mien|ngoai le|khong|chua|\d+)\b/.test(normalizeLegal(query.slice(0, -last.length)));
   const expanded = spokenTerms(expandLegal(separate ? last : query));
   const data = await researchIndex();
+  // A direct heading lookup can include introductory wording. Keep the
+  // entire requested subject and require a unique match among eligible laws.
+  const raw = normalizeLegal(query);
+  const lookup = raw.replace(/^(?:de nghi |xin |cho toi )?(?:tra cuu (?:quy dinh )?ve|can cu phap ly ve|quy dinh nao dieu chinh(?: van de)?|dieu luat nao quy dinh ve) /, "");
+  if (lawTitles && lookup !== raw && lookup.split(" ").length >= 3) {
+    const names = (vectors ??= buildTopics(data)).headings;
+    const hits = data.topics.filter(([id],i) => allowed.has(id) && (names[i] === lookup ||
+      (names[i].length >= 100 && names[i].startsWith(lookup + " "))));
+    if (hits.length === 1) return {ids:[hits[0][0]], articles:[hits[0][1]], listArticle:true};
+  }
   const focused = spokenHeading(expanded, data.topics, (vectors ??= buildTopics(data)).headings, allowed);
   if (focused) return focused;
   // In a narrative the question can be much shorter than the background.
@@ -253,6 +266,23 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
       return true;
     })
     .sort(([a], [b]) => priority.get(b)! - priority.get(a)!);
+  if (lawTitles && !exactHeadings.size) {
+    const evidence = await articleMatch(raw, index.topics, headings, allowed);
+    if (evidence) {
+      // Keep a complementary heading in the same law when the body
+      // emphasizes the facts and the heading names the requested remedy.
+      const first = ranked[0]?.[0];
+      if (first !== undefined && index.topics[first][0] === evidence.ids[0]) {
+        const literal = cues.filter(c => (" " + raw + " ").includes(" " + c + " "));
+        const direct = ranked.slice(0, 3).find(([i]) => index.topics[i][0] === evidence.ids[0] &&
+          literal.some(c => (" " + headings[i] + " ").includes(" " + c + " ")));
+        const [best, ...rest] = evidence.articles;
+        const heading = index.topics[direct?.[0] ?? first][1];
+        evidence.articles = [...new Set([best, heading, index.topics[first][1], ...rest])].slice(0, 3);
+      }
+      return fuseHeadings(evidence,semantic,index.topics,!!scope);
+    }
+  }
   // A title match in another document may be weaker than the actual
   // article heading. Require a unique high-coverage match across laws.
   if (preferredIds && ranked.length && !preferredIds.includes(index.topics[ranked[0][0]][0])) {
