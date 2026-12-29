@@ -167,6 +167,15 @@ it("preserves the construction question and short details across legal turns",()
   expect(legalQuestionValues("Ly hôn cần giấy tờ gì?",messages,"/van-ban-phap-luat",false,true)?.query).not.toContain("xây nhà");
 });
 
+it("retains short facts in legal mode across domains and separates a new question",()=>{
+  const prior="Tôi có đủ điều kiện hưởng trợ cấp không?";
+  const history=[prior,"12 tháng"].map(content=>({role:"user",content}));
+  const result=legalQuestionValues("Chưa nộp hồ sơ",history,"/van-ban-phap-luat",false,true);
+  expect(result?.query).toContain(prior);
+  expect(result?.query).toContain("12 tháng");
+  expect(legalQuestionValues("Thủ tục đăng ký kết hôn?",history,"/van-ban-phap-luat",false,true)?.query).not.toContain(prior);
+});
+
 it("keeps the prior short legal question when a user specifies a date", () => {
   const values = legalQuestionValues("Còn tại ngày 01/04/2025?", [{ role: "user", content: "Nghỉ cưới mấy hôm?" }], "/van-ban-phap-luat", false, true);
   expect(values?.query).toContain("Nghỉ cưới mấy hôm?");

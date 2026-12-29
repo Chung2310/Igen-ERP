@@ -5,6 +5,7 @@ import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 const path = "/api/v1/super-admin/legal-library";
 const quiet = { suppressSuccessToast: true, suppressErrorToast: true };
 type State = {
+  monitor?: Monitor;
   audit?: Record<string, number>;
   seed: { available: boolean; page: number; documents: number; chunks: number; status: string };
   daily: { configured: boolean; enabled: boolean; running: boolean; retry?: string; day?: string; pending: number;
@@ -13,6 +14,87 @@ type State = {
 const format = (n: number) => n.toLocaleString("vi-VN");
 const card = "space-y-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4";
 const heading = "text-balance text-base font-semibold text-on-surface";
+
+type Usage = {
+  requests: number; average: number | null; p95: number | null;
+  empty: number; ambiguous: number; unverified: number; failed: number;
+  calls: number; priced: number; cost: number;
+};
+type Monitor = {
+  directory?: {
+    status: "running" | "paused" | "completed" | "failed";
+    processed: number; total: number; indexed: number; articles: number; links: number; passed: number; updated: string;
+  };
+  vector?: { available: boolean; indexed: number; total: number; complete: boolean; backend: string };
+  metrics?: { day: string; search: Usage; answer: Usage; month: Usage };
+};
+
+function Activity({ label, usage }: { label: string; usage: Usage }) {
+  const p95 = usage.p95 === null ? "—" : usage.p95 < 0 ? "trên 60 giây" : "≤ " + format(usage.p95) + " ms";
+  return <div className="space-y-1">
+    <h4 className="text-balance font-semibold text-on-surface">{label} · {format(usage.requests)} lượt</h4>
+    {usage.requests > 0 && <>
+      <p>Trung bình {usage.average === null ? "—" : format(usage.average) + " ms"} · P95 {p95}</p>
+      <p>{format(usage.empty)} không có kết quả · {format(usage.ambiguous)} cần làm rõ · {format(usage.unverified)} chưa xác minh · {format(usage.failed)} lỗi</p>
+    </>}
+  </div>;
+}
+
+function costText(usage: Usage) {
+  if (!usage.calls) return "Chưa gọi AI";
+  if (!usage.priced) return "Chưa có giá cho " + format(usage.calls) + " lượt gọi AI";
+  const price = usage.cost.toLocaleString("vi-VN", { maximumFractionDigits: 8 });
+  return price + " USD · Có giá cho " + format(usage.priced) + "/" + format(usage.calls) + " lượt gọi AI";
+}
+
+function LibraryMonitor({ monitor, busy, run }: { monitor: Monitor; busy: boolean; run: (action: string) => Promise<void> }) {
+  const { directory, vector, metrics } = monitor;
+  const running = directory?.status === "running";
+  const status = { running: "Đang lập chỉ mục", paused: "Đã tạm dừng", completed: "Đã hoàn thành", failed: "Lập chỉ mục bị gián đoạn" };
+  const action = !directory ? "Lập chỉ mục" : running ? "Tạm dừng lập chỉ mục" :
+    directory.status === "completed" ? "Lập lại chỉ mục" : "Tiếp tục lập chỉ mục";
+  return <>
+    <section className={card} aria-labelledby="index-title">
+      <h3 id="index-title" className={heading}>Chỉ mục tra cứu điều luật</h3>
+      <p role="status" className="tabular-nums">{directory
+        ? <>{status[directory.status]} · Đã xử lý {format(directory.processed)}/{format(directory.total)} văn bản · Cập nhật {new Date(directory.updated).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</>
+        : "Chưa có thông tin về lần lập chỉ mục."}</p>
+      {directory && <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          ["Văn bản đã lập chỉ mục", format(directory.indexed)],
+          ["Điều đã nhận diện", format(directory.articles)],
+          ["Liên kết sửa đổi", format(directory.links)],
+          ["Định tuyến đúng", format(directory.passed) + "/" + format(directory.indexed)],
+        ].map(([label, value]) => <div key={label}>
+          <dt>{label}</dt><dd className="font-semibold tabular-nums text-on-surface">{value}</dd>
+        </div>)}
+      </dl>}
+      <p id="index-help">Mỗi văn bản được kiểm tra bằng một câu hỏi có đường dẫn nguồn và số điều. Kết quả định tuyến chỉ cho biết hệ thống có tìm đúng văn bản và điều đó hay không.</p>
+      <button type="button" className={primaryCreateButtonClass} aria-describedby="index-help" aria-disabled={busy}
+        onClick={() => { if (!busy) void run(running ? "pause-index" : "reindex"); }}>{action}</button>
+      <div className="space-y-1 border-t border-outline-variant pt-3">
+        <h4 className="text-balance font-semibold text-on-surface">Tìm kiếm theo ngữ nghĩa</h4>
+        <p className="tabular-nums">{!vector || vector.backend === "unavailable" ? "Chưa đọc được trạng thái." :
+          vector.backend === "disabled" ? "Chưa bật." : vector.backend === "headings" ? "Chỉ áp dụng cho tiêu đề điều." :
+          <>{!vector.available ? "Chưa sẵn sàng" : vector.complete ? "Sẵn sàng" : "Sẵn sàng một phần"} · Đã lập chỉ mục {format(vector.indexed)}/{format(vector.total)} đoạn</>}</p>
+      </div>
+    </section>
+    {metrics && <section className={card} aria-labelledby="usage-title">
+      <h3 id="usage-title" className={heading}>Hoạt động ngày {metrics.day.split("-").reverse().join("/")}</h3>
+      <div className="grid gap-3 tabular-nums lg:grid-cols-2">
+        <Activity label="Tra cứu" usage={metrics.search} />
+        <Activity label="Hỏi đáp" usage={metrics.answer} />
+      </div>
+      {(metrics.search.requests > 0 || metrics.answer.requests > 0) &&
+        <p className="text-xs">P95 là ngưỡng thời gian phản hồi ước tính cho 95% số lượt.</p>}
+      <div className="space-y-1 border-t border-outline-variant pt-3 tabular-nums">
+        <h4 className="text-balance font-semibold text-on-surface">Chi phí AI cho Hỏi đáp</h4>
+        <p>Trong ngày · {costText(metrics.answer)}</p>
+        <p>Từ đầu tháng · {costText(metrics.month)}</p>
+      </div>
+    </section>}
+  </>;
+}
 
 export function LegalLibrary() {
   const [state, setState] = useState<State>();
@@ -25,7 +107,7 @@ export function LegalLibrary() {
   const seed = state?.seed, daily = state?.daily;
   const importing = seed?.status === "running";
   const paused = seed?.status === "paused";
-  const active = importing || daily?.running;
+  const active = importing || daily?.running || state?.monitor?.directory?.status === "running";
   useEffect(() => () => upload.current?.abort(), []);
   useEffect(() => {
     if (busy) return;
@@ -77,7 +159,7 @@ export function LegalLibrary() {
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
   const waiting = daily?.retry && Date.parse(daily.retry) > Date.now();
   return <div className="space-y-4 text-pretty text-sm text-on-surface-variant">
-    <h2 className="text-balance text-xl font-semibold text-on-surface">Kho văn bản pháp luật</h2>
+    <h2 data-typography="page-title" className="text-balance text-lg font-semibold text-on-surface">Kho văn bản pháp luật</h2>
     {error && <div role="alert" className="space-y-2 text-error"><p>{error}</p>
       <button type="button" className={primaryCreateButtonClass} onClick={() => { setError(""); setReload(v => v + 1); }}>Kiểm tra lại</button>
     </div>}
@@ -113,6 +195,7 @@ export function LegalLibrary() {
         </button>
       </>}
     </section>}
+    {state?.monitor && <LibraryMonitor monitor={state.monitor} busy={busy} run={run} />}
     {daily && <section className={card} aria-labelledby="daily-title">
       <h3 id="daily-title" className={heading}>Cập nhật từ APIBox</h3>
       <p role="status">{!daily.configured ? "Chưa cấu hình APIBOX_API_KEY" : daily.running ? "Đang cập nhật" : daily.enabled ? "Đã bật" : "Đã tắt"} · Mỗi ngày lúc 02:00 giờ Việt Nam · Tối đa 30 yêu cầu mỗi ngày</p>

@@ -8,6 +8,6 @@ RUN mkdir model && python -c "import urllib.request as r; base='https://huggingf
     && echo 'f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193  model/model_quantized.onnx' | sha256sum -c - \
     && chown 65534:65534 model
 COPY server/assets/legal/*.json.gz server/assets/legal/
-COPY tools/legal-semantic.py tools/legal_chunks.py tools/
+COPY tools/legal-semantic.py tools/legal_chunks.py tools/legal_vectors.py tools/
 USER 65534:65534
 CMD ["python", "-u", "tools/legal-semantic.py"]

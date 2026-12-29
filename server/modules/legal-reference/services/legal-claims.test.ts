@@ -80,3 +80,73 @@ it("ignores blocked IDs and unexpected model results and fails back to lexical r
     "Điều 2",
   );
 });
+
+
+const registration = {
+  ...one,
+  article: "Điều 20",
+  clause: "2",
+  point: "đ",
+  effectiveDate: "2026-07-01",
+  text: "Nộp 01 bản trong 03 ngày làm việc. Diện tích từ 8 m². Thời hạn từ 02 đến 05 năm.",
+};
+const deadline = {
+  ...two,
+  clause: "1",
+  point: "d",
+  text: "Nộp 2 bản trong 10 ngày. Áp dụng kể từ ngày 9 tháng 8 năm 2025.",
+};
+it.each([
+  "Theo điểm đ khoản 2 Điều 20, phải nộp 1 bản trong 3 ngày làm việc [1].",
+  "Điều 20, khoản 2, điểm đ quy định diện tích từ 8 m2 [1].",
+  "Thời hạn từ 2 đến 5 năm [1].",
+  "Có hiệu lực từ **01/07/2026** [1].",
+  "Văn bản có hiệu lực từ ngày 1 tháng 7 năm 2026 [1].",
+  "Thời hạn sau năm 2026\n03 ngày làm việc [1]. Cần kiểm tra cập nhật năm 2027.",
+  "Hồ sơ nộp ở đâu?\n01 bản [1].",
+  "Cần kiểm tra xem có phải đăng ký tại địa phương.\n01 bản [1].",
+])("accepts supported facts and neutral context in %s", async (answer) => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "false");
+  expect(await checkLegalAnswer(answer, [registration, deadline])).toEqual([registration]);
+});
+it.each([
+  "10 ngày [1]. 03 ngày làm việc [2].",
+  "Nộp 2 bản [1]; nộp 1 bản [2].",
+  "Từ 1 đến 5 năm [1].",
+  "Trong 10 ngày làm việc [2].",
+  "Phải nộp 2 bản. Hồ sơ [1].",
+  "Bắt buộc đăng ký. Hồ sơ [1].",
+  "Điểm d khoản 2 Điều 20 [1].",
+  "Điểm d khoản 2 Điều 20 [1][2].",
+  "Khoản 1 Điều 20 [1][2].",
+  "Theo khoản 22 [1].",
+  "Diện tích 18 m² [1].",
+  "Có hiệu lực ngày 01/07/2025 [1].",
+  "Có hiệu lực ngày 1 tháng 7 năm 2026 [2]. Ngày 09/08/2025 [1].",
+  "Ban hành ngày 01/07/2026 [1].",
+])("rejects unsupported statement before optional model review in %s", async (answer) => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "true");
+  expect(await checkLegalAnswer(answer, [registration, deadline])).toEqual([]);
+  expect(openrouterChat).not.toHaveBeenCalled();
+});
+it("matches Vietnamese written dates with numeric dates across separate claims", async () => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "false");
+  const answer = "Có hiệu lực ngày 1/7/2026 [1]; áp dụng kể từ 09-08-2025 [2].";
+  expect(await checkLegalAnswer(answer, [registration, deadline])).toEqual([registration, deadline]);
+});
+
+it.each([
+  ["điểm đ khoản 1 Điều 115", true],
+  ["Điểm Đ khoản 1 Điều 115", true],
+  ["điểm d khoản 1 Điều 115", false],
+  ["điểm D khoản 2 Điều 115", true],
+  ["điểm đ khoản 2 Điều 115", false],
+  ["Điểm đ khoản 3 Điều 115", false],
+])("checks original line labels on reviewed articles for %s", async (claim, supported) => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "false");
+  const source = {
+    ...one, article: "Điều 115",
+    text: "Tiêu đề\r\n1. Nội dung một\r\nĐ) Mục thứ nhất\r\n2. Nội dung hai\r\nd) Mục thứ hai",
+  };
+  expect(await checkLegalAnswer(claim + " [1].", [source])).toEqual(supported ? [source] : []);
+});
