@@ -242,7 +242,7 @@ export async function startSeed(manual = false) {
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
 
-export type LegalTarget = { homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
+export type LegalTarget = { ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
 import { chunkBoosts } from "./legal-semantic";
 
@@ -258,21 +258,25 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   const day = date.toISOString().slice(0, 10);
   const literal = (value: string) => new RegExp(value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   if (target.ids && !target.ids.length) return [];
-  // Correct the issuer on existing ZIP chunks without requiring a reimport.
-  const construction = target.ids?.length === 1 && target.ids[0] === "185659";
-  const allowConstruction = (!filters.jurisdiction || filters.jurisdiction === "central")
-    && (!filters.authority || literal(filters.authority).test("Quốc hội"));
-  if (construction && !allowConstruction) return [];
+  // Keep the bounded query selective while admitting QH candidates with stale metadata.
+  // Recheck both filters against corrected metadata before scoring.
+  const authority = filters.authority ? literal(filters.authority) : undefined;
+  const sourceFilter = {
+    ...(filters.jurisdiction && { jurisdiction: filters.jurisdiction }),
+    ...(authority && { issuingAuthority: authority }),
+  };
+  const includeQH = (!filters.jurisdiction || filters.jurisdiction === "central") && (!authority || authority.test("Quốc hội"));
   // Each source owns the contiguous _id range "id:0" ... "id:N".
   const cursor = parts().find({
     status: { $ne: "partially_effective" },
-    ...(target.ids ? { $and: [{ $or: target.ids.map(id => ({ _id: { $gte: id + ":", $lt: id + ";" } })) }] }
-      : { $text: { $search: target.anchor ?? query } }),
+    ...(!target.ids && { $text: { $search: target.anchor ?? query } }),
+    $and: [
+      ...(target.ids ? [{ $or: target.ids.map(id => ({ _id: { $gte: id + ":", $lt: id + ";" } })) }] : []),
+      includeQH && (authority || filters.jurisdiction) ? { $or: [sourceFilter, { symbol: /\/QH\d+$/i }] } : sourceFilter,
+    ],
     ...(target.articles && { article: { $in: target.articles } }),
     effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
-    ...(!construction && filters.jurisdiction && { jurisdiction: filters.jurisdiction }),
     ...(filters.field && { field: literal(filters.field) }),
-    ...(!construction && filters.authority && { issuingAuthority: literal(filters.authority) }),
   }, { promoteBuffers: true, maxTimeMS: 4000 });
   const rows = await cursor.limit(target.ids && !target.terms ? 3000 : 300).toArray();
   if (target.ids?.includes(labourReview.id) && target.articles?.length && day <= new Date().toISOString().slice(0, 10)) {
@@ -294,11 +298,10 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   const vector = embedLegalText(query);
   return rows.flatMap(({ id, vector: buffer, _id, effectiveDate, expiryDate, jurisdiction, ...part }) => {
     if (hidden.has(id)) return [];
-    const verified = verifiedAuthority(id, part.symbol);
-    if (verified) {
-      if (!allowConstruction) return [];
-      part.issuingAuthority = verified.issuingAuthority;
-    }
+    const verified = verifiedAuthority(part.symbol, part.title);
+    if (verified) part.issuingAuthority = verified.issuingAuthority;
+    if (filters.jurisdiction && filters.jurisdiction !== (verified?.jurisdiction ?? jurisdiction)) return [];
+    if (authority && !authority.test(part.issuingAuthority)) return [];
     const relevance = naturalRelevance(target, part.text, part.title);
     if (relevance < 0) return [];
     const keywordScore = scoreLegalMatch(query, part.text, part.symbol + " " + part.title + " " + (part.article || ""));
@@ -316,9 +319,8 @@ async function loadMetadata() {
   const bytes = await readFile("server/assets/legal/catalog-20260723.json.gz");
   const catalog: { digest: string; entries: Entry[] } = JSON.parse((await promisify(gunzip)(bytes)).toString());
   if (catalog.digest !== digest || catalog.entries.length !== 53204) throw Error("Invalid legal catalog");
-  // https://vanban.chinhphu.vn/default.aspx?docid=216514&pageid=27160
   for (const row of catalog.entries) {
-    const verified = verifiedAuthority(row.id, row.symbol);
+    const verified = verifiedAuthority(row.symbol, row.title);
     if (verified) Object.assign(row, verified);
   }
   return catalog.entries;
@@ -328,7 +330,7 @@ let metadata: Promise<Entry[]> | undefined;
 
 export function mergeCatalog(seed: Entry[], updates: Entry[], blocked: Set<string>) {
   const entries = new Map(seed.map(row => [row.id, row]));
-  for (const row of updates) entries.set(row.id, { ...row, ...verifiedAuthority(row.id, row.symbol) });
+  for (const row of updates) entries.set(row.id, { ...row, ...verifiedAuthority(row.symbol, row.title) });
   for (const id of blocked) entries.delete(id);
   return Array.from(entries.values()).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || a.id.localeCompare(b.id));
 }

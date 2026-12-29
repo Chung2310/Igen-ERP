@@ -15,7 +15,7 @@ export function parseReference(query: string): Reference {
   const text = fold(current.replace(link, " "));
   // A quoted title and an issuance date identify a document. Neither is
   // the date the user wants to look up, nor a reason to select the latest.
-  const quoted = text.match(/\b(?:van ban(?: khong so)?|ten van ban|trich yeu)\s*:?\s*["“]([^"”\n]+)["”]/);
+  const quoted = text.match(/\b(?:van ban(?: khong so)?|ten van ban|trich yeu)\s*:?\s*["“]([^\n]+)["”]/);
   const title = quoted?.[1].trim();
   const citationText = quoted ? text.replace(quoted[0], " ") : text;
   const issued = citationText.match(/\b(?:(?:ban hanh|ky)\s+ngay|ngay ban hanh)\s*:?\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
@@ -58,6 +58,23 @@ type ReferenceFilters = { authority?: string; jurisdiction?: string };
 
 // Catalog rows are immutable between refreshes. Cache normalization only,
 // leaving authority, article and scope choices specific to each question.
+// Exact title lookups are frequent for documents without stable numbers.
+const titleGroups = new WeakMap<CatalogRow[], Map<string, CatalogRow[]>>();
+function byTitle(rows: CatalogRow[], title: string) {
+  if (title.endsWith("…")) return rows;
+  let groups = titleGroups.get(rows);
+  if (!groups) {
+    groups = new Map();
+    for (const row of rows) {
+      const key = catalogTitle(row);
+      const group = groups.get(key) ?? [];
+      group.push(row);
+      groups.set(key, group);
+    }
+    titleGroups.set(rows, groups);
+  }
+  return groups.get(title) ?? [];
+}
 const symbols = new WeakMap<CatalogRow, string>();
 const titles = new WeakMap<CatalogRow, string>();
 function catalogTitle(row: CatalogRow) {
@@ -119,7 +136,7 @@ export function resolveReference(ref: Reference, rows: CatalogRow[], query = "",
       && (!filters.authority || agency(row.issuingAuthority).includes(agency(filters.authority)));
   }
   if (!ref.symbols.length) {
-    const ids = (ref.sourceUrl ? sourceRows(rows,ref.sourceUrl) : rows).filter(row => {
+    const ids = (ref.sourceUrl ? sourceRows(rows,ref.sourceUrl) : ref.title ? byTitle(rows, ref.title) : rows).filter(row => {
       if (!matchesMetadata(row) || !matchesFilters(row)) return false;
       if (!ref.code) return Boolean(ref.sourceUrl || ref.title);
       const title = catalogTitle(row);

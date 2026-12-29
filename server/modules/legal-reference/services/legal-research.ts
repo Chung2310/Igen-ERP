@@ -58,6 +58,7 @@ export function expandLegal(text: string) {
 export function subjectScope(query: string) {
   const text = expandLegal(query);
   if (/\b(?:vien chuc|cong chuc|quan doi|nuoc ngoai|xu phat|muc phat|thue|le phi)\b/.test(text)) return;
+  if (/\bcong chung\b/.test(text)) return /cong chung/;
   if (/\b(?:ly hon|vo chong|dieu kien ket hon)\b/.test(text)) return /hon nhan va gia dinh/;
   if (/\b(?:tra no|ben vay|vay tien|(?:muon|thue|tang cho|vay) tai san|suc vat gay ra|di chuc|thua ke|giao dich dan su)\b/.test(text)) return /dan su/;
   if (/\b(?:sa thai|cham dut hop dong lao dong)\b/.test(text)) return /^(?:bo luat lao dong|nghi dinh .* lao dong)/;
@@ -99,9 +100,14 @@ function buildTopics(index: IndexData) {
   return { postings, lengths };
 }
 let vectors: ReturnType<typeof buildTopics> | undefined;
-export async function headingTarget(query: string, allowed: Set<string>) {
+export async function headingTarget(query: string, allowed: Set<string>, preferredIds?: string[], lawTitles?: Map<string, string>) {
   const expanded = expandLegal(query);
-  const terms = features(expanded);
+  const asksWhere = /\b(?:o dau|co quan nao|noi nao)\b/.test(expanded);
+  const asksDuration = /\b(?:bao lau|may ngay|bao nhieu ngay)\b/.test(expanded);
+  const subject = expanded.replace(/\b(?:o dau|co quan nao|noi nao|bao lau|may ngay|bao nhieu ngay|lam sao|lam the nao|nhu the nao)\b/g, " ")
+    .replace(/\s+/g, " ").trim();
+  const terms = features(subject);
+  const question = " " + subject + " ";
   if (terms.length < 2 || !allowed.size) return;
   const [index,semantic] = await Promise.all([researchIndex(),semanticHeadings(query,allowed)]);
   const { postings, lengths } = (vectors ??= buildTopics(index));
@@ -114,17 +120,45 @@ export async function headingTarget(query: string, allowed: Set<string>) {
     total += weight;
     for (const i of hits) if (allowed.has(index.topics[i][0])) scores.set(i, (scores.get(i) ?? 0) + weight);
   }
+  const significant = terms.filter((term) => !term.includes(" "));
+  const priority = new Map<number, number>();
   const ranked = [...scores]
     .filter(([i, score]) => {
       if (score < total * 0.42) return false;
       const title = " " + normalizeLegal(index.topics[i][2]) + " ";
-      return terms.filter((t) => !t.includes(" ") && title.includes(" " + t + " ")).length >= 2;
+      const hits = significant.filter((term) => title.includes(" " + term + " ")).length;
+      if (hits < 2) return false;
+      // Prefer the whole subject over a narrower topic with the same vocabulary.
+      const words = features(title.trim()).filter((term) => !term.includes(" "));
+      const exact = significant.length >= 3 && hits === significant.length && words.length === hits;
+      const completeHeading = words.length >= 3 && question.includes(title) && words.length >= significant.length * 0.6;
+      const prefix = significant.length >= 3 && title.startsWith(" " + expanded.replace(/ (?:la gi|nhu the nao)$/, "") + " ");
+      const intent = (asksWhere && title.startsWith(" tham quyen ")) || (asksDuration && title.startsWith(" thoi han "));
+      const coverage = hits / significant.length;
+      const length = intent ? Math.min(lengths[i], 12) : lengths[i];
+      priority.set(i, score * coverage * (intent ? 3 : exact ? 1.6 : completeHeading ? 3 : prefix ? 1.35 : 1)
+        / Math.sqrt(5 + length));
+      return true;
     })
-    .sort(([a, x], [b, y]) => y / Math.sqrt(5 + lengths[b]) - x / Math.sqrt(5 + lengths[a]));
+    .sort(([a], [b]) => priority.get(b)! - priority.get(a)!);
+  // A title match in another document may be weaker than the actual
+  // article heading. Require a unique high-coverage match across laws.
+  if (preferredIds && ranked.length && !preferredIds.includes(index.topics[ranked[0][0]][0])) {
+    const [first, best] = ranked[0];
+    const id = index.topics[first][0];
+    const heading = " " + normalizeLegal(index.topics[first][2]) + " ";
+    const title = " " + normalizeLegal(lawTitles?.get(id) ?? "") + " ";
+    const fullHeading = features(heading.trim()).filter(t => !t.includes(" ")).length >= 3 && question.includes(heading);
+    if (!fullHeading && best < total * 0.8) return;
+    if (!terms.some(t => t.includes(" ") && heading.includes(" " + t + " "))) return;
+    if (!significant.every(t => heading.includes(" " + t + " ") ||
+      (fullHeading && (t === "tren" || title.includes(" " + t + " "))))) return;
+    if (ranked.some(([i]) => index.topics[i][0] !== id && priority.get(i)! >= priority.get(first)! * 0.9)) return;
+  }
   if (!ranked.length) return fuseHeadings(undefined,semantic,index.topics,!!subjectScope(query));
   const id = index.topics[ranked[0][0]][0];
   const articles = ranked
-    .filter(([i, n]) => index.topics[i][0] === id && n >= ranked[0][1] * 0.75)
+    .filter(([i, n]) => index.topics[i][0] === id && (i === ranked[0][0] || n >= ranked[0][1] * 0.75))
     .slice(0, 3)
     .map(([i]) => index.topics[i][1]);
   return fuseHeadings({ ids: [id], articles },semantic,index.topics,!!subjectScope(query));

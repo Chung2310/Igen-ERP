@@ -85,6 +85,19 @@ never be inferred from lifecycleStatus alone. Only linked, indexed revisions
 with non-overlapping dates participate in reading, comparisons and retrieval.
 Missing text in a prior edition is presented as missing, not as repeal.
 
+## Retrieval checks across legal subjects
+
+Run `node --import tsx tools/legal-title-coverage.mjs` for every catalog title
+and source URL. Duplicate normalized titles should ask for clarification.
+The existing `tools/legal-coverage.mjs` separately checks the article and
+source in each generated question from the ZIP audit.
+
+The cross-domain Vitest suite uses the catalog and indexed heading samples.
+It checks inclusion of the intended article in the evidence supplied to the
+answer model. It does not measure model answers, confirm current legal effect,
+or imply that every document has indexed headings. The working set of
+questions is used for tuning and must not be treated as a blind accuracy test.
+
 ## APIBox references
 
 - [Search](https://apibox.io.vn/vi/docs/vn-law-search/)

@@ -78,7 +78,7 @@ export function normalizeApiBoxDocument(detail: JsonRecord): LegalDocumentInput 
     title: String(detail.title || "").trim().slice(0, 500),
     issuingAuthority,
     jurisdiction: /^Bộ\s/i.test(issuingAuthority) ? "ministry" : "central",
-    ...verifiedAuthority(String(detail.id), String(detail.number || "").trim()),
+    ...verifiedAuthority(String(detail.number || ""), String(detail.title || "")),
     field: String(detail.field || detail.sector || ""),
     issueDate: isoDate(detail.issuedDate),
     effectiveDate,

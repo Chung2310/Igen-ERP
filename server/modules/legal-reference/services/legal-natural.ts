@@ -53,6 +53,39 @@ export function codeTopic(query: string) {
   }
 }
 
+// Resolve broad "which law" questions from the published catalog rather than
+// choosing a decree that happens to contain some of the same words.
+const lawNames = new WeakMap<Document[], Map<string, Document[]>>();
+function namedLaw(text: string, rows: Document[], day: string, filters: Filters): LegalTarget | undefined {
+  const ask = /\b(?:(?:bo )?luat (?:nao|gi)|van ban (?:phap luat )?nao)\b/;
+  if (!ask.test(text)) return;
+  const subject = text.replace(ask, " ")
+    .replace(/\b(?:cho (?:toi|minh) hoi|toi muon biet|duoc quy dinh|quy dinh|dieu chinh|hien nay|hien hanh|ap dung|can cu)\b/g, " ")
+    .replace(/\s+/g, " ").trim().replace(/^(?:ve |viec |van de |luat )+/, "")
+    .replace(/ (?:theo|trong|tai|boi|la|duoc)$/, "").trim();
+  if (!subject || !subject.includes(" ")) return;
+  let names = lawNames.get(rows);
+  if (!names) {
+    names = new Map();
+    for (const row of rows) {
+      if (!/\/QH\d+$/i.test(row.symbol ?? "")) continue;
+      const title = titleOf(row).trim();
+      if (!/^(?:bo )?luat /.test(title) || /\b(?:sua doi|bo sung)\b/.test(title)) continue;
+      const key = title.replace(/^(?:bo )?luat /, "").replace(/ (?:so )?\d+ \d{4} qh\d+$/, "")
+        .replace(/ (?:nam )?\d{4}$/, "");
+      const list = names.get(key) ?? [];
+      list.push(row);
+      names.set(key, list);
+    }
+    lawNames.set(rows, names);
+  }
+  const group = names.get(subject);
+  if (!group) return;
+  const candidates = group.filter(r => eligible(r, day, filters) && r.status === "effective" && r.jurisdiction === "central");
+  if (candidates.length > 1) return { ids: [], ambiguous: true };
+  return { ids: candidates.map(r => r.id), articles: ["Điều 1"] };
+}
+
 export function naturalTarget(query: string, rows: Document[], date: Date, filters: Filters): LegalTarget {
   const day = date.toISOString().slice(0, 10);
   const topic = codeTopic(query);
@@ -77,6 +110,8 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     return { ids: row ? [row.id] : [], articles: ["Điều 1", "Điều 43", "Điều 48", "Điều 94"], homeOverview: true };
   }
 
+  const law = namedLaw(text, rows, day, filters);
+  if (law) return law;
   const words = expandLegal(text).replace(/\b(?:bo luat|ve viec(?! lam)|sau nam|truoc nam)\b/g, "").replace(/\bbao nhieu\b/g, "").split(" ");
   const terms = [...new Set(words.filter(word => word.length > 1 && !stop.has(word) && /[a-z]/.test(word)))];
   if (!terms.length) return { ids: [] };
