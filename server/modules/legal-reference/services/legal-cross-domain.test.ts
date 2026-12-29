@@ -58,12 +58,27 @@ beforeAll(async () => {
   }));
   const parts = db.collection<typeof chunks[number]>("legal_seed_20260723");
   await parts.insertMany(chunks);
+  const consumer = rows.find((row) => row.symbol === "19/2023/QH15")!;
+  await db.collection<{ _id: string }>("legal_seed_20260723").insertMany(
+    Array.from({ length: 11 }, (_, index) => ({
+      ...consumer, _id: consumer.id + ":" + (10000 + index), article: "Điều 4",
+      clause: String(index + 1), text: "Nội dung ngắn " + (index + 1), vector: Buffer.alloc(384),
+    })),
+  );
   await parts.createIndex({ text: "text" }, { default_language: "none" });
 }, 90000);
 
 afterAll(async () => {
   await mongoose.disconnect();
   await mongo?.stop();
+});
+
+it("includes all eleven short clauses and excludes nearby articles for a natural list question", async () => {
+  const query = "Người tiêu dùng có những quyền gì?";
+  const evidence = legalAnswerSources(query, await findLegalMatches(query, date, {}));
+  expect(evidence.every((row) => row.article === "Điều 4" && row.symbol === "19/2023/QH15")).toBe(true);
+  expect(evidence.map((row) => Number(row.clause)).filter(Boolean).sort((a, b) => a - b))
+    .toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 });
 
 it.each(cases)("retrieves evidence across domains for %s", async (query, symbol, number) => {

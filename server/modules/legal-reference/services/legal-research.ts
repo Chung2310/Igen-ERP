@@ -68,6 +68,10 @@ export function subjectScope(query: string) {
     return /luat xay dung|giay phep xay dung/;
 }
 
+export function asksForList(query: string) {
+  return /\b(?:nhung|liet ke|bao gom|gom cac|cac (?:quyen|nghia vu|dieu kien|truong hop|hanh vi))\b/.test(normalizeLegal(query));
+}
+
 const stop = new Set(
   "cho toi cua la va khi thi nhu nao duoc khong co the can xin hay tu neu muon hoi nay quy dinh viec vay theo nam sau ve phai voi tai luat dieu khoan phap bao nhieu trong truong hop mot nhung gi".split(
     " ",
@@ -122,6 +126,7 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   }
   const significant = terms.filter((term) => !term.includes(" "));
   const priority = new Map<number, number>();
+  const exactHeadings = new Set<number>();
   const ranked = [...scores]
     .filter(([i, score]) => {
       if (score < total * 0.42) return false;
@@ -131,6 +136,7 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
       // Prefer the whole subject over a narrower topic with the same vocabulary.
       const words = features(title.trim()).filter((term) => !term.includes(" "));
       const exact = significant.length >= 3 && hits === significant.length && words.length === hits;
+      if (exact) exactHeadings.add(i);
       const completeHeading = words.length >= 3 && question.includes(title) && words.length >= significant.length * 0.6;
       const prefix = significant.length >= 3 && title.startsWith(" " + expanded.replace(/ (?:la gi|nhu the nao)$/, "") + " ");
       const intent = (asksWhere && title.startsWith(" tham quyen ")) || (asksDuration && title.startsWith(" thoi han "));
@@ -157,6 +163,10 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   }
   if (!ranked.length) return fuseHeadings(undefined,semantic,index.topics,!!subjectScope(query));
   const id = index.topics[ranked[0][0]][0];
+  // For a unique matching heading, preserve short clauses which omit the subject.
+  if (asksForList(query) && exactHeadings.size === 1 && exactHeadings.has(ranked[0][0])) {
+    return { ids: [id], articles: [index.topics[ranked[0][0]][1]], listArticle: true };
+  }
   const articles = ranked
     .filter(([i, n]) => index.topics[i][0] === id && (i === ranked[0][0] || n >= ranked[0][1] * 0.75))
     .slice(0, 3)
