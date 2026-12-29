@@ -143,15 +143,22 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     if (terms.includes(words[i - 1]) && terms.includes(words[i])) pairs.add(" " + words[i - 1] + " " + words[i] + " ");
   }
   const phrases = [...pairs];
-  const scope=subjectScope(query);
+  const scope = subjectScope(query);
+  const national = !filters.jurisdiction && !filters.authority &&
+    !/\b(?:tinh|thanh pho|quan|huyen|dia phuong|ubnd|hdnd|ha noi|ho chi minh)\b/.test(text);
   const candidates: { id: string; score: number }[] = [];
   if (phrases.length) {
     for (const row of rows) {
       if (!eligible(row, day, filters)) continue;
       const title = titleOf(row);
-      if(scope && (!scope.test(title.trim()) || (row.jurisdiction==="local" && !filters.jurisdiction))) continue;
-      const score = phrases.reduce((sum, pair) => sum + Number(title.includes(pair)), 0);
-      if (score >= Math.ceil(phrases.length / 2)) candidates.push({ id: row.id, score });
+      if (scope && (!scope.test(title.trim()) || (row.jurisdiction === "local" && !filters.jurisdiction))) continue;
+      const matches = phrases.reduce((sum, pair) => sum + Number(title.includes(pair)), 0);
+      if (matches < Math.ceil(phrases.length / 2)) continue;
+      // Prefer the national instrument on equal phrase coverage. A local
+      // title remains eligible when the user selected an authority or region.
+      const statutory = /^(?:bo )?luat /.test(title.trim()) && !/\b(?:sua doi|bo sung)\b/.test(title);
+      const weight = !national ? 0 : row.jurisdiction === "local" ? -0.55 : statutory ? 0.4 : 0;
+      candidates.push({ id: row.id, score: matches + weight });
     }
   }
   candidates.sort((a, b) => b.score - a.score);
