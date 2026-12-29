@@ -387,7 +387,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       messages: [
         { ...system, content: [system.content, guidance(analysis),
           analysis && sources.every(s => s[pairedEvidence]) ? amendmentFocus(sources) : "", retry ?
-          "Kiểm tra lại căn cứ, từng ý hỏi, số liệu, điều kiện và ngoại lệ. Nếu thiếu dữ kiện, chỉ kết luận có điều kiện và hỏi thông tin còn thiếu. Không suy diễn." : ""].filter(Boolean).join(" ") },
+          "Kiểm tra lại căn cứ, từng ý hỏi, số liệu, điều kiện và ngoại lệ. Nếu thiếu dữ kiện, bắt đầu bằng Nếu, đối chiếu điều kiện đã biết kèm nguồn. Viết riêng từng ngoại lệ có trích dẫn. Kết thúc bằng câu hỏi ngắn chỉ về dữ kiện còn thiếu. Không suy diễn." : ""].filter(Boolean).join(" ") },
         input,
       ],
     }).catch(error => {
@@ -412,7 +412,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       }
       const focused = sources.every(row => row[pairedEvidence]) ||
         sources.every(row => row.sourceUrl === sources[0].sourceUrl && row.article === sources[0].article);
-      const excerpts = focused && articleExcerpts(sources);
+      const excerpts = focused && articleExcerpts(sources, query);
       if (excerpts) {
         const notice = excerpts.sources.some(row => row.snapshot)
           ? "\n\nBản trích 23/07/2026 · Vietnamese Legal Documents, Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents)."

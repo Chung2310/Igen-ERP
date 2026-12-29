@@ -71,6 +71,22 @@ it("quotes only complete excerpts with a traceable citation",()=>{
   expect(articleExcerpts([{...row,sourceUrl:""}])).toBeUndefined();
 });
 
+it("compares a single stated duration without certifying the legal conclusion", () => {
+  const row = {...one, sourceUrl:"https://example.org/doc", article:"Điều 1", clause:"1",
+    text:"Người tham gia chương trình từ 30 ngày trở lên phải thực hiện đăng ký."};
+  const exception = {...row, citation:"[3]", clause:"3", text:"Không được đăng ký mới tại địa điểm thuộc danh mục cấm."};
+  for (const [days, relation] of [[10,"ngắn hơn"], [30,"bằng"], [45,"dài hơn"]] as const) {
+    const result = articleExcerpts([row, exception], "Tôi tham gia trong " + days + " ngày. Có cần đăng ký?");
+    expect(result?.answer).toContain(relation + " mốc 30 ngày " + row.citation);
+    expect(result?.sources).toEqual([row, exception]);
+    expect(result?.answer).toContain(exception.text);
+  }
+  for (const query of ["trong 45 tháng", "trong 45 ngày làm việc", "trong 45 ngày, sau đó 10 ngày", "không tham gia trong 45 ngày"]) {
+    expect(articleExcerpts([row], query)?.answer).toMatch(/^Chưa đủ/);
+  }
+  expect(articleExcerpts([row, {...exception, text: row.text}], "trong 45 ngày")?.answer).toMatch(/^Chưa đủ/);
+});
+
 it("bounds chunk boosts to a single document and ignores invalid or unavailable scores", async () => {
   vi.stubEnv("LEGAL_SEMANTIC_SEARCH", "true");
   const request = vi.fn().mockResolvedValueOnce(Response.json([[0, 0.99], [-1, 1], [1, 0.7], ["2", 1], [3, 5]]))
