@@ -68,7 +68,15 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     return { ids: row ? [row.id] : [], phrase: "luong toi thieu" };
   }
 
-  const words = text.replace(/\bbao nhieu\b/g, "").split(" ");
+  // "Xây nhà" does not occur in the official title "Luật Xây dựng".
+  const home = /\b(?:xay (?:dung )?(?:moi )?nha|lam nha|cat nha)\b/.test(text)
+    && !/\b(?:nha (?:may|xuong|kho|nuoc|hang|chung cu|tro|hat)|xu phat|muc phat|thue|le phi|hop dong|tranh chap|bao hiem)\b/.test(text);
+  if (home && /\b(?:luat (?:nao|gi)|van ban (?:phap luat )?nao|luat xay dung)\b/.test(text)) {
+    const row = rows.find(r => r.symbol === "135/2025/QH15" && r.jurisdiction === "central" && eligible(r, day, filters));
+    return { ids: row ? [row.id] : [], articles: ["Điều 1", "Điều 48", "Điều 94"], homeOverview: true };
+  }
+
+  const words = text.replace(/\b(?:bo luat|ve viec(?! lam)|sau nam|truoc nam)\b/g, "").replace(/\bbao nhieu\b/g, "").split(" ");
   const terms = [...new Set(words.filter(word => word.length > 1 && !stop.has(word) && /[a-z]/.test(word)))];
   if (!terms.length) return { ids: [] };
   const pairs = new Set<string>();

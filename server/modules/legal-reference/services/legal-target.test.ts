@@ -63,6 +63,32 @@ it("keeps the source but switches article in a follow-up", async () => {
   expect(hits).toMatchObject([{ article: "Điều 118", symbol: "91/2015/QH13" }]);
 });
 
+it("finds the governing construction law for colloquial questions without falling back to local decisions", async () => {
+  const { rows } = await sharedCatalog();
+  const q = "bộ luật nào quy định về việc xây nhà sau năm 2026";
+  const asOf = new Date("2026-12-29");
+  const law = rows.find(r => r.id === "185659")!;
+  expect(law).toMatchObject({ symbol: "135/2025/QH15", jurisdiction: "central", issuingAuthority: "Quốc hội" });
+  for (const question of [q, "Xay nha nam 2027 theo luat nao?", "Văn bản nào quy định xây dựng nhà ở riêng lẻ?"]) {
+    expect(naturalTarget(question, rows, asOf, {}).ids).toEqual([law.id]);
+  }
+  expect(naturalTarget(q, [], asOf, {}).ids).toEqual([]);
+  expect(naturalTarget(q, rows, asOf, { jurisdiction: "local" }).ids).toEqual([]);
+  expect(naturalTarget(q, rows, new Date("2025-12-01"), {}).ids).toEqual([]);
+  expect(naturalTarget("Luật nào về xây nhà máy?", rows, asOf, {}).homeOverview).toBeFalsy();
+  const db = mongoose.connection.db!;
+  const fragments = [["1"], ["48", "3"], ["48", "1", "b"], ["94", "1"], ["94", "2"], ["48", "2", "a"]];
+  await db.collection<typeof law & { _id: string; article: string; text: string }>("legal_seed_20260723").insertMany(fragments.map(([article, clause, point], i) => ({
+    ...law, _id: law.id + ":" + i, article: "Điều " + article, clause, point,
+    issuingAuthority: "Bộ Xây dựng", jurisdiction: "ministry", text: "hoạt động xây dựng", vector: Buffer.alloc(384),
+  })));
+  const hits = await findLegalMatches(q, asOf, { authority: "Quốc hội", jurisdiction: "central" });
+  expect(hits).toHaveLength(5);
+  expect(hits.every(m => m.symbol === law.symbol && m.issuingAuthority === "Quốc hội")).toBe(true);
+  expect(hits.some(m => m.article === "Điều 48" && m.clause === "3")).toBe(true);
+  expect(hits.some(m => m.point === "a")).toBe(false);
+});
+
 it("ranks the regional wage table from the central APIBox update and ignores the replaced ZIP copy", async () => {
   const db = mongoose.connection.db!;
   const companyCode = "@APIBOX:183939";
