@@ -49,3 +49,19 @@ Mục `results` ghi từng câu tình huống, điều dự kiến, kết quả 
 Bài thử tên luật dùng MongoDB tạm thời với phần trích Điều 1 của những luật có tên không trùng trong tập đã chọn. Ngày tra cứu cố định là 29/12/2026. Bài thử đối chiếu tên gốc, cách viết không dấu và yêu cầu tìm bản mới nhất. Văn bản quá ngày hết hiệu lực trong dữ liệu phải bị loại. Mỗi lượt chỉ đo đường tìm nguồn cục bộ. Bài thử tự bỏ qua khi chưa khai báo `LEGAL_TEST_ARCHIVE`.
 
 Để đo riêng API tìm kiếm trên staging, cấp biến môi trường `LEGAL_STAGING_TOKEN` qua phiên kiểm thử và chạy `node tools/legal-situations.mjs`. Công cụ gửi tuần tự 18 câu hỏi trong `tools/legal-situations.json`, chỉ kiểm tra năm đoạn nguồn đầu. Nhãn là nguồn dự kiến để rà soát, chưa được thẩm định pháp lý. Không đưa mã truy cập vào tệp kết quả.
+
+## Kiểm tra 10.000 câu hội thoại
+
+```powershell
+node --import tsx --test tools/legal-conversation.check.mjs
+node --import tsx --max-old-space-size=512 --v8-pool-size=1 tools/legal-conversation.mjs --out "$env:LOCALAPPDATA/igen-legal-quality" --split development
+```
+
+Bộ câu lấy 2.000 chủ đề từ tập 5.000 câu trên, ưu tiên tiêu đề có thể đảo cách diễn đạt. Mỗi chủ đề tạo năm biến thể bằng mẫu tiếng Việt. Chúng có tương quan và không đại diện cho 10.000 tình huống thực tế độc lập. Tập phát triển có 1.600 chủ đề, tập giữ riêng có 400 chủ đề. Các nhóm văn bản được giữ nguyên giữa hai đợt kiểm thử. Chọn `--split holdout` để chấm phần giữ riêng hoặc `--split all` khi chốt so sánh.
+
+- Câu kể chuyện có thêm bối cảnh. Báo cáo phân biệt câu tự động đảo ý và câu vẫn giữ cụm từ chính của tiêu đề.
+- Câu không dấu và câu lỗi gõ dùng mẫu riêng. Câu nhiều lượt ghi cả hai tin nhắn và chuỗi ghép để chấm tra cứu khi có ngữ cảnh. Phép đo không kiểm tra khả năng lưu phiên của ứng dụng.
+- Mỗi câu thiếu thông tin nêu chủ đề và hỏi về xử phạt khi chưa mô tả hành vi. Nhãn dự kiến là hỏi lại. Báo cáo đếm riêng số lượt có hoặc không có gợi ý văn bản và số lượt hàm `clarificationFor` chủ động hỏi lại trước khi tìm nguồn (`askedBeforeRetrieval`). Phép đo chưa đánh giá được các câu hỏi lại do mô hình tạo sau khi tìm nguồn, vì vậy `clarificationAccuracy` là `null`.
+- 8.000 lượt còn lại được chấm theo văn bản và điều tham chiếu. Chỉ chạy `naturalTarget` trên tập ứng viên QH của bản trích và `headingTarget` cục bộ. Không gọi dịch vụ vector, API, MongoDB hoặc mô hình sinh. Chưa có luật sư thẩm định nhãn. Không suy ra chất lượng trả lời cuối cùng từ phép đo này.
+
+Khi so sánh hai phiên bản cần xác nhận `questionsHash` và `labelsHash` giống nhau cho từng tập. Chỉ dùng số tổng hợp của tập giữ riêng trong quá trình phát triển.
