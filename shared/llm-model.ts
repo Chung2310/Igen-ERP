@@ -1,5 +1,7 @@
 /** One application policy for language/vision-to-text tasks; media generation uses its own models. */
 export const ERP_LLM_MODEL = "openai/gpt-6-luna";
+/** Initial legal-reference calls only. Regeneration uses the normal ERP policy. */
+export const LEGAL_PRIMARY_CHAT = { model: "openai/gpt-6-sol", modelPolicy: "legal-reference" } as const;
 export const ERP_LLM_FALLBACK_MODELS = [
   "qwen/qwen3.7-flash",
   "deepseek/deepseek-v4.1-flash-1214",
