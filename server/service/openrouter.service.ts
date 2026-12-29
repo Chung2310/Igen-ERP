@@ -7,6 +7,7 @@
  * Model tạo/chỉnh ảnh và fallback ảnh được cấu hình riêng.
  */
 
+import { observeModelUsage } from "./model-usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage, withImageModelFallback } from "./openrouter-image-api";
 import { canonicalAssistantLinkUrl, safeAssistantHttpUrl } from "../../src/components/common/assistant-link-utils";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
@@ -105,6 +106,7 @@ export type OpenRouterContentPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string } }
   | { type: "file"; file: { filename: string; file_data: string } };
+
 
 export interface OpenRouterChatParams {
   /** Caller metadata; Assistant turns use their selected model, other calls use the ERP default. */
@@ -262,6 +264,7 @@ async function chatWithRetries(
 
         return (await response.json()) as any;
       }));
+      observeModelUsage(data?.usage?.cost);
       const message = data.choices?.[0]?.message;
       const text: string = typeof message?.content === "string" ? message.content : "";
       if (!text.trim()) throw Object.assign(new Error('OpenRouter returned an empty completion.'), { status: 502 });

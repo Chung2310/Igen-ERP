@@ -1,10 +1,12 @@
-"""Local-only Vietnamese legal heading retrieval. See legal-reference/README.md."""
+"""Loopback-only Vietnamese legal heading and passage retrieval."""
 import gzip
 import hashlib
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from http.client import HTTPException
+from legal_vectors import DOC_ID, TOTAL, configured
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
@@ -61,41 +63,60 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def reply(self, value):
+        data = json.dumps(value, allow_nan=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path != "/status" or self.headers.get("Origin"):
+            self.send_error(400)
+            return
+        self.reply(service.current.status() if service else {
+            "backend": "headings", "indexed": 0, "total": TOTAL, "complete": False, "available": False,
+        })
+
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if self.path not in ("/rank", "/chunks") or not 0 < length <= 4096 or self.headers.get("Origin"):
+            if self.path not in ("/rank", "/chunks", "/search") or not 0 < length <= 4096 or self.headers.get("Origin"):
                 self.send_error(400)
                 return
             body = json.loads(self.rfile.read(length))
             query = body["query"]
             doc = body.get("id")
-            if self.path == "/chunks" and (not isinstance(doc, str) or not doc.isdecimal()):
+            if self.path == "/chunks" and (not isinstance(doc, str) or not DOC_ID.fullmatch(doc)):
                 raise ValueError()
             if not isinstance(query, str) or not 0 < len(query) <= 500:
                 raise ValueError()
         except (KeyError, TypeError, ValueError):
             self.send_error(400)
             return
-        if self.path == "/chunks":
-            results = chunks.rank(doc, embed(["query: " + query])[0]) if chunks and doc in chunks.docs else []
-        else:
+        if self.path == "/rank":
             scores = vectors @ embed(["query: " + query])[0]
-            results = [[*topics[i][:2], float(scores[i])] for i in np.argsort(-scores)[:40]]
-        data = json.dumps(results, allow_nan=False).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+            self.reply([[*topics[i][:2], float(scores[i])] for i in np.argsort(-scores)[:40]])
+            return
+        chunks = service.current if service else None
+        if not chunks or not chunks.available or (self.path == "/chunks" and doc not in chunks.docs):
+            self.reply([])
+            return
+        try:
+            vector = embed(["query: " + query])[0]
+            results = chunks.rank(doc, vector) if self.path == "/chunks" else chunks.search(vector)
+        except (OSError, HTTPException, ValueError, RuntimeError, TypeError, KeyError):
+            self.send_error(503)
+            return
+        self.reply(results)
 
 
 if __name__ == "__main__":
-    chunks = None
-    if os.environ.get("IGEN_E5_CHUNKS"):
-        from legal_chunks import ChunkIndex, identity
-        signature = identity(model, tokenizer)
-        chunks = ChunkIndex(Path(os.environ["IGEN_E5_CHUNKS"]) / signature / "full", signature)
+    service = configured(model, tokenizer)
+    if service:
+        service.start()
     vectors = build()
     print("Ready", len(vectors), flush=True)
-    HTTPServer(("127.0.0.1", 18345), Handler).serve_forever()
+    HTTPServer(("127.0.0.1", int(os.environ.get("IGEN_E5_PORT", "18345"))), Handler).serve_forever()

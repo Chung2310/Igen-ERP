@@ -1,8 +1,10 @@
-// APIBox and the July snapshot both list the drafting ministry for this law.
-// Require the exact source ID and symbol before overriding any agency metadata.
-// https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/luat135-2025.pdf
-export function verifiedAuthority(id?: string, symbol?: string) {
-  if (id === "185659" && symbol === "135/2025/QH15") {
-    return { issuingAuthority: "Quốc hội", jurisdiction: "central" } as const;
-  }
+// Check both the document type and the issuing body's code. A ministry may
+// be the drafter. Never infer an issuer from a citation in body text.
+// https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/4/64_2025_qh15.signed.pdf#page=2
+export function verifiedAuthority(symbol = "", title = "") {
+  const number = symbol.trim().match(/^(?:(?:bộ luật|luật|nghị quyết)\s+(?:số\s*:?\s*)?)?(\d{1,4}\/\d{4}\/QH\d{1,2})$/iu);
+  if (!number || !/^(?:bộ luật|luật|nghị quyết)\s/iu.test(title.trim())) return;
+  const cited = title.match(/\b\d+\/\d{4}\/QH\d+\b/giu);
+  if (cited && !cited.some((value) => value.toUpperCase() === number[1].toUpperCase())) return;
+  return { issuingAuthority: "Quốc hội", jurisdiction: "central" } as const;
 }

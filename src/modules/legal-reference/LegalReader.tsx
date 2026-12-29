@@ -170,7 +170,62 @@ function articleText(data: Reading, article: string) {
     .map((p) => [p.point ? p.point + ")" : p.clause ? p.clause + "." : "", p.text].filter(Boolean).join(" "))
     .join("\n\n");
 }
+function ChangeLinks({ id, article, open }: {
+  id: string;
+  article: string;
+  open: (id: string, article?: string) => void;
+}) {
+  const [expanded, toggle] = useState(false);
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.changes>>>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!expanded || rows) return;
+    const c = new AbortController();
+    api.changes(id, article, c.signal).then(value => {
+      if (!c.signal.aborted) setRows(value);
+    }).catch(() => {
+      if (!c.signal.aborted) setError(true);
+    });
+    return () => c.abort();
+  }, [expanded, id, article, rows]);
+  if (!/^Điều /u.test(article)) return null;
+  return (
+    <div className="space-y-2">
+      <button type="button" className={button} aria-expanded={expanded} onClick={() => {
+        setError(false);
+        toggle(!expanded);
+      }}>
+        Tra sửa đổi của {article}
+      </button>
+      {expanded && (
+        <div className="space-y-2 text-sm text-on-surface-variant" aria-live="polite">
+          {error ? <p role="alert">Không tải được liên kết. Đóng và mở lại để thử lại.</p>
+            : !rows ? <p>Đang kiểm tra văn bản liên quan…</p>
+            : !rows.length ? <p>Chưa tìm thấy liên kết trong phần đã lập chỉ mục. Cần đối chiếu văn bản gốc để xác định hiệu lực.</p>
+            : <>
+              <p>Liên kết do hệ thống nhận diện. Cần kiểm tra nội dung và thời điểm áp dụng trong văn bản gốc.</p>
+              <ul className="space-y-2">
+                {rows.map((row, i) => (
+                  <li key={[row.id, row.article, row.clause, row.point, i].join("-")}>
+                    <button type="button" className={cn(button, "max-w-full whitespace-normal text-left")}
+                      onClick={() => open(row.id, row.article)}>
+                      {[row.symbol, row.article, row.clause && "khoản " + row.clause, row.point && "điểm " + row.point,
+                        row.action === "repeals" ? "Bãi bỏ" : row.action === "replaces" ? "Thay thế" : "Sửa đổi, bổ sung",
+                        row.effectiveDate && dateLabel(row.effectiveDate)].filter(Boolean).join(" · ")}
+                    </button>
+                    <p className="text-pretty">{row.title}</p>
+                  </li>
+                ))}
+              </ul>
+            </>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Reader({
+  initial,
   id,
   open,
   ask,
@@ -179,13 +234,14 @@ export function Reader({
 }: {
   onSaved: () => void;
   id: string;
-  open: (id: string) => void;
+  initial?: { article?: string; version?: number; snapshot?: boolean };
+  open: (id: string, article?: string) => void;
   ask: (q: string) => void;
   close: () => void;
 }) {
   const [data, setData] = useState<Reading>();
   const [prior, setPrior] = useState<Reading>();
-  const [article, select] = useState("");
+  const [article, select] = useState(initial?.article ?? "");
   const [note, edit] = useState("");
   const [following, follow] = useState(false);
   const [large, enlarge] = useState(false);
@@ -198,6 +254,15 @@ export function Reader({
     Promise.all([api.read(id, c.signal), api.saved(c.signal)])
       .then(([value, list]) => {
         if (c.signal.aborted) return;
+        if (initial?.snapshot !== undefined && initial.snapshot !== value.snapshot) {
+          setError("Nguồn đã thay đổi. Hãy tra cứu lại để mở đúng bản trích dẫn.");
+          return;
+        }
+        if (initial?.version && initial.version !== value.current) setCompare(String(initial.version));
+        else if (initial?.article && !value.parts.some(p => p.article === initial.article)) {
+          setError("Bản này không có điều được trích dẫn. Hãy tra cứu lại.");
+          return;
+        }
         setData(value);
         const item = list.find((s) => s.documentId === id);
         edit(item?.note || "");
@@ -207,7 +272,7 @@ export function Reader({
         if (!c.signal.aborted) setError("Không thể mở văn bản và ghi chú. Hãy quay lại danh mục và thử lại.");
       });
     return () => c.abort();
-  }, [id]);
+  }, [id, initial]);
   useEffect(() => {
     setPrior(undefined);
     if (!compare) return;
@@ -257,7 +322,7 @@ export function Reader({
   return (
     <section className={cn(panelClass, "space-y-4")}>
       <button className={button} onClick={close}>
-        Về danh mục
+        Quay lại
       </button>
       {error && (
         <p role="alert" className="text-error">
@@ -362,6 +427,7 @@ export function Reader({
                 <h3 aria-live="polite" className="text-balance font-semibold">
                   {active}
                 </h3>
+                <ChangeLinks key={"changes-" + active} id={id} article={active} open={open} />
                 {data.versions.length > 1 && active !== "Nội dung" && (
                   <ArticleHistory key={active} id={id} article={active} data={data} compare={chooseComparison} />
                 )}

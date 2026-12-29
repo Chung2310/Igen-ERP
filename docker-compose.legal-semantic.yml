@@ -1,13 +1,21 @@
-# Optional override. Do not expose the model port to other containers or the host.
+# Optional E5 service. Use --profile legal-qdrant to add Qdrant and its importer.
+# Set IGEN_E5_QDRANT=true and LEGAL_VECTOR_SEARCH=true when using this profile.
 services:
   igen-erp:
     environment:
       LEGAL_SEMANTIC_SEARCH: "true"
+      LEGAL_VECTOR_SEARCH: "${LEGAL_VECTOR_SEARCH:-false}"
   legal-semantic:
-    build:
+    build: &legal-build
       context: .
       dockerfile: Dockerfile.legal-semantic
     network_mode: "service:igen-erp"
+    environment:
+      IGEN_E5_CHUNKS: /vectors
+      IGEN_E5_ALLOW_PARTIAL: "${IGEN_E5_ALLOW_PARTIAL:-false}"
+      IGEN_E5_QDRANT: "${IGEN_E5_QDRANT:-false}"
+    volumes:
+      - "${IGEN_E5_CHUNKS_DIR:-./.legal-vectors}:/vectors:ro"
     restart: unless-stopped
     mem_limit: 1200m
     cpus: 2
@@ -15,3 +23,36 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+  legal-qdrant:
+    profiles: [legal-qdrant]
+    image: qdrant/qdrant:v1.21.0
+    network_mode: "service:igen-erp"
+    environment:
+      QDRANT__SERVICE__HOST: "127.0.0.1"
+      QDRANT__TELEMETRY_DISABLED: "true"
+      QDRANT__STORAGE__PERFORMANCE__MAX_SEARCH_THREADS: "2"
+    volumes:
+      - legal_qdrant_data:/qdrant/storage
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+  legal-vector-import:
+    profiles: [legal-qdrant]
+    build: *legal-build
+    network_mode: "service:igen-erp"
+    command: ["python", "-u", "tools/legal_vectors.py", "/vectors", "--watch"]
+    depends_on:
+      - legal-qdrant
+    volumes:
+      - "${IGEN_E5_CHUNKS_DIR:-./.legal-vectors}:/vectors:ro"
+    restart: on-failure
+    mem_limit: 512m
+    cpus: 1
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  legal_qdrant_data:

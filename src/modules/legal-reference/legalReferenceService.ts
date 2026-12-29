@@ -18,6 +18,8 @@ export type LegalDocument = {
 export type LegalHealth = { documents: number; seedDocuments: number; seedChunks: number };
 
 export type LegalSearchMatch = {
+  referenceId?: string;
+  snapshot?: boolean;
   score: number;
   keywordScore?: number;
   embeddingScore?: number;
@@ -62,6 +64,11 @@ export type Reading = {revision:string;document:LegalDocument;parts:Pick<LegalSe
   current:number;snapshot:boolean};
 const base="/api/v1/legal-reference";
 export const legalReferenceService = {
+  changes: (id: string, article: string, signal: AbortSignal) => requestJson<{
+    id: string; symbol: string; article: string; title: string; clause?: string; point?: string;
+    action: "amends" | "repeals" | "replaces"; effectiveDate?: string;
+  }[]>(base + "/read/" + encodeURIComponent(id) + "/changes?" + new URLSearchParams({ article }),
+    { signal, cache: "no-store" }),
   history: (id: string, article: string, signal: AbortSignal) => requestJson<ArticleVersion[]>(
     base + "/read/" + encodeURIComponent(id) + "/history?" + new URLSearchParams({ article }),
     { signal, cache: "no-store" },

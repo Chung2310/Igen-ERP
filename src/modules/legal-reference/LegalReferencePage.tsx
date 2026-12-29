@@ -50,7 +50,14 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 export default function LegalReferencePage() {
   const [reading,setReading]=useState("");
-  const open=(id:string)=>{setReading(id);setSection("read");};
+  const [initial, setInitial] = useState<{ article?: string; version?: number; snapshot?: boolean }>();
+  const [returnSection, setReturnSection] = useState<Section>("documents");
+  const open = (id: string, article?: string, version?: number, snapshot?: boolean) => {
+    if (section !== "read") setReturnSection(section);
+    setInitial({ article, version, snapshot });
+    setReading(id);
+    setSection("read");
+  };
   const library = useSavedLibrary();
   const changed = library.list?.filter((item) => item.changed).length ?? 0;
   const [section, setSection] = useState<Section>("documents");
@@ -103,14 +110,20 @@ export default function LegalReferencePage() {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [query, jurisdictionFilter, statusFilter, offset, reload]);
   const hasDocumentFilters = Boolean(query.trim() || jurisdictionFilter || statusFilter);
+  const questionTooLong = searchForm.query.trim().length > 3000;
+  const cannotSearch = busy || questionTooLong || !searchForm.query.trim();
+
   async function runSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setAnswering(false); setSearchError(""); setGeneratedAnswer(""); setSearched(true);
+    event.preventDefault();
+    if (cannotSearch) return;
+    setBusy(true); setAnswering(false); setSearchError(""); setGeneratedAnswer(""); setSearched(true);
     try { const result = await legalReferenceService.search(searchForm); setSearchResults(result.matches); }
     catch (error) { setSearchError(error instanceof Error ? error.message : "Không thể tra cứu văn bản."); setSearchResults([]); }
     finally { setBusy(false); }
   }
 
   async function runAnswer() {
+    if (cannotSearch) return;
     setBusy(true); setAnswering(true); setSearchError(""); setGeneratedAnswer(""); setSearched(true);
     try {
       const result = await legalReferenceService.answer(searchForm);
@@ -170,7 +183,7 @@ export default function LegalReferencePage() {
         </p>
         </>}
         {section==="saved"&&<SavedLibrary library={library} open={open}/>}
-        {section==="read"&&<Reader onSaved={library.reload} key={reading} id={reading} open={open} close={()=>setSection("documents")} ask={q=>{
+        {section==="read"&&<Reader onSaved={library.reload} key={reading + initial?.article} initial={initial} id={reading} open={open} close={()=>setSection(returnSection)} ask={q=>{
           setSearchForm(f=>({...f,query:q,field:"",authority:"",jurisdiction:""}));setSearched(false);
           setGeneratedAnswer("");setSearchResults([]);setSearchError("");setSection("search");
         }}/>}
@@ -269,7 +282,10 @@ export default function LegalReferencePage() {
               <Field label="Nội dung cần tra cứu">
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
-                  <input type="search" className={cn(inputClass, "pl-9")} required maxLength={500} placeholder="Nhập từ khóa hoặc câu hỏi…" value={searchForm.query} onChange={(event) => setSearchForm((current) => ({ ...current, query: event.target.value }))} />
+                  <input type="search" className={cn(inputClass, "pl-9")} required
+                    aria-invalid={questionTooLong}
+                    aria-describedby={questionTooLong ? "legal-query-error" : "legal-answer-help"}
+                    placeholder="Nhập từ khóa hoặc câu hỏi…" value={searchForm.query} onChange={(event) => setSearchForm((current) => ({ ...current, query: event.target.value }))} />
                 </div>
               </Field>
               <Field label="Tra cứu tại ngày">
@@ -286,17 +302,22 @@ export default function LegalReferencePage() {
                 <input className={inputClass} value={searchForm.authority} onChange={(event) => setSearchForm((current) => ({ ...current, authority: event.target.value }))} />
               </Field>
               <div className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-5">
-                <button type="submit" disabled={busy} className={cn(primaryCreateButtonClass, "min-h-9 rounded-md")}>
+                <button type="submit" disabled={cannotSearch} className={cn(primaryCreateButtonClass, "min-h-9 rounded-md")}>
                   <Search className="size-3.5" aria-hidden="true" />
                   <span>{busy && !answering ? "Đang tra cứu…" : "Tra cứu"}</span>
                 </button>
-                <button type="button" onClick={() => void runAnswer()} disabled={busy || !searchForm.query.trim()} aria-describedby="legal-answer-help" className={cn(secondaryButtonClass, "text-primary")}>
+                <button type="button" onClick={() => void runAnswer()} disabled={cannotSearch} aria-describedby="legal-answer-help" className={cn(secondaryButtonClass, "text-primary")}>
                   {answering ? "Đang tổng hợp…" : "Trả lời có trích dẫn"}
                 </button>
               </div>
             </form>
 
-            <p id="legal-answer-help" className="text-pretty text-xs text-on-surface-variant">Nhập câu hỏi để nhận câu trả lời có trích dẫn từ kho chung.</p>
+            {questionTooLong && (
+              <p id="legal-query-error" role="alert" className="text-pretty text-sm text-error">
+                Vui lòng rút gọn câu hỏi còn tối đa 3.000 ký tự, giữ lại những điều kiện quan trọng.
+              </p>
+            )}
+            <p id="legal-answer-help" className="text-pretty text-xs text-on-surface-variant">Bạn có thể nêu tình huống, thời điểm và địa phương liên quan trong tối đa 3.000 ký tự. Tránh nhập thông tin định danh.</p>
             {searchError && <p role="alert" className="rounded-md border border-error/30 bg-surface-container-lowest p-3 text-sm text-error">{searchError}</p>}
 
             {generatedAnswer && (
@@ -339,6 +360,13 @@ export default function LegalReferencePage() {
                       {match.versionNumber ? ` · Bản ${match.versionNumber}` : ""}
                     </p>
                     <p className="mt-1 whitespace-pre-wrap text-pretty text-sm leading-6 text-on-surface-variant">{match.text}</p>
+                    {match.referenceId && (
+                      <button type="button" className={cn(secondaryButtonClass, "mt-2")}
+                        aria-label={["Đọc", match.article || "văn bản", match.symbol].join(" ")}
+                        onClick={() => open(match.referenceId!, match.article, match.versionNumber, !!match.snapshot)}>
+                        Đọc {match.article || "văn bản"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ol>

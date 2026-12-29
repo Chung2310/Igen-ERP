@@ -18,7 +18,7 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const repositoryStatus = /\b(?:xem|kiem tra|tra cuu|thong ke)\b.{0,50}\b(?:tinh trang|trang thai|suc khoe|so luong)\b.{0,40}\bkho van ban\b/.test(task);
   if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
   const dateCorrection = pendingLegalDate && /^ngay\s+\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(text);
-  const detail = /^(?:o |tai |toi xay |nha (?:toi |co )?\d+ tang|\d+ tang|dien tich |dat (?:o|tho cu)\b)/;
+  const detail = /^(?:\d+(?:[.,]\d+)? (?:ngay|thang|nam|tuoi|tuan|gio|trieu|ty|met|m2)\b|(?:toi |minh )?(?:da|chua|khong|co)(?: (?:ky|dang ky|dong|nhan|nop|lam|du|tham gia|duoc cap)\b|[.!]?$)|(?:la )?(?:ca nhan|to chuc|doanh nghiep|nguoi lao dong|nguoi su dung lao dong)[.!]?$|o |tai |toi xay |nha (?:toi |co )?\d+ tang|\d+ tang|dien tich |dat (?:o|tho cu)\b)/;
   const followUp = dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && detail.test(text) || lastLink === "/van-ban-phap-luat"
     && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
