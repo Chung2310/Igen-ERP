@@ -1,5 +1,5 @@
-import { analysisAccepted, reviewInstructions, type LegalAnalysis } from "./legal-analysis";
-import { ERP_LLM_MODEL } from "../../../../shared/llm-model";
+import { analysisAccepted, hasLegalException, reviewInstructions, type LegalAnalysis } from "./legal-analysis";
+import { ERP_LLM_MODEL, LEGAL_PRIMARY_CHAT } from "../../../../shared/llm-model";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { verifyCitations, normalizeLegal } from "./legal-research";
 
@@ -76,10 +76,12 @@ export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources
   if (!selected.length) return;
   const candidate = durationComparison(query, sources);
   const comparison = candidate && selected.some(row => row === candidate.source) ? candidate.text : undefined;
-  if (comparison) {
-    const exception = sources.find(row => row.sourceUrl && row.clause && row.clause !== selected[0].clause &&
-      /(?:không được|trừ trường hợp|ngoại trừ)/iu.test(row.text) &&
-      row.text.trim().length >= 45 && row.text.length <= 1100 && !/[:;]$/.test(row.text.trim()));
+  // Keep exceptions next to their rule, including ordinary lookups without a duration.
+  for (const base of selected.slice()) {
+    const exception = sources.find(row => row.sourceUrl === base.sourceUrl && row.symbol === base.symbol &&
+      row.article === base.article && !selected.includes(row) && row.text.trim() !== base.text.trim() &&
+      hasLegalException(row.text) && row.text.trim().length >= 15 &&
+      row.text.length <= 1100 && !/[:;]$/.test(row.text.trim()));
     if (exception) selected.push(exception);
   }
   const changes = sources.filter(row => row.sourceUrl && row.article && !selected.includes(row)
@@ -103,7 +105,7 @@ export function segmentAnswer(answer: string) {
     .replace(/^(có|không|chưa)\.\s+(?=[^.!?\n]+\[\d+\])/iu, "$1, ")
     .replace(/([.!?])\s+((?:\[\d+\][ \t]*)+)/g, "$2$1 ")
     .replace(/^\s*\d+\.\s+/gm, "")
-    .split(/\n+|(?<=\];)\s+|(?<=[.!?])\s+(?=[\p{Lu}\d*])/u)
+    .split(/\n+|(?<=\][;.!?])\s+|(?<=[.!?])\s+(?=[\p{Lu}\d*])/u)
     .map((text) => text.trim())
     .filter(Boolean);
 }
@@ -179,12 +181,14 @@ function referencesSupported(statement: string, cited: Evidence[]) {
   for (const child of cited) {
     if (!child.sourceUrl || !child.point || !child.clause || !child.article) continue;
     const body = plainText(child.text);
-    if (!/^sửa đổi,? bổ sung khoản \d+[a-z]? như sau/u.test(body)) continue;
+    const replacement = body.match(/^sửa đổi,? bổ sung (khoản \d+[a-z]?) như sau/u)?.[1];
+    if (!replacement) continue;
     const parents = cited.filter(row => row.sourceUrl === child.sourceUrl && row.symbol === child.symbol &&
       row.article === child.article && row.clause === child.clause && !row.point);
     if (parents.length !== 1) continue;
     const article = plainText(parents[0].text).match(/^sửa đổi,? bổ sung một số khoản của (điều \d+[a-z]?) như sau:?$/u)?.[1];
     if (!article) continue;
+    locations.push(new Set([article, replacement]));
     for (const [, point, clause] of body.matchAll(/(?:điểm ([a-zđ]) )?(khoản \d+[a-z]?) điều này/gu)) {
       locations.push(new Set([article, clause, ...(point ? ["điểm " + point] : [])]));
     }
@@ -207,8 +211,11 @@ function supportedStatement(part: string, used: Evidence[], analysis?: LegalAnal
     // Allow headings, clarification questions and cautions about the requested year.
     if (statement.endsWith("?")) return true;
     if (expected.size || /\d+ *(?:%|đồng|triệu|tỷ)/u.test(statement)) return false;
-    if (/^(?:[-•] )?(?:cần |nên |vui lòng )?(?:kiểm tra|đối chiếu|xác minh|chưa đủ căn cứ)/u.test(statement)) return true;
-    return !/(?:bắt buộc|phải (?:nộp|đăng ký|thực hiện|xin|có|đóng)|bị (?:xử )?phạt|(?:có|hết) hiệu lực từ|nghiêm cấm)/u.test(statement);
+    if (/^(?:[-•] )?(?:cần |nên |vui lòng )?(?:kiểm tra|đối chiếu|xác minh|chưa đủ căn cứ|chưa thể kết luận)(?!\p{L})/u.test(statement)
+      && !/[;:]/u.test(statement)) return true;
+    if (/^(?:[-•] )?(?:bạn|anh|chị|công ty|doanh nghiệp|người lao động) (?:đã |chưa |không )?(?:đủ điều kiện|có quyền|được miễn|được phép|phải|vi phạm)(?!\p{L})/u.test(statement)) return false;
+    const assertion = /(?:bắt buộc|phải (?:nộp|đăng ký|thực hiện|xin|có|đóng|trả|thông báo|bồi thường)|bị (?:xử )?phạt|(?:có|hết) hiệu lực từ|nghiêm cấm|(?:không |chưa )?đủ điều kiện (?:để |được |hưởng|nhận|đăng ký)|có (?:quyền|nghĩa vụ|trách nhiệm) |(?:không )?được (?:phép|miễn|hưởng|đăng ký|áp dụng|cấp|nhận)|(?:không cần|không phải) (?:xin|nộp|đăng ký|thực hiện|đóng)|(?:là|hoàn toàn) (?:hợp pháp|trái luật|vi phạm))/u;
+    return !assertion.test(statement);
   }
   const cited = verifyCitations(part, used);
   if (!cited.length || !referencesSupported(statement, cited)) return false;
@@ -244,12 +251,19 @@ function supportedStatement(part: string, used: Evidence[], analysis?: LegalAnal
   return [...expected].every((fact) => available.has(fact));
 }
 
-export async function checkLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis) {
+export async function checkLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis, retry = false) {
   const used = verifyCitations(answer, sources);
   if (!used.length) return [];
   const segments = segmentAnswer(answer);
   for (const part of segments) {
     if (!supportedStatement(part, used, analysis)) return [];
+    // Reject blanket rules contradicted by an explicit carve-out in the same article.
+    if (/(?:không có (?:bất kỳ )?ngoại lệ|không có trường hợp (?:nào )?ngoại lệ|không (?:có )?ngoại lệ nào)/u.test(plainText(part))) {
+      const cited = used.filter(row => part.includes(row.citation));
+      const conflict = sources.some(row => row.article && row.sourceUrl && hasLegalException(row.text, true) &&
+        cited.some(ref => ref.sourceUrl === row.sourceUrl && ref.symbol === row.symbol && ref.article === row.article));
+      if (conflict) return [];
+    }
   }
   if (!analysis && process.env.LEGAL_CLAIM_REVIEW !== "true") return used;
   if (!segments.length || segments.length > 32) return [];
@@ -265,7 +279,7 @@ export async function checkLegalAnswer<T extends Evidence>(answer: string, sourc
   }));
   const checks = segments.map((statement, i) => ({ id: i + 1, statement, allowed: statement.match(/\[\d+\]/g) ?? [] }));
   const review = await openrouterChat({
-    model: ERP_LLM_MODEL,
+    ...(retry ? { model: ERP_LLM_MODEL } : LEGAL_PRIMARY_CHAT),
     temperature: 0,
     maxTokens: analysis && sources.length > 8 ? 2600 : 1200,
     jsonMode: true,

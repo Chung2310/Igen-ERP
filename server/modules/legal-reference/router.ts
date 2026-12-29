@@ -1,3 +1,4 @@
+import { titleRequest, lawPointers, verifiedHeading, lawSummary } from "./services/legal-law-title";
 import { sourceSummary } from "./services/legal-summary";
 import { supplementIntentEvidence } from "./services/legal-intent";
 import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-paired";
@@ -15,7 +16,7 @@ import { asksForList, headingTarget, subjectScope, normalizeLegal } from "./serv
 import { eligible, codeTopic, naturalTarget, naturalRelevance } from "./services/legal-natural";
 import { parseReference, resolveReference } from "./services/legal-target";
 import { blockedSourceIds, seedMatches, sharedCatalog } from "./services/legal-seed";
-import { ERP_LLM_MODEL } from "../../../shared/llm-model";
+import { ERP_LLM_MODEL, LEGAL_PRIMARY_CHAT } from "../../../shared/llm-model";
 import { Router, type Response } from "express";
 import { requirePermission, type AuthenticatedRequest } from "../../middleware/auth";
 import { openrouterChat } from "../../service/openrouter.service";
@@ -122,10 +123,38 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
   return (await lookupLegalMatches(queryText, asOf, filters)) ?? [];
 }
 
+// The catalog array is replaced on refresh. Cache only the national subset,
+// then apply request-specific dates and filters on every lookup.
+type LegalCatalog = Awaited<ReturnType<typeof sharedCatalog>>["rows"];
+const nationalCatalogs = new WeakMap<LegalCatalog, LegalCatalog>();
+function nationalLaws(rows: LegalCatalog) {
+  const cached = nationalCatalogs.get(rows);
+  if (cached) return cached;
+  const laws = rows.filter(row => row.status === "effective" && /\/QH\d+$/i.test(row.symbol));
+  nationalCatalogs.set(rows, laws);
+  return laws;
+}
+
 // null means the citation needs clarification before retrieving any text.
 async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[] | null> {
   const ref = parseReference(queryText);
   const { rows } = await sharedCatalog();
+  if (!ref.symbols.length && !ref.sourceUrl && !ref.title && !ref.articles &&
+      !filters.jurisdiction?.match(/^(local|ministry)$/) && titleRequest(queryText)) {
+    const day = asOf.toISOString().slice(0,10);
+    const titles = new Map(nationalLaws(rows).filter(row => eligible(row, day, filters)).map(row => [row.id, row.title] as const));
+    const pointers = await lawPointers(queryText, titles).catch(() => []);
+    if (pointers.length) {
+      const headings = await Promise.all(pointers.map(async p => {
+        const hits = await retrieve(queryText, asOf, filters,
+          { ids: [p.id], articles: [p.article], listArticle: true }, true);
+        return verifiedHeading(p, hits ?? []);
+      }));
+      const verified = headings.filter(h => h !== undefined);
+      // Missing/expired chunks cannot authorize an unrelated keyword fallback.
+      return verified;
+    }
+  }
   let target = ref.symbols.length || ref.code || ref.sourceUrl || ref.title
     ? resolveReference(ref, rows, queryText, filters)
     : naturalTarget(queryText, rows, asOf, filters);
@@ -135,9 +164,9 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
     const day = asOf.toISOString().slice(0,10);
     const scope=subjectScope(queryText);
     const foreign = /\b(?:nuoc ngoai|nguoi ngoai quoc|nhap canh|xuat canh|thi thuc|visa)\b/.test(normalizeLegal(queryText));
-    const titles = new Map(rows.filter(row => row.status === "effective" && /\/QH\d+$/i.test(row.symbol)
-      && (foreign || !/\bnguoi nuoc ngoai\b/.test(normalizeLegal(row.title)))
+    const titles = new Map(nationalLaws(rows).filter(row => (foreign || !/\bnguoi nuoc ngoai\b/.test(normalizeLegal(row.title)))
       && (!scope || scope.test(normalizeLegal(row.title))) && eligible(row, day, filters)).map(row => [row.id, row.title] as const));
+
     const pair = await pairedTarget(queryText, titles);
     if (pair) {
       const base = await retrieve(queryText, asOf, filters, { ids: [pair.id], articles: pair.articles, listArticle: true }, true);
@@ -365,6 +394,8 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (matches === null) response.locals.legalOutcome = "ambiguous";
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
       answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm ngày ban hành, cơ quan hoặc địa phương cùng số hiệu. Bạn cũng có thể ghi tên văn bản trong dấu ngoặc kép hoặc gửi đường dẫn nguồn trong kho." });
+    const overview = lawSummary(legalAnswerSources(query, matches));
+    if (overview) return response.json({ query, asOf: asOf.toISOString(), ...overview });
     const additional = !matches.some(row => row[pairedEvidence]) && !/^(local|ministry)$/.test(filters.jurisdiction)
       ? await supplementIntentEvidence(query, matches, async phrase => {
           const rows = await lookupLegalMatches(phrase, asOf, filters);
@@ -381,7 +412,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const analysis = await analysisFor(query);
     const [system, input] = legalAnswerMessages(query, context);
     const generate = (retry = false) => openrouterChat({
-      model: ERP_LLM_MODEL,
+      ...(retry ? { model: ERP_LLM_MODEL } : LEGAL_PRIMARY_CHAT),
       temperature: 0.1,
       maxTokens: analysis && sources.length > 8 ? 3200 : 1200,
       messages: [
@@ -397,11 +428,11 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       throw error;
     });
     let result = await generate();
-    const check = (text:string) => checkLegalAnswer(text, sources, analysis).catch(() => null);
+    const check = (text:string, retry = false) => checkLegalAnswer(text, sources, analysis, retry).catch(() => null);
     let used = result ? await check(result.text) : null;
     if (used && !used.length && (analysis || !scopeExcerpt(query, sources))) {
       result = await generate(true);
-      used = result ? await check(result.text) : null;
+      used = result ? await check(result.text, true) : null;
     }
     if (!result || !used?.length) {
       response.locals.legalOutcome = "unverified";

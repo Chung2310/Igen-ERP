@@ -153,6 +153,15 @@ export function resolveReference(ref: Reference, rows: CatalogRow[], query = "",
   const text = " " + agency(query) + " ";
   for (const group of groups.values()) {
     let candidates = group.filter(matchesFilters);
+    // Quốc hội can issue a resolution with the same symbol as a law.
+    // A single surviving catalogue entry is not proof that its type matches.
+    if (groups.size === 1 && ref.code)
+      candidates = candidates.filter(row => catalogTitle(row).startsWith(ref.code!));
+    if (groups.size === 1 && ref.symbols[0].match(/\/qh\d+$/) && !ref.sourceUrl && !ref.title) {
+      const before = fold(query).split(/\d+\s*\/\s*\d{4}\s*\/\s*qh\d+/)[0].trim();
+      if (/\bluat(?: so)?[: ]*$/.test(before)) candidates = candidates.filter(row => !/^nghi quyet\b/.test(catalogTitle(row)));
+      if (/\bnghi quyet(?: so)?[: ]*$/.test(before)) candidates = candidates.filter(row => !/^(?:bo )?luat\b/.test(catalogTitle(row)));
+    }
     if (group.length > 1) {
       const exact = group.filter(row => {
         const name = agency(row.issuingAuthority);
@@ -173,7 +182,7 @@ export function resolveReference(ref: Reference, rows: CatalogRow[], query = "",
       });
       if (named.length) candidates = candidates.filter(row => named.includes(row));
       // Never mix jurisdictions in the evidence sent to the answer model.
-      if (ref.code && groups.size === 1) candidates = candidates.filter(row => fold(row.title).startsWith(ref.code!));
+
     }
     if (groups.size === 1) candidates = candidates.filter(matchesMetadata);
     if (candidates.length > 1) {

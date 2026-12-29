@@ -1,4 +1,4 @@
-import { ERP_LLM_MODEL } from "../../../../shared/llm-model";
+import { LEGAL_PRIMARY_CHAT } from "../../../../shared/llm-model";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { expandLegal, normalizeLegal, subjectScope } from "./legal-research";
 import { parseReference } from "./legal-target";
@@ -159,7 +159,7 @@ export async function planLegalIntent(query: string, options: { allowModel?: boo
   if (!options.allowModel || process.env.LEGAL_INTENT_PLANNING !== "true") return fallback;
   try {
     const result = await openrouterChat({
-      model: ERP_LLM_MODEL,
+      ...LEGAL_PRIMARY_CHAT,
       temperature: 0,
       jsonMode: true,
       maxTokens: 350,
