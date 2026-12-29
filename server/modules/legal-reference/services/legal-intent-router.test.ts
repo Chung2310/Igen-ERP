@@ -67,6 +67,14 @@ it("never treats a duration in the question as a legal threshold",async()=>{
   expect(result.answer).not.toContain("8 tháng");
 });
 
+it("answers an unambiguous law identification directly from the scope without model generation",async()=>{
+  lookup.mockResolvedValueOnce([{...temp,article:"Điều 1",effectiveDate:"2021-07-01",text:"Phạm vi điều chỉnh Luật này quy định về nội dung thử nghiệm."}]);
+  const result=await answer("Luật nào quy định về cư trú?");
+  expect(result.answer).toContain("68/2020/QH14");
+  expect(result.answer).toContain("01/07/2021");
+  expect(model).not.toHaveBeenCalled();
+});
+
 it("rechecks a cited but inapplicable answer against the full evidence and asks for missing facts",async()=>{
   lookup.mockResolvedValueOnce([temp,{...temp,text:"Ngoại lệ trong trường hợp đặc biệt"}]);
   model.mockResolvedValueOnce({text:"Bạn đủ điều kiện [1]."})
