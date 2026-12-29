@@ -1,4 +1,4 @@
-import { analysisIssues, hasLegalException, reviewInstructions, type LegalAnalysis } from "./legal-analysis";
+import { durationUnknown, analysisIssues, hasLegalException, reviewInstructions, type LegalAnalysis } from "./legal-analysis";
 import { ERP_LLM_MODEL, LEGAL_PRIMARY_CHAT } from "../../../../shared/llm-model";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { verifyCitations, normalizeLegal } from "./legal-research";
@@ -61,8 +61,30 @@ function durationComparison(query: string, sources: Evidence[]) {
   return { source: s, text: `Chỉ xét thời lượng, ${value[1]} ${value[2]} trong câu hỏi ${relation} mốc ${match[1]} ${match[2]} ${s.citation}. Cần đối chiếu thêm các điều kiện và ngoại lệ trước khi kết luận.` };
 }
 
+// A question about an immediate obligation can sometimes be narrowed
+// from the source itself. Never infer an effective date or a filing deadline.
+export function durationClarification<T extends Evidence & {sourceUrl:string; versionNumber?: number}>(query: string, sources: T[]) {
+  const first = sources[0];
+  if (!first?.article || !first.sourceUrl || !durationUnknown(query)) return;
+  const text = normalizeLegal(query);
+  if (/\b(?:va|hoac|hay|phat|ngoai le|mien|thu tuc|ho so|moi nhat|sua doi|so sanh|bao nhieu tien|nuoc ngoai)\b/.test(text)) return;
+  const action = text.match(/\b(?:can|phai) (?:thuc hien )?((?:\w+ ){1,6}\w+) ngay(?: (?:khong|ko|k|a))?$/)?.[1];
+  if (!action || !sources.every(s => s.article === first.article && s.symbol === first.symbol
+    && s.sourceUrl === first.sourceUrl && s.versionNumber === first.versionNumber)) return;
+  const thresholds = sources.flatMap(s => Array.from(s.text.matchAll(/\btừ [1-9]\d{0,5} (?:ngày|tuần|tháng|năm|giờ) trở lên/giu),
+    match => ({ s, phrase: match[0], rest: normalizeLegal(s.text.slice(match.index! + match[0].length)) })));
+  if (thresholds.length !== 1) return;
+  const [{s, phrase, rest}] = thresholds;
+  if (hasLegalException(s.text) || rest.replace(/^thi phai (?:thuc hien )?/, "") !== action || !rest.startsWith("thi phai ")) return;
+  const lead = "Đoạn trích dùng mốc “" + phrase + "” " + s.citation +
+    ". Riêng mốc này chưa đủ để kết luận bạn phải thực hiện ngay. Bạn đã bắt đầu chưa? Nếu rồi, đến nay đã được bao lâu?";
+  const excerpts = articleExcerpts([s, ...sources.filter(row => row !== s)], "", lead);
+  if (!excerpts || excerpts.sources[0] !== s || sources.some(row => hasLegalException(row.text) && !excerpts.sources.includes(row))) return;
+  return excerpts;
+}
+
 // Return verbatim excerpts when a summary cannot be certified. Never use the draft.
-export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources: T[], query = "") {
+export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources: T[], query = "", lead?: string) {
   const selected: T[] = [];
   const seen = new Set<string>();
   for (const row of sources) {
@@ -76,6 +98,11 @@ export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources
   if (!selected.length) return;
   const candidate = durationComparison(query, sources);
   const comparison = candidate && selected.some(row => row === candidate.source) ? candidate.text : undefined;
+  const unknown = durationUnknown(query) && sources.every(s => s.article === sources[0].article
+    && s.sourceUrl === sources[0].sourceUrl && s.symbol === sources[0].symbol);
+  const prompt = unknown && selected.some(s => /\d+ (?:ngày|tháng|tuần|giờ|năm) trở lên/iu.test(s.text))
+    ? "Mình chưa thể kết luận khi chưa rõ thời gian. Nếu đã bắt đầu, tính đến hôm nay bạn đã được bao lâu? Bạn có thể đối chiếu mốc thời gian và các điều kiện trong đoạn sau."
+    : undefined;
   // Keep exceptions next to their rule, including ordinary lookups without a duration.
   for (const base of selected.slice()) {
     const exception = sources.find(row => row.sourceUrl === base.sourceUrl && row.symbol === base.symbol &&
@@ -90,7 +117,7 @@ export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources
     [row.symbol, row.article, row.clause && "khoản " + row.clause, row.point && "điểm " + row.point].filter(Boolean).join(" · ") + " " + row.citation);
   return {
     sources: [...selected,...changes],
-    answer: (comparison ?? "Chưa đủ căn cứ để kết luận. Dưới đây là một số đoạn gốc để đối chiếu, có thể còn ngoại lệ hoặc sửa đổi liên quan.") + "\n\n" +
+    answer: (lead ?? comparison ?? prompt ?? "Chưa đủ căn cứ để kết luận. Dưới đây là một số đoạn gốc để đối chiếu, có thể còn ngoại lệ hoặc sửa đổi liên quan.") + "\n\n" +
       selected.map(row => [
         [row.symbol, row.article, row.clause && "khoản " + row.clause, row.point && "điểm " + row.point].filter(Boolean).join(" · "),
         "“" + row.text.trim() + "” " + row.citation,
@@ -349,7 +376,8 @@ export async function reviewLegalAnswer<T extends Evidence>(answer: string, sour
     temperature: 0,
     maxTokens: analysis && sources.length > 8 ? 2600 : 1200,
     jsonMode: true,
-    maxRetries: 1,
+    // The transport shares one deadline across attempts, including backoff.
+    maxRetries: analysis && !retry ? 2 : 1,
     allowFallback: false,
     timeoutMs: analysis ? 30000 : 12000,
     messages: [
