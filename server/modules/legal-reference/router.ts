@@ -163,7 +163,9 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
     : naturalTarget(queryText, rows, asOf, filters);
   if ("terms" in target && target.terms?.length && !ref.articles && !filters.jurisdiction?.match(/^(local|ministry)$/)
       && !/(?:^|\s)(?:tỉnh|thành phố|quận|huyện)(?:\s|$)/iu.test(queryText)
-      && !/\b(?:tinh (?!thue|phi|luong|lai|thoi|theo|sao|nhu the nao|the nao|ra sao|tu ngay|bao nhieu)|thanh pho |quan (?!ly|he|trong|su|doi|tam|cao)|huyen |dia phuong|ha noi|ho chi minh)\b/.test(normalizeLegal(queryText))) {
+      && !/\b(?:tinh (?!thue|phi|luong|lai|thoi|theo|sao|nhu the nao|the nao|ra sao|tu ngay|bao nhieu)|thanh pho |quan (?!ly|he|trong|su|doi|tam|cao)|huyen |dia phuong|ha noi|ho chi minh)\b/.test(normalizeLegal(
+        queryText.replace(/(?:^|\s)(?:tính|tình|cơ quan|khách quan|liên quan)(?=\s|$)/giu, " ")
+      ))) {
     const day = asOf.toISOString().slice(0,10);
     const scope=subjectScope(queryText);
     const foreign = /\b(?:nuoc ngoai|nguoi ngoai quoc|nhap canh|xuat canh|thi thuc|visa)\b/.test(normalizeLegal(queryText));

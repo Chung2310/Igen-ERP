@@ -65,3 +65,12 @@ Bộ câu lấy 2.000 chủ đề từ tập 5.000 câu trên, ưu tiên tiêu �
 - 8.000 lượt còn lại được chấm theo văn bản và điều tham chiếu. Chỉ chạy `naturalTarget` trên tập ứng viên QH của bản trích và `headingTarget` cục bộ. Không gọi dịch vụ vector, API, MongoDB hoặc mô hình sinh. Chưa có luật sư thẩm định nhãn. Không suy ra chất lượng trả lời cuối cùng từ phép đo này.
 
 Khi so sánh hai phiên bản cần xác nhận `questionsHash` và `labelsHash` giống nhau cho từng tập. Chỉ dùng số tổng hợp của tập giữ riêng trong quá trình phát triển.
+
+
+## Tra cứu tình huống chuyên ngành
+
+Tạo lại chỉ mục sau khi giải nén bản trích ngày 23/07/2026 bằng lệnh `node --import tsx tools/legal-article-index.mjs <thu-muc-chua-manifest>`. Chạy từ thư mục gốc dự án. Công cụ đối chiếu SHA-256 của manifest, danh sách lựa chọn và các tệp dữ liệu được dùng. Nguồn là [Vietnamese Legal Documents của Thịnh Ngô](https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Chỉ mục lưu các cặp từ đã chuẩn hóa và vị trí điều trong danh sách tiêu đề. Máy chủ bỏ qua chỉ mục nếu danh sách tiêu đề đổi. Điểm xếp hạng ưu tiên cụm từ ít gặp, các cặp liên tiếp và cụm trùng tiêu đề. Truy vấn ngắn dưới 14 từ hoặc dài trên 100 từ dùng luồng tiêu đề cũ. Khi hai luật có điểm sát nhau, hệ thống giữ cách chọn theo tiêu đề. Kết quả phải lấy từ các đoạn nguồn trong kho theo bộ lọc đang áp dụng.
+
+Chạy `node_modules/.bin/vitest run server/modules/legal-reference/services/legal-cross-domain.test.ts` để kiểm tra chọn nguồn. Kết quả đo khả năng tìm đúng văn bản và điều trong bản trích. Cần đánh giá riêng độ chính xác của câu trả lời sinh ra và hiệu lực tại ngày áp dụng.
