@@ -1,3 +1,4 @@
+import { lawPointers, verifiedHeading, lawSummary } from "./services/legal-law-title";
 import { sourceSummary } from "./services/legal-summary";
 import { supplementIntentEvidence } from "./services/legal-intent";
 import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-paired";
@@ -138,6 +139,16 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
     const titles = new Map(rows.filter(row => row.status === "effective" && /\/QH\d+$/i.test(row.symbol)
       && (foreign || !/\bnguoi nuoc ngoai\b/.test(normalizeLegal(row.title)))
       && (!scope || scope.test(normalizeLegal(row.title))) && eligible(row, day, filters)).map(row => [row.id, row.title] as const));
+    const pointers = await lawPointers(queryText, titles).catch(() => []);
+    if (pointers.length) {
+      const headings = await Promise.all(pointers.map(async p => {
+        const hits = await retrieve(queryText, asOf, filters,
+          { ids: [p.id], articles: [p.article], listArticle: true }, true);
+        return verifiedHeading(p, hits ?? []);
+      }));
+      const verified = headings.filter(h => h !== undefined);
+      if (verified.length) return verified;
+    }
     const pair = await pairedTarget(queryText, titles);
     if (pair) {
       const base = await retrieve(queryText, asOf, filters, { ids: [pair.id], articles: pair.articles, listArticle: true }, true);
@@ -365,6 +376,8 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (matches === null) response.locals.legalOutcome = "ambiguous";
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
       answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm ngày ban hành, cơ quan hoặc địa phương cùng số hiệu. Bạn cũng có thể ghi tên văn bản trong dấu ngoặc kép hoặc gửi đường dẫn nguồn trong kho." });
+    const overview = lawSummary(legalAnswerSources(query, matches));
+    if (overview) return response.json({ query, asOf: asOf.toISOString(), ...overview });
     const additional = !matches.some(row => row[pairedEvidence]) && !/^(local|ministry)$/.test(filters.jurisdiction)
       ? await supplementIntentEvidence(query, matches, async phrase => {
           const rows = await lookupLegalMatches(phrase, asOf, filters);
