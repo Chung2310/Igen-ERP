@@ -164,5 +164,7 @@ export function isLegalChunkApplicable(input: { status: LegalStatus; effectiveFr
   if (input.status === "unknown") return false;
   const from = input.effectiveFrom ? new Date(input.effectiveFrom) : undefined;
   const to = input.effectiveTo ? new Date(input.effectiveTo) : undefined;
+  if ((input.status === "expired" || input.status === "repealed") && !to) return false;
+  if (input.status === "upcoming" && !from) return false;
   return (!from || from <= asOf) && (!to || to >= asOf);
 }

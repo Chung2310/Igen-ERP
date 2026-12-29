@@ -50,7 +50,15 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
   return result as T;
 }
 
+export type Saved = {documentId:string;document?:LegalDocument;note:string;following:boolean;changed:boolean};
+export type Reading = {document:LegalDocument;parts:Pick<LegalSearchMatch,"article"|"clause"|"chapter"|"point"|"text">[];
+  versions:{number:number;from?:string;to?:string;current:boolean}[];related:{id:string;relation:string;title:string}[];
+  current:number;snapshot:boolean};
+const base="/api/v1/legal-reference";
 export const legalReferenceService = {
+  read:(id:string,signal:AbortSignal,version="")=>requestJson<Reading>(base+"/read/"+encodeURIComponent(id)+(version?"?version="+encodeURIComponent(version):""),{signal}),
+  saved:(signal:AbortSignal)=>requestJson<Saved[]>(base+"/saved",{signal,cache:"no-store"}),
+  save:(id:string,note:string,following:boolean)=>requestJson(base+"/saved/"+encodeURIComponent(id),{method:"PUT",body:JSON.stringify({note,following})}),
   health: (signal: AbortSignal) => requestJson<LegalHealth>("/api/v1/legal-reference/health", { signal }),
   list: (filters: { q: string; jurisdiction: string; status: string; offset: string }, signal: AbortSignal) =>
     requestJson<{ documents: LegalDocument[]; total: number }>("/api/v1/legal-reference/documents?" + new URLSearchParams(filters), { signal }),

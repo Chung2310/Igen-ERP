@@ -18,15 +18,26 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const repositoryStatus = /\b(?:xem|kiem tra|tra cuu|thong ke)\b.{0,50}\b(?:tinh trang|trang thai|suc khoe|so luong)\b.{0,40}\bkho van ban\b/.test(task);
   if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
   const dateCorrection = pendingLegalDate && /^ngay\s+\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(text);
-  const followUp = dateCorrection || lastLink === "/van-ban-phap-luat"
+  const detail = /^(?:o |tai |toi xay |nha (?:toi |co )?\d+ tang|\d+ tang|dien tich |dat (?:o|tho cu)\b)/;
+  const followUp = dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && detail.test(text) || lastLink === "/van-ban-phap-luat"
     && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
-  const prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
+  let prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
+  if (followUp && explicitLegalMode) {
+    const history:string[]=[];
+    for (const m of [...messages].reverse()) {
+      if (m.role !== "user") continue;
+      history.unshift(m.content);
+      const normalized=normalize(m.content).trim();
+      if (history.length>=5 || (!detail.test(normalized) && !/^(?:con|neu|vay|the|truong hop|giai thich|noi ro|chi tiet|ap dung|ngay ban hanh)\b/.test(normalized))) break;
+    }
+    if(history.length) prior=history.join("\n");
+  }
   const query = prior ? `Câu hỏi trước: ${prior}\nCâu hỏi tiếp: ${question}` : question;
   // Do not silently truncate the user's question or its legal conditions.
   const values: Record<string, AssistantValue> = { query };
   const priorUserMessages = followUp ? [...messages].reverse().filter(message => message.role === "user") : [];
-  const topicIndex = priorUserMessages.findIndex(message => explicitLegalMode || isLegalQuestion(normalize(message.content)));
+  const topicIndex = explicitLegalMode && prior ? prior.split("\n").length-1 : priorUserMessages.findIndex(message => explicitLegalMode || isLegalQuestion(normalize(message.content)));
   const date = (dateCorrection ? "tai " + text : text).match(applicationDate) || (topicIndex >= 0
     ? priorUserMessages.slice(0, topicIndex + 1).map(message => normalize(message.content).match(applicationDate)).find(Boolean)
     : null);

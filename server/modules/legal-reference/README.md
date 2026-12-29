@@ -1,6 +1,21 @@
 # Văn bản pháp luật
 
-Accounts with read access use one shared catalog. SuperAdmin manages the initial ZIP and daily APIBox updates. Existing company files and revisions remain in storage and are excluded from all four module endpoints.
+Accounts with read access use one shared catalog. SuperAdmin manages the initial ZIP and daily APIBox updates. Existing company files and revisions remain in storage and are excluded from shared module endpoints.
+
+## Research and verification
+
+The reader opens published chunks in document order, with older indexed versions available for comparison when the shared publisher supplies them. Relations refer to the July snapshot. A relation alone does not establish legal effect. Private notes and metadata watches in `legal_personal_notes` are scoped by authenticated user and company and never enter retrieval. Users see changes on opening saved items. The latest 500 saved items are listed.
+
+To reproduce the audit with the original extracted ZIP, run:
+
+```sh
+node tools/legal-audit.mjs <extracted-directory> <output-directory>
+node --import tsx tools/legal-coverage.mjs <output-directory>
+```
+
+Only publish the regenerated `research.json.gz` as `server/assets/legal/research-20260723.json.gz` after reviewing the report. It contains derived headings, links between selected documents and counts from [Vietnamese Legal Documents by Thịnh Ngô](https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source-directed test questions check document and article resolution. They do not evaluate open-ended legal reasoning.
+
+The lexical heading index uses token frequencies and a terminology dictionary. Citation checks compare reference IDs, article identifiers, document numbers and selected monetary/percentage expressions against the union of cited evidence, with one retry. They cannot prove entailment. No model training or external vector service is required.
 
 ## Shared catalog
 

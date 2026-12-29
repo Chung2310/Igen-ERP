@@ -1,3 +1,4 @@
+import { savedDocuments, saveDocument, readPublished } from "./legal-reader";
 import { parseReference, resolveReference } from "./legal-target";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -44,6 +45,7 @@ it("matches an exact source and article without a text index", async () => {
   for (const q of ["Điều 117 Bộ luật Dân sự 2015", "Điều 117 của 91/2015/QH13"]) {
     const results = await findLegalMatches(q, date, {});
     const context = legalSourceContext({ ...results[0], citation: "[1]" });
+    expect(context).toContain("Bộ luật Dân sự");
     expect(context).toContain("bản trích ngày 23/07/2026");
     expect(context).toContain("ngày hiệu lực văn bản theo danh mục 01/01/2017");
     expect(legalSourceContext({ ...results[0], citation: "[1]", effectiveDate: undefined })).not.toContain("ngày hiệu lực");
@@ -87,6 +89,18 @@ it("finds the governing construction law for colloquial questions without fallin
   expect(hits.every(m => m.symbol === law.symbol && m.issuingAuthority === "Quốc hội")).toBe(true);
   expect(hits.some(m => m.article === "Điều 48" && m.clause === "3")).toBe(true);
   expect(hits.some(m => m.point === "a")).toBe(false);
+});
+
+it("returns ordered public text and isolates personal notes by both company and user",async()=>{
+  const read=await readPublished("185659");
+  expect(read?.parts.map(p=>p.article)).toEqual(["Điều 1","Điều 48","Điều 48","Điều 94","Điều 94","Điều 48"]);
+  expect(read?.parts[0]).not.toHaveProperty("vector");
+  expect(await readPublished("private")).toBeUndefined();
+  const owner={companyCode:"A",userId:"u"};
+  expect(await saveDocument(owner,"185659","riêng",true)).toBe(true);
+  expect(await savedDocuments(owner)).toMatchObject([{note:"riêng",following:true,changed:false}]);
+  expect(await savedDocuments({...owner,userId:"v"})).toEqual([]);
+  expect(await savedDocuments({...owner,companyCode:"B"})).toEqual([]);
 });
 
 it("ranks the regional wage table from the central APIBox update and ignores the replaced ZIP copy", async () => {
@@ -159,7 +173,8 @@ it("narrows other topics by title, effective date and agency, without relying on
 });
 
 it("bounds body-only search and handles a missing topic without querying every word", () => {
-  expect(naturalTarget("tôi được nghỉ thai sản bao nhiêu ngày?", [], date, {}).anchor).toBe("nghỉ");
+  expect(naturalTarget("tôi được nghỉ thai sản bao nhiêu ngày?", [], date, {}).ids).toEqual([]);
+  expect(naturalTarget("tôi được nghỉ bao nhiêu ngày?", [], date, {}).anchor).toBe("nghỉ");
   expect(naturalTarget("tôi được bao nhiêu?", [], date, {}).ids).toEqual([]);
 });
 

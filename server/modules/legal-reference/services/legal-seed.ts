@@ -163,7 +163,7 @@ async function readReviewed() {
 }
 
 let reviewed: Promise<Part[]> | undefined;
-function loadReviewed() {
+export function loadReviewed() {
   return reviewed ??= readReviewed().catch(() => {
     // Missing or damaged upload must not take the rest of the catalog offline.
     console.warn("[LegalSeed] Cannot verify reviewed articles from shard 109");

@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ExternalLink, FileText, Layers, RotateCcw, Search } from "lucide-react";
+import {Reader, SavedLibrary} from "./LegalReader";
+import {inputClass, panelClass, secondaryButtonClass, dateLabel} from "./legalStyles";
+import { Bookmark, ExternalLink, FileText, Layers, RotateCcw, Search } from "lucide-react";
 import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
 import { ModuleNavigation, ModuleNavigationButton } from "../../components/common/ModuleNavigation";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
@@ -10,7 +12,7 @@ import "../../components/hr/HrDepartmentManager.css";
 import { cn } from "../student-management/lib/utils";
 import { legalReferenceService, type LegalDocument, type LegalHealth, type LegalSearchMatch, type LegalStatus } from "./legalReferenceService";
 
-type Section = "documents" | "search";
+type Section = "documents" | "search" | "saved" | "read";
 
 const statusLabels: Record<LegalStatus, string> = {
   effective: "Còn hiệu lực",
@@ -42,21 +44,13 @@ const statusOptions = [
   ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
 ];
 
-function dateLabel(value?: string | null) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(date);
-}
-
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="grid min-w-0 gap-1.5 text-xs font-normal text-on-surface-variant"><span>{label}</span>{children}</label>;
 }
 
-const inputClass = "min-h-9 w-full min-w-0 rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm font-normal text-on-surface outline-none placeholder:text-on-surface-variant/60 focus:border-primary";
-const secondaryButtonClass = "inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
-const panelClass = "min-w-0 rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-xs sm:p-4";
-
 export default function LegalReferencePage() {
+  const [reading,setReading]=useState("");
+  const open=(id:string)=>{setReading(id);setSection("read");};
   const [section, setSection] = useState<Section>("documents");
   const [health, setHealth] = useState<LegalHealth | null>(null);
   const [documents, setDocuments] = useState<LegalDocument[]>([]);
@@ -125,7 +119,7 @@ export default function LegalReferencePage() {
   }
 
 
-  const sectionTitle = section === "documents" ? "Kho văn bản pháp luật dùng chung" : "Tra cứu văn bản pháp luật";
+  const sectionTitle = section==="saved"?"Đã lưu":section==="read"?"Đọc văn bản":section === "documents" ? "Kho văn bản pháp luật dùng chung" : "Tra cứu văn bản pháp luật";
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface text-on-surface">
       <ModuleNavigation label="Khu vực văn bản pháp luật" activeValue={section}>
@@ -135,9 +129,10 @@ export default function LegalReferencePage() {
         <ModuleNavigationButton active={section === "search"} icon={<Search />} preferProvidedIcon onClick={() => setSection("search")}>
           Tra cứu
         </ModuleNavigationButton>
+        <ModuleNavigationButton active={section==="saved"} icon={<Bookmark/>} preferProvidedIcon onClick={()=>setSection("saved")}>Đã lưu</ModuleNavigationButton>
       </ModuleNavigation>
 
-      <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3 pt-1 lg:px-0">
+      <div key={section+reading} className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3 pt-1 lg:px-0">
         <h1 className="sr-only">{sectionTitle}</h1>
 
         {loadError && (
@@ -147,6 +142,7 @@ export default function LegalReferencePage() {
           </div>
         )}
 
+        {section==="documents"&&<>
         <section className="grid grid-cols-1 gap-3 md:grid-cols-3" aria-label="Tình trạng kho">
           {[
 
@@ -170,6 +166,12 @@ export default function LegalReferencePage() {
           Kho dùng chung do SuperAdmin quản lý. Dữ liệu ban đầu ngày 23/07/2026 trích từ{" "}
           <a className="underline" href="https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents">Vietnamese Legal Documents</a> của Thịnh Ngô (CC BY 4.0).
         </p>
+        </>}
+        {section==="saved"&&<SavedLibrary open={open}/>}
+        {section==="read"&&<Reader key={reading} id={reading} open={open} close={()=>setSection("documents")} ask={q=>{
+          setSearchForm(f=>({...f,query:q,field:"",authority:"",jurisdiction:""}));setSearched(false);
+          setGeneratedAnswer("");setSearchResults([]);setSearchError("");setSection("search");
+        }}/>}
         {section === "documents" && (
           <section className={cn(panelClass, "space-y-3")} aria-labelledby="legal-documents-title">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -224,7 +226,7 @@ export default function LegalReferencePage() {
                     {documents.map((document) => (
                       <tr key={document.id} className="align-top hover:bg-surface-container-low/60">
                         <td className="max-w-[360px] px-3 py-2.5">
-                          <p className="font-medium text-on-surface">{document.symbol}</p>
+                          <button type="button" className={secondaryButtonClass} onClick={()=>open(document.id)}>Đọc · {document.symbol}</button>
                           <p className="mt-0.5 line-clamp-2 text-pretty text-xs text-on-surface-variant" title={document.title}>{document.title}</p>
                         </td>
                         <td className="max-w-56 px-3 py-2.5 text-pretty text-on-surface">{document.issuingAuthority}</td>
@@ -298,7 +300,8 @@ export default function LegalReferencePage() {
             {generatedAnswer && (
               <div role="status" aria-live="polite" className="rounded-md border border-primary/30 bg-primary/5 p-4">
                 <h3 className="text-balance text-sm font-semibold text-on-surface">Trả lời theo kho văn bản dùng chung</h3>
-                <p className="mt-2 whitespace-pre-wrap text-pretty text-sm leading-6 text-on-surface">{generatedAnswer}</p>
+                <p className="mt-2 whitespace-pre-wrap text-pretty text-sm leading-6 text-on-surface">{generatedAnswer.split(/(\[\d+\])/g).map((part,i)=>searchResults.some(s=>s.citation===part)?
+                  <a key={i} href={"#legal-source-"+part.replace(/\D/g,"")} className="font-semibold underline" aria-label={"Đến nguồn "+part}>{part}</a>:part.replaceAll("**",""))}</p>
                 <p className="mt-2 text-xs text-on-surface-variant">Ngày áp dụng được tra cứu: {dateLabel(searchForm.asOf)}. Các mã [n] trong câu trả lời tương ứng với nguồn bên dưới.</p>
               </div>
             )}
@@ -313,7 +316,7 @@ export default function LegalReferencePage() {
             {!busy && searchResults.length > 0 && (
               <ol className="space-y-3">
                 {searchResults.map((match, index) => (
-                  <li key={`${match.symbol}-${match.article}-${match.clause}-${index}`} className="rounded-md border border-outline-variant bg-surface-container-lowest p-3">
+                  <li id={"legal-source-"+(match.citation?.replace(/\D/g,"") || index+1)} key={`${match.symbol}-${match.article}-${match.clause}-${index}`} className="rounded-md border border-outline-variant bg-surface-container-lowest p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-semibold text-on-surface">{match.citation && <span className="mr-1 text-primary">{match.citation}</span>}{match.symbol} · {match.title}</p>

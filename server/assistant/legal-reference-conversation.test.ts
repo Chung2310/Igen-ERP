@@ -160,6 +160,13 @@ it("does not fall back to chat if a company loses legal access", async () => {
   expect(state.provider).not.toHaveBeenCalled();
 });
 
+it("preserves the construction question and short details across legal turns",()=>{
+  const messages=["Tôi xây nhà năm 2027 theo luật nào?", "Tôi xây 3 tầng", "Ở Hà Nội"].map(content=>({role:"user",content}));
+  const result=legalQuestionValues("Nếu không xin phép thì sao?",messages,"/van-ban-phap-luat",false,true);
+  for(const m of messages) expect(result?.query).toContain(m.content);
+  expect(legalQuestionValues("Ly hôn cần giấy tờ gì?",messages,"/van-ban-phap-luat",false,true)?.query).not.toContain("xây nhà");
+});
+
 it("keeps the prior short legal question when a user specifies a date", () => {
   const values = legalQuestionValues("Còn tại ngày 01/04/2025?", [{ role: "user", content: "Nghỉ cưới mấy hôm?" }], "/van-ban-phap-luat", false, true);
   expect(values?.query).toContain("Nghỉ cưới mấy hôm?");
