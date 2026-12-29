@@ -1,3 +1,4 @@
+import { semanticHeadings, fuseHeadings } from "./legal-semantic";
 import { readFile } from "node:fs/promises";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
@@ -44,15 +45,21 @@ const aliases: [RegExp, string][] = [
   [/\btncn\b/g, "thu nhap ca nhan"],
 ];
 export function expandLegal(text: string) {
-  return aliases.reduce((s, [pattern, value]) => s.replace(pattern, value), normalizeLegal(text));
+  const value=aliases.reduce((s, [pattern, value]) => s.replace(pattern, value), normalizeLegal(text));
+  if (/\b(?:cho nha|cho can|meo cao|trau huc|bo huc|vat nuoi|suc vat)\b/.test(value)
+    && /\b(?:can|cao|huc|gay hai|gay thuong tich|thiet hai)\b/.test(value)
+    && /\b(?:den|boi thuong|chiu trach nhiem)\b/.test(value)) {
+    return value+" boi thuong thiet hai do suc vat gay ra";
+  }
+  return value;
 }
 // Restrict semantic candidates to the appropriate field. Avoid accidentally
 // applying rules for a special population (e.g. civil servants) to everyone.
 export function subjectScope(query: string) {
   const text = expandLegal(query);
   if (/\b(?:vien chuc|cong chuc|quan doi|nuoc ngoai|xu phat|muc phat|thue|le phi)\b/.test(text)) return;
-  if (/\b(?:ly hon|vo chong)\b/.test(text)) return /hon nhan va gia dinh/;
-  if (/\b(?:tra no|ben vay|vay tien)\b/.test(text)) return /dan su/;
+  if (/\b(?:ly hon|vo chong|dieu kien ket hon)\b/.test(text)) return /hon nhan va gia dinh/;
+  if (/\b(?:tra no|ben vay|vay tien|(?:muon|thue|tang cho|vay) tai san|suc vat gay ra|di chuc|thua ke|giao dich dan su)\b/.test(text)) return /dan su/;
   if (/\b(?:sa thai|cham dut hop dong lao dong)\b/.test(text)) return /^(?:bo luat lao dong|nghi dinh .* lao dong)/;
   if (/\bthai san\b/.test(text)) return /bao hiem xa hoi|bo luat lao dong/;
   if (/\bquyen su dung dat\b/.test(text)) return /dat dai|quyen su dung dat/;
@@ -96,7 +103,7 @@ export async function headingTarget(query: string, allowed: Set<string>) {
   const expanded = expandLegal(query);
   const terms = features(expanded);
   if (terms.length < 2 || !allowed.size) return;
-  const index = await researchIndex();
+  const [index,semantic] = await Promise.all([researchIndex(),semanticHeadings(query,allowed)]);
   const { postings, lengths } = (vectors ??= buildTopics(index));
   const scores = new Map<number, number>();
   let total = 0;
@@ -114,13 +121,13 @@ export async function headingTarget(query: string, allowed: Set<string>) {
       return terms.filter((t) => !t.includes(" ") && title.includes(" " + t + " ")).length >= 2;
     })
     .sort(([a, x], [b, y]) => y / Math.sqrt(5 + lengths[b]) - x / Math.sqrt(5 + lengths[a]));
-  if (!ranked.length) return;
+  if (!ranked.length) return fuseHeadings(undefined,semantic,index.topics,!!subjectScope(query));
   const id = index.topics[ranked[0][0]][0];
   const articles = ranked
     .filter(([i, n]) => index.topics[i][0] === id && n >= ranked[0][1] * 0.75)
     .slice(0, 3)
     .map(([i]) => index.topics[i][1]);
-  return { ids: [id], articles };
+  return fuseHeadings({ ids: [id], articles },semantic,index.topics,!!subjectScope(query));
 }
 
 export function verifyCitations<

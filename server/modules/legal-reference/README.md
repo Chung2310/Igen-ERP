@@ -17,6 +17,20 @@ Only publish the regenerated `research.json.gz` as `server/assets/legal/research
 
 The lexical heading index uses token frequencies and a terminology dictionary. Citation checks compare reference IDs, article identifiers, document numbers and selected monetary/percentage expressions against the union of cited evidence, with one retry. They cannot prove entailment. No model training or external vector service is required.
 
+## Optional multilingual heading index
+
+For Docker Compose on the same host as the ERP, use the additional file `docker-compose.legal-semantic.yml` with the main Compose file. Build the sidecar from the repository, including both legal assets. The sidecar runs only on loopback in the ERP network namespace. It needs no account or database connection. The first startup embeds the 7,850 headings in the July snapshot and caches the normalized vectors in the model directory. Rebuild with the associated ERP release when headings change. The API falls back to lexical retrieval during warmup and after a 1.2 second timeout. No outbound request is made by the sidecar at query time.
+
+For local development use Python 3.12, install `tools/legal-semantic-requirements.txt`, and set `IGEN_E5_MODEL` to a writable directory containing `tokenizer.json` and `model_quantized.onnx` from [Xenova/multilingual-e5-small](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78). Verify the two file digests in `Dockerfile.legal-semantic`. Run `python tools/legal-semantic.py` from the repository root. Set `LEGAL_SEMANTIC_SEARCH=true` in the ERP process. Set it to false to disable the local request immediately on restart.
+
+Run `node --import tsx tools/legal-benchmark.mjs` after the index is ready. The two development samples measure whether an expected heading appears among the first three at the heading selection stage. The examples were used to adjust terminology and are not a blind assessment. Explicit references, agency restrictions, the subsequent availability checks and final answer generation are separate steps.
+
+## Optional review of legal statements
+
+Set `LEGAL_CLAIM_REVIEW=true` to ask the configured ERP text model to independently review each statement against its own cited sources. This uses the existing billing path. It can add one call per generation attempt, including one retry for a rejected answer. A missing or invalid verdict never releases the unverified draft. The source list remains available for manual review. With the switch off, deterministic citation and selected numeric checks still run per sentence.
+
+Both options default to off. The semantic service indexes article headings of selected laws only. It does not encode all paragraphs or automatically include later releases.
+
 ## Shared catalog
 
 The completed ZIP supplies one entry per source ID. The server reads a compressed public metadata catalog after the publication job completes. Rebuild it from the extracted ZIP with `node tools/build-legal-catalog.mjs <directory>`. The generator verifies the pinned manifest, selection and all 171 shards. The catalog derives from [Vietnamese Legal Documents by Thịnh Ngô](https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), filtered to the current subset on 23/07/2026. It includes no text or embeddings. Central updates replace matching IDs. Pending and excluded daily records are hidden. Catalog changes can take up to 30 seconds to appear. The initial counts describe the ZIP before updates.
