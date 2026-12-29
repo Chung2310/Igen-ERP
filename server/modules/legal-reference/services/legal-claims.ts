@@ -5,6 +5,7 @@ import { verifyCitations, normalizeLegal } from "./legal-research";
 
 type Evidence = {
   citation: string;
+  sourceUrl?: string;
   text: string;
   symbol: string;
   article?: string;
@@ -45,6 +46,33 @@ export function scopeExcerpt(query: string, sources: (Evidence & { sourceUrl: st
   };
 }
 
+// Return verbatim excerpts when a summary cannot be certified. Never use the draft.
+export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources: T[]) {
+  const selected: T[] = [];
+  const seen = new Set<string>();
+  for (const row of sources) {
+    const key = row.sourceUrl + "/" + row.article;
+    if (!row.sourceUrl || !row.article || seen.has(key) || !row.text.trim() || row.text.length > 1100 ||
+        /[:;]$/.test(row.text.trim()) || row.text.length < 45) continue;
+    selected.push(row);
+    seen.add(key);
+    if (selected.length === 2) break;
+  }
+  if (!selected.length) return;
+  const changes = sources.filter(row => row.sourceUrl && row.article && !selected.includes(row)
+    && /^(?:sua doi|bo sung|bai bo|thay the) /.test(normalizeLegal(row.text))).slice(0,4);
+  const links = changes.map(row =>
+    [row.symbol, row.article, row.clause && "khoản " + row.clause, row.point && "điểm " + row.point].filter(Boolean).join(" · ") + " " + row.citation);
+  return {
+    sources: [...selected,...changes],
+    answer: "Chưa đủ căn cứ để kết luận. Dưới đây là một số đoạn gốc để đối chiếu, có thể còn ngoại lệ hoặc sửa đổi liên quan.\n\n" +
+      selected.map(row => [
+        [row.symbol, row.article, row.clause && "khoản " + row.clause, row.point && "điểm " + row.point].filter(Boolean).join(" · "),
+        "“" + row.text.trim() + "” " + row.citation,
+      ].join("\n")).join("\n\n") + (links.length ? "\n\nĐối chiếu thêm các đoạn sửa đổi, bổ sung hoặc bãi bỏ\n" + links.join("\n") : ""),
+  };
+}
+
 export function segmentAnswer(answer: string) {
   // Keep trailing reference groups attached to the statement they support.
   return answer
@@ -65,6 +93,14 @@ export function acceptsReview(raw: string, segments: string[]) {
       const item = verdicts[index];
       if (item?.id !== index + 1) return false;
       if (/\[\d+\]/.test(part)) return item.status === "supported";
+      // A clarification may repeat an article or duration already verified
+      // in the cited explanation. Never introduce a new number in a question.
+      if (item.status === "nonclaim" && part.endsWith("?") && index === segments.length - 1) {
+        const prior = plainText(segments.slice(0, index).filter(s => /\[\d+\]/.test(s)).join(" ").replace(/\[\d+\]/g, ""));
+        const rest = plainText(part).replace(/(?:điều \d+[a-z]?|\d+ (?:ngày|tuần|tháng|năm|giờ|tuổi))(?![\p{L}\d])/gu,
+          phrase => (" " + prior.replace(/[.,;:!?]/g, " ") + " ").includes(" " + phrase + " ") ? "" : phrase);
+        return !/\d/.test(rest);
+      }
       // A caution about a requested year is not a claim of legal effect.
       const caution = /(?:kiểm tra|đối chiếu|xác minh)/iu.test(part)
         ? part.replace(/năm (?:19|20)\d{2}\b/giu, "")
@@ -115,7 +151,22 @@ function referencesSupported(statement: string, cited: Evidence[]) {
       return new Set(text.match(/(?:điều|khoản) \d+[a-z]?|điểm [a-zđ](?![\p{L}\d])/gu));
     });
   });
-  // A compound address must occur together, not be assembled from separate citations.
+  // "Điều này" in a quoted replacement can refer to the article named in
+  // the parent instruction. Require both fragments of the same amendment.
+  for (const child of cited) {
+    if (!child.sourceUrl || !child.point || !child.clause || !child.article) continue;
+    const body = plainText(child.text);
+    if (!/^sửa đổi,? bổ sung khoản \d+[a-z]? như sau/u.test(body)) continue;
+    const parents = cited.filter(row => row.sourceUrl === child.sourceUrl && row.symbol === child.symbol &&
+      row.article === child.article && row.clause === child.clause && !row.point);
+    if (parents.length !== 1) continue;
+    const article = plainText(parents[0].text).match(/^sửa đổi,? bổ sung một số khoản của (điều \d+[a-z]?) như sau:?$/u)?.[1];
+    if (!article) continue;
+    for (const [, point, clause] of body.matchAll(/(?:điểm ([a-zđ]) )?(khoản \d+[a-z]?) điều này/gu)) {
+      locations.push(new Set([article, clause, ...(point ? ["điểm " + point] : [])]));
+    }
+  }
+  // A compound address must occur together, not be assembled from unrelated citations.
   const addresses = statement.matchAll(
     /(?:điều \d+[a-z]?(?:,? khoản \d+[a-z]?)?(?:,? điểm [a-zđ])?|(?:điểm [a-zđ],? )?khoản \d+[a-z]?(?:,? điều \d+[a-z]?)?|điểm [a-zđ])(?![\p{L}\d])/gu,
   );
@@ -147,9 +198,19 @@ function supportedStatement(part: string, used: Evidence[], analysis?: LegalAnal
     }
   }
   // A personal duration can differ from the statutory threshold. Only admit
-  // verbatim descriptions of past events, subject to mandatory review below.
+  // attributed case facts under mandatory review, never a rule inferred from the question.
   if (analysis) {
     const question = plainText(analysis.query);
+    const supplied = facts(question);
+    for (const match of statement.matchAll(/(?:với (?:thời gian |trường hợp )?(?:ở |làm việc |tham gia )?|ở nhà thuê |bạn (?:ở|làm việc|tham gia) |theo (?:thông tin|thời gian) bạn (?:nêu|cung cấp)(?: là)?[, ]+|trong )(\d+ (?:ngày|tháng|năm|tuần|giờ))(?![\p{L}\d]| trở lên| trở xuống| làm việc)/gu)) {
+      const duration = match[1];
+      const start = match.index!;
+      const personal = match[0].startsWith("trong ") ?
+        /(?:bạn|trường hợp của bạn)[^.;!?]{0,90}$/u.test(statement.slice(0,start)) && question.includes(match[0]) :
+        /(?:bạn|của anh|của chị)/u.test(statement);
+      const rule = /(?:thời hạn|tối thiểu|tối đa|ngưỡng|quy định|chậm nhất|ít nhất|bắt buộc|phải nộp)[^.;,!?]{0,40}$/u.test(statement.slice(0,start));
+      if (personal && !rule && supplied.has(duration) && !facts(statement.replace(match[0], "")).has(duration)) available.add(duration);
+    }
     for (const [event] of statement.matchAll(/đã (?:tham gia|làm việc|đóng|cư trú|sinh sống|tạm trú|nghỉ việc|làm|ở)(?: được)? \d+ (?:ngày|tháng|năm|tuần|giờ)(?![\p{L}\d])/gu)) {
       if (question.includes(event)) {
         const remaining = facts(statement.replace(event, ""));
@@ -183,11 +244,11 @@ export async function checkLegalAnswer<T extends Evidence>(answer: string, sourc
   const review = await openrouterChat({
     model: ERP_LLM_MODEL,
     temperature: 0,
-    maxTokens: 1200,
+    maxTokens: analysis && sources.length > 8 ? 2600 : 1200,
     jsonMode: true,
     maxRetries: 1,
     allowFallback: false,
-    timeoutMs: 12000,
+    timeoutMs: analysis ? 30000 : 12000,
     messages: [
       {
         role: "system",

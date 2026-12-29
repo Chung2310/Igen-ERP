@@ -39,15 +39,32 @@ export async function analysisFor(query: string): Promise<LegalAnalysis | undefi
   return { query, tasks, topics: plan.topics.length > 1 ? plan.topics : [] };
 }
 
+// In a paired overview the base provisions and the amending instrument are
+// interleaved. Call out the modification instructions and their exceptions.
+export function amendmentFocus(rows: {citation: string; text: string}[]) {
+  const changes = rows.filter(row => /^(?:sua doi|bo sung|bai bo|thay the) /.test(normalizeLegal(row.text)));
+  if (!changes.length) return "";
+  const refs = changes.map(row=>row.citation).join(" ");
+  const exceptions = rows.filter(row => /\b(?:tru truong hop|ngoai tru|khong duoc|khong can)\b/.test(normalizeLegal(row.text)))
+    .map(row=>row.citation).join(" ");
+  return "Các đoạn có chỉ dẫn sửa đổi cần đối chiếu " + refs + ". Hãy nêu riêng từng nội dung sửa đổi liên quan, " +
+    "mỗi nội dung một câu kèm mã đoạn dẫn và mã đoạn chứa quy định. Ưu tiên điều kiện và ngoại lệ thay cho thủ tục. " +
+    (exceptions ? "Kiểm tra kỹ các giới hạn hoặc ngoại lệ trong " + exceptions + ". " : "") +
+    "Không gọi điều kiện chung là điểm mới nếu không có bản cũ để so sánh.";
+}
+
 export function guidance(plan?: LegalAnalysis) {
   if (!plan) return "";
   return [
     "Trả lời thẳng vấn đề ở câu đầu bằng ngôn ngữ phổ thông. Chỉ nêu kết quả và căn cứ cần thiết để người đọc kiểm tra.",
     ...plan.tasks,
-    "Tách lời kể của người hỏi khỏi nội dung pháp luật. Khi có đính chính, dùng thông tin mới cho cùng sự kiện. Không tự thêm dữ kiện. Khi so sánh với ngưỡng luật định, chỉ nhắc ngưỡng trong nguồn và cho biết dữ kiện đáp ứng hay chưa. Tránh lặp lại con số cá nhân. Không tách Có hoặc Không thành câu riêng.",
+    ...(plan.topics.length > 1 ? [
+      "Tóm tắt từng chủ đề trong hai đến ba câu, tổng cộng dưới 220 từ. Với câu hỏi tổng quan, ưu tiên điều kiện chính và điểm sửa đổi có căn cứ, bỏ chi tiết hồ sơ và thời hạn xử lý nếu không được hỏi. Không viết tiêu đề riêng. Khi nói về điều bị sửa, dẫn cả đoạn xác định số điều và đoạn chứa nội dung sửa đổi.",
+    ] : []),
+    "Tách lời kể của người hỏi khỏi nội dung pháp luật. Khi có đính chính, dùng thông tin mới cho cùng sự kiện. Không tự thêm dữ kiện. Khi so sánh với ngưỡng luật định, chỉ nhắc ngưỡng trong nguồn và cho biết dữ kiện đáp ứng hay chưa. Không lặp lại con số cá nhân, hãy dùng cụm 'thời gian bạn nêu' khi đối chiếu. Nếu nói về ngoại lệ hoặc dẫn chiếu điều khác thì đặt ở câu riêng kèm đúng nguồn có nội dung đó. Không tách Có hoặc Không thành câu riêng.",
     "Chỉ dùng căn cứ đúng đối tượng, địa bàn, thời điểm và tình huống. Không suy ra quy tắc toàn quốc từ ví dụ của một địa phương. Nếu các nguồn xung đột chưa giải quyết được, nêu giới hạn.",
-    "Nếu thiếu dữ kiện quyết định, viết rõ cả hai nhánh nếu có và nếu không, mỗi nhánh kèm căn cứ riêng. Nêu điều kiện còn thiếu rồi kết thúc bằng một câu hỏi ngắn về thông tin còn thiếu. Không hỏi lại điều đã biết, không yêu cầu thông tin định danh. Nếu thiếu nguồn, chỉ rõ nội dung chưa kiểm chứng được.",
-    "Không liệt kê văn bản thay cho câu trả lời. Chỉ nêu bước tiếp theo khi hữu ích và có căn cứ. Mỗi nhận định hoặc nhánh điều kiện phải dẫn đúng nguồn trong cùng câu.",
+    "Khi có thay đổi, nêu riêng từng nội dung sửa đổi có liên quan kèm nguồn và không suy ra mọi điều đều thay đổi. Với câu hỏi tổng quan, chỉ cần nêu những điểm chính, không phải liệt kê hết các thủ tục. Nếu thiếu dữ kiện quyết định, viết rõ cả hai nhánh nếu có và nếu không, mỗi nhánh kèm căn cứ riêng. Nêu điều kiện còn thiếu rồi kết thúc bằng một câu hỏi ngắn về thông tin còn thiếu. Không hỏi lại điều đã biết, không yêu cầu thông tin định danh. Nếu thiếu nguồn, chỉ rõ nội dung chưa kiểm chứng được.",
+    "Không liệt kê văn bản thay cho câu trả lời. Chỉ nêu bước tiếp theo khi hữu ích và có căn cứ. Mỗi nhận định hoặc nhánh điều kiện phải dẫn đúng nguồn trong cùng câu. Chỉ nêu ngày hiệu lực nếu câu hỏi liên quan thời điểm, không thêm ngày cho câu hỏi tình huống thông thường.",
   ].join(" ");
 }
 
@@ -57,7 +74,7 @@ export const reviewInstructions = [
   "Kiểm tra đúng đối tượng, địa bàn, mốc áp dụng, điều kiện bắt buộc hay thay thế, biên số lượng, phủ định và ngoại lệ. Không đồng nhất thiếu thông tin với không đủ điều kiện.",
   "Từ chối nếu suy diễn từ dữ kiện chưa có, bỏ qua lời đính chính, áp dụng văn bản địa phương sai phạm vi, bỏ qua nguồn mâu thuẫn, hoặc kết luận chắc chắn khi chưa đủ căn cứ.",
   "Ngoài verdicts, thêm trường assessment trong cùng JSON với 5 khóa boolean direct, complete, facts, scope, exceptions lần lượt đánh giá trả lời trực tiếp, đủ các ý, đúng dữ kiện, đúng phạm vi và xét đủ ngoại lệ liên quan. Nếu một tiêu chí không liên quan thì đặt true.",
-  "Thêm trường missingFact kiểu boolean ở cấp ngoài cùng. Đặt true nếu cần hỏi thêm dữ kiện người dùng mới kết luận được. Đánh giá complete theo các ý được hỏi, không theo độ đầy đủ của dữ liệu người dùng. Khi missingFact=true, đặt complete=true nếu đã trả lời có điều kiện cho mọi ý có thể trả lời, nêu giới hạn rõ và kết thúc bằng câu hỏi đúng dữ kiện thiếu. Không đòi câu trả lời chắc chắn khi chưa đủ thông tin.",
+  "Thêm trường missingFact kiểu boolean ở cấp ngoài cùng. Đặt true nếu cần hỏi thêm dữ kiện người dùng mới kết luận được. Với tổng quan, yêu cầu nêu điểm chính từng chủ đề và phân biệt các sửa đổi liên quan, không bắt buộc bao quát mọi chi tiết thủ tục. Đánh giá complete theo các ý được hỏi, không theo độ đầy đủ của dữ liệu người dùng. Khi missingFact=true, đặt complete=true nếu đã trả lời có điều kiện cho mọi ý có thể trả lời, nêu giới hạn rõ và kết thúc bằng câu hỏi đúng dữ kiện thiếu. Không đòi câu trả lời chắc chắn khi chưa đủ thông tin.",
 ].join(" ");
 
 export function analysisAccepted(raw: string, segments: string[]) {

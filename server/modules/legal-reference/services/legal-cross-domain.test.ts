@@ -13,6 +13,10 @@ vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() 
 
 // Targets come from the pinned headings. Check evidence selection, not LLM output.
 const cases: [string, string, number][] = [
+  ["Tôi đến ở nhà thuê tại một xã khác nơi thường trú để làm việc. Tôi có phải đăng ký tạm trú không?","68/2020/QH14",27],
+  ["Tôi ở nhà thuê tại một xã khác nơi thường trú để làm việc trong 10 ngày. Theo Điều 27 Luật Cư trú, tôi có phải đăng ký tạm trú không?","68/2020/QH14",27],
+  ["Theo Điều 16 của Luật Hộ tịch, thủ tục đăng ký khai sinh ra sao?","60/2014/QH13",16],
+  ["Điều 4 Luật Bảo vệ quyền lợi người tiêu dùng quy định gì?","19/2023/QH15",4],
   ["Tôi muốn rút khiếu nại thì làm sao?","02/2011/QH13",10],
   ["Khiếu nại lần đầu được giải quyết trong bao lâu?","02/2011/QH13",28],
   ["Tôi phải đăng ký khai tử ở đâu?","60/2014/QH13",32],
@@ -84,6 +88,13 @@ it.each([
   const selected = evidence.filter(m => m.symbol === symbol).map(m => m.article);
   expect(selected).toEqual(expect.arrayContaining(articles));
   expect(evidence.every(m => m.issuingAuthority === "Quốc hội")).toBe(true);
+});
+
+it("never substitutes another document for an unknown law or conflicting edition", async () => {
+  for (const query of ["Điều 27 Luật Chưa Có Trong Kho", "Điều 27 Luật Cư trú năm 1992"]) {
+    expect(await findLegalMatches(query,date,{})).toEqual([]);
+  }
+  expect(await findLegalMatches("Điều 27 Luật Cư trú", date, {jurisdiction:"local"})).toEqual([]);
 });
 
 it("requires both topics and checks the amending law is eligible", async () => {

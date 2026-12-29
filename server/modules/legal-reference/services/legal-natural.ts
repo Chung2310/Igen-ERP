@@ -56,6 +56,23 @@ export function codeTopic(query: string) {
 // Resolve broad "which law" questions from the published catalog rather than
 // choosing a decree that happens to contain some of the same words.
 const lawNames = new WeakMap<Document[], Map<string, Document[]>>();
+function namesFor(rows: Document[]) {
+  let names = lawNames.get(rows);
+  if (names) return names;
+  names = new Map<string, Document[]>();
+  for (const row of rows) {
+    if (!/\/QH\d+$/i.test(row.symbol ?? "")) continue;
+    const title = titleOf(row).trim();
+    if (!/^(?:bo )?luat /.test(title) || /\b(?:sua doi|bo sung)\b/.test(title)) continue;
+    const key = title.replace(/^(?:bo )?luat /, "").replace(/ (?:so )?\d+ \d{4} qh\d+$/, "").replace(/ (?:nam )?\d{4}$/, "");
+    const list = names.get(key) ?? [];
+    list.push(row);
+    names.set(key, list);
+  }
+  lawNames.set(rows,names);
+  return names;
+}
+
 function namedLaw(text: string, rows: Document[], day: string, filters: Filters): LegalTarget | undefined {
   const ask = /\b(?:(?:bo )?luat (?:nao|gi)|van ban (?:phap luat )?nao)\b/;
   if (!ask.test(text)) return;
@@ -64,22 +81,7 @@ function namedLaw(text: string, rows: Document[], day: string, filters: Filters)
     .replace(/\s+/g, " ").trim().replace(/^(?:ve |viec |van de |luat )+/, "")
     .replace(/ (?:theo|trong|tai|boi|la|duoc)$/, "").trim();
   if (!subject || !subject.includes(" ")) return;
-  let names = lawNames.get(rows);
-  if (!names) {
-    names = new Map();
-    for (const row of rows) {
-      if (!/\/QH\d+$/i.test(row.symbol ?? "")) continue;
-      const title = titleOf(row).trim();
-      if (!/^(?:bo )?luat /.test(title) || /\b(?:sua doi|bo sung)\b/.test(title)) continue;
-      const key = title.replace(/^(?:bo )?luat /, "").replace(/ (?:so )?\d+ \d{4} qh\d+$/, "")
-        .replace(/ (?:nam )?\d{4}$/, "");
-      const list = names.get(key) ?? [];
-      list.push(row);
-      names.set(key, list);
-    }
-    lawNames.set(rows, names);
-  }
-  const group = names.get(subject);
+  const group = namesFor(rows).get(subject);
   if (!group) return;
   const candidates = group.filter(r => eligible(r, day, filters) && r.status === "effective" && r.jurisdiction === "central");
   if (candidates.length > 1) return { ids: [], ambiguous: true };
@@ -88,6 +90,24 @@ function namedLaw(text: string, rows: Document[], day: string, filters: Filters)
 
 export function naturalTarget(query: string, rows: Document[], date: Date, filters: Filters): LegalTarget {
   const day = date.toISOString().slice(0, 10);
+  const normalized = fold(query);
+  // An article number and the name of its law form one reference. Never
+  // substitute the same article number from a different legal instrument.
+  const explicit = query.match(/(?:điều|dieu)\s+\d+[a-z]?\s+(?:(?:của|cua|theo)\s+)?(?:luật|luat)\s+([^,;:?!\n]+)/iu);
+  const name = (explicit && fold(explicit[1])) ?? normalized.match(/\bdieu \d+[a-z]? (?:cua |theo )?luat (.+)$/)?.[1]
+    ?? normalized.match(/\bluat (.+?) (?:tai )?dieu \d+[a-z]?\b/)?.[1];
+  if (name) {
+    const catalog = namesFor(rows);
+    const key = [...catalog.keys()].filter(k => name === k || name.startsWith(k + " "))
+      .sort((a,b)=>b.length-a.length)[0];
+    if (!key) return {ids:[]};
+    const tail = name.slice(key.length).trim();
+    const year = tail.match(/^(?:nam )?(\d{4})\b/)?.[1];
+    if (tail && !year && !/^(?:quy dinh|thu tuc|noi|la|co|toi|thi|nhu|hien|ve|duoc|ap dung|cho|nguoi|can|tai|khi|neu|theo|dieu|khoan|diem|nhung|cac|hay|ban|yeu cau|nam)\b/.test(tail)) return {ids:[]};
+    const ids = catalog.get(key)!.filter(r => r.jurisdiction === "central" && r.status === "effective" &&
+      eligible(r,day,filters) && (!year || r.symbol?.includes("/"+year+"/"))).map(r=>r.id);
+    return ids.length > 1 ? {ids:[],ambiguous:true} : {ids,listArticle:true};
+  }
   const topic = codeTopic(query);
   if (topic) {
     const row = rows.find(row => row.symbol?.toUpperCase() === topic.symbol

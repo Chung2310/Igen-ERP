@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { analysisAccepted, analysisFor, guidance } from "./legal-analysis";
+import { amendmentFocus, analysisAccepted, analysisFor, guidance } from "./legal-analysis";
 
 it.each([
   ["Tôi bị chấm dứt hợp đồng có đúng luật không?", "ngoại lệ"],
@@ -12,6 +12,18 @@ it.each([
   ["Nếu chưa đủ 18 tuổi thì sao?", "ngưỡng"],
 ])("selects the necessary checks for %s", async (query, expected) => {
   expect(guidance(await analysisFor(query))).toContain(expected);
+});
+it("points out every edit and exception in paired evidence without inserting source text into instructions",()=>{
+  const focus = amendmentFocus([
+    {citation:"[1]",text:"Nội dung khác"},
+    {citation:"[2]",text:"Sửa đổi một số khoản"},
+    {citation:"[3]",text:"Bổ sung khoản 2 như sau"},
+    {citation:"[4]",text:"Không được đăng ký, trừ trường hợp khác"},
+  ]);
+  expect(focus).toContain("[2] [3]");
+  expect(focus).toContain("[4]");
+  expect(focus).not.toContain("[1]");
+  expect(focus).not.toContain("đăng ký");
 });
 it("keeps direct reference lookups short", async () => {
   expect(await analysisFor("Trích nguyên văn Điều 20 Luật Cư trú")).toBeUndefined();

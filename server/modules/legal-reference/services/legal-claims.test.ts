@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { scopeExcerpt, checkLegalAnswer, acceptsReview, segmentAnswer } from "./legal-claims";
+import { articleExcerpts, scopeExcerpt, checkLegalAnswer, acceptsReview, segmentAnswer } from "./legal-claims";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { chunkBoosts, semanticHeadings, fuseHeadings } from "./legal-semantic";
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
@@ -46,6 +46,31 @@ it("requires an ordered verdict for each statement and rejects fabricated verdic
   expect(openrouterChat).toHaveBeenCalledWith(expect.objectContaining({ maxRetries: 1, allowFallback: false }));
   expect(await checkLegalAnswer("Điều 1 [1]", [one])).toEqual([]);
 });
+it("resolves Điều này only with its cited amendment instruction",async()=>{
+  vi.stubEnv("LEGAL_CLAIM_REVIEW","false");
+  const parent={...one,article:"Điều 4",clause:"4",point:"",sourceUrl:"https://example.org/edit",
+    citation:"[1]",text:"Sửa đổi, bổ sung một số khoản của Điều 20 như sau:"};
+  const child={...parent,citation:"[2]",point:"b",text:"Sửa đổi, bổ sung khoản 8 như sau: Trừ điểm a khoản 2 Điều này."};
+  const answer="Ngoại lệ ở điểm a khoản 2 Điều 20 [1][2].";
+  expect(await checkLegalAnswer(answer,[parent,child])).toEqual([parent,child]);
+  expect(await checkLegalAnswer(answer,[parent,{...child,clause:"5"}])).toEqual([]);
+  expect(await checkLegalAnswer(answer,[parent,{...child,sourceUrl:"https://example.org/other"}])).toEqual([]);
+});
+it("allows repeated references in clarification questions, never new numbers",()=>{
+  const review = JSON.stringify({verdicts:[{id:1,status:"supported"},{id:2,status:"nonclaim"}]});
+  const first = "Xem Điều 23 [1].";
+  expect(acceptsReview(review,[first,"Bạn có thuộc diện tại Điều 23 không?"])).toBe(true);
+  expect(acceptsReview(review,[first,"Bạn có thuộc diện tại Điều 2 không?"])).toBe(false);
+  expect(acceptsReview(review,[first,"Bạn đã ở 30 ngày chưa?"])).toBe(false);
+});
+it("quotes only complete excerpts with a traceable citation",()=>{
+  const row={...one,sourceUrl:"https://example.org/doc",article:"Điều 1",text:"Nội dung điều khoản được dùng để kiểm tra liên kết và trích dẫn."};
+  const result=articleExcerpts([{...row,text:row.text+":"},row,{...row,citation:"[2]"}]);
+  expect(result?.answer).toContain(row.text);
+  expect(result?.sources).toEqual([row]);
+  expect(articleExcerpts([{...row,sourceUrl:""}])).toBeUndefined();
+});
+
 it("bounds chunk boosts to a single document and ignores invalid or unavailable scores", async () => {
   vi.stubEnv("LEGAL_SEMANTIC_SEARCH", "true");
   const request = vi.fn().mockResolvedValueOnce(Response.json([[0, 0.99], [-1, 1], [1, 0.7], ["2", 1], [3, 5]]))
