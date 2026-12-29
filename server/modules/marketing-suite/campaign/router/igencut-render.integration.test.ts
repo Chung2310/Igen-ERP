@@ -1,3 +1,4 @@
+import { syncCampaignRenderFiles } from "../service/igencut-drive-sync";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { createHmac } from "node:crypto";
@@ -210,6 +211,20 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     const replay=await worker(job.id+"/result",owner,{headers:{"x-render-lease":third.lease,"content-type":"video/mp4"},body:content});
     assert.equal(replay.status,200);
     assert.deepEqual(await (await resume(third.lease)).json(),{done:true});
+    assert.equal(uploads,1);
+    assert.equal(await RenderTask.countDocuments({_id:job._id,status:"done",delivering:false,progress:100,driveSyncAt:{$exists:true}}),1);
+    let copies = 0;
+    await syncCampaignRenderFiles(async () => { copies++; throw new Error("Drive offline"); });
+    assert.equal(copies,1);
+    assert.equal(await RenderTask.countDocuments({_id:job._id,status:"done",result,driveSyncAt:{$gt:new Date()}}),1);
+    await RenderTask.updateOne({_id:job._id},{$set:{driveSyncAt:new Date(0)}});
+    await syncCampaignRenderFiles(async input => {
+      copies++;
+      assert.equal(input.fileUrl,result);
+      assert.equal(input.sourceKey,`igencut:${job.id}`);
+    });
+    assert.equal(copies,2);
+    assert.equal(await RenderTask.countDocuments({_id:job._id,driveSyncAt:{$exists:false}}),1);
     assert.equal(uploads,1);
     const studio = (id:string, body?:object) => fetch(base+"/studio/tasks", {
       method:body ? "POST" : "GET", headers:{"x-test-owner":id,"content-type":"application/json"},body:JSON.stringify(body)

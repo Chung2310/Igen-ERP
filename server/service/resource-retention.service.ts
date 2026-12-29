@@ -53,7 +53,9 @@ const providerStorage: ResourceRetentionStorage = {
       throw new Error(`Chưa hỗ trợ xóa storage provider: ${item.storageProvider}`);
     }
     if (item.storageAccess === "authenticated") {
-      if (item.storageResourceType === "raw") {
+      if (item.storageResourceType === "video") {
+        await cloudinaryService.deleteVideoAsset(item.storagePublicId);
+      } else if (item.storageResourceType === "raw") {
         await cloudinaryService.deleteRawAsset(item.storagePublicId);
       } else {
         await cloudinaryService.deleteAsset(item.storagePublicId);

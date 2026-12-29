@@ -373,24 +373,24 @@ renderWorker.post("/:task/result", route(async (req,res) => {
   if (renewed.studio) {
     const locked = await RenderTask.updateOne(claim(req,res), {$set:{finalizing:true,until:leaseUntil()}});
     if (!locked.matchedCount) return res.sendStatus(await completed() ? 200 : 409);
-  }
-  await saveUserGeneratedFileUrlToIgenDrive({
-    userId: String(res.locals.owner),
-    sourceKey: `igencut:${req.params.task}`,
-    sourceModule: "Marketing",
-    name: `Video-IgenCut-${req.params.task}.mp4`,
-    mimeType: "video/mp4",
-    fileUrl: url,
-  }).catch(async error => {
-    if (renewed.studio) await RenderTask.updateOne(claim(req,res), {$unset:{finalizing:1}});
-    throw error;
-  });
-  if (renewed.studio) {
+    await saveUserGeneratedFileUrlToIgenDrive({
+      userId: String(res.locals.owner),
+      sourceKey: `igencut:${req.params.task}`,
+      sourceModule: "Marketing",
+      name: `Video-IgenCut-${req.params.task}.mp4`,
+      mimeType: "video/mp4",
+      fileUrl: url,
+    }).catch(async error => {
+      await RenderTask.updateOne(claim(req,res), {$unset:{finalizing:1}});
+      throw error;
+    });
     const studio = await RenderTask.updateOne(claim(req,res), {$set:{status:"done",result:url,progress:100},$unset:{finalizing:1}});
     return res.sendStatus(studio.matchedCount || await completed() ? 200 : 409);
   }
   const accepted = await mongoose.connection.transaction(async session => {
-    const job = await RenderTask.findOneAndUpdate({...claim(req,res),studio:{$ne:true}}, { $set:{ status:"done",result:url,progress:100 } }, { session });
+    // Commit the Drive sync request together with the video and its campaign slots.
+    const job = await RenderTask.findOneAndUpdate({...claim(req,res),studio:{$ne:true}},
+      { $set:{ status:"done",result:url,progress:100,delivering:false,driveSyncAt:new Date() } }, { session });
     if (!job) return false;
     const targets = { _id:{$in:job.slots}, campaignId:job.campaign, companyCode:job.company };
     if (await MarketingCampaignSlotModel.exists({...targets,status:"planned",lockExpiresAt:{$gt:new Date()}}).session(session)) {
