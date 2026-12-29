@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Schema } from "mongoose";
 import { protectMarketingSecrets } from "../secret-fields";
 
@@ -74,6 +75,12 @@ export function addMarketingCompanyFields(schema: Schema) {
     sepayConfig: { type: CompanySepayConfigSchema, default: () => ({}) },
     productCatalogConfig: { type: CompanyProductCatalogConfigSchema, default: () => ({}) },
     cakeCatalogConfig: { type: CompanyProductCatalogConfigSchema, default: () => ({}) },
+  });
+  // A schema default would also create transient IDs when loading legacy companies.
+  schema.pre("validate", function () {
+    if (this.isNew && !this.get("sepayConfig.webhookId")) {
+      this.set("sepayConfig.webhookId", randomUUID());
+    }
   });
   schema.index({ "sepayConfig.webhookId": 1 }, { unique: true, sparse: true });
   protectMarketingSecrets(schema, ["elevenlabsConfig.apiKey", "heygenConfig.apiKey"], { revealLean: false });
