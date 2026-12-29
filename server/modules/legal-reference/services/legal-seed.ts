@@ -1,5 +1,5 @@
 import { verifiedAuthority } from "./legal-authority";
-import { naturalRelevance } from "./legal-natural";
+import { eligible, naturalRelevance } from "./legal-natural";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import mongoose from "mongoose";
@@ -226,6 +226,9 @@ async function loadSeed(job: Job) {
     }
     if (job.documents !== 53204 || job.chunks !== 1886096 || await parts().countDocuments({}, { hint: "_id_" }) !== job.chunks) throw Error("Incomplete");
     await save("completed");
+    invalidateCatalog();
+    void import("./legal-directory").then(m => m.startDirectory(true))
+      .catch(() => console.warn("[LegalSeed] Directory startup failed"));
   } catch (error) {
     if (error instanceof Error && error.message === "Lease") return;
     console.error("[LegalSeed]", error instanceof Error ? error.name : "Error", job.page);
@@ -244,7 +247,7 @@ export async function startSeed(manual = false) {
 
 export type LegalTarget = { checkSources?: boolean; listArticle?: boolean; ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
-import { chunkBoosts } from "./legal-semantic";
+import { chunkBoosts, vectorBoosts, vectorCandidates } from "./legal-semantic";
 
 export async function blockedSourceIds(ids: string[]) {
   if (!ids.length) return new Set<string>();
@@ -278,7 +281,30 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
     ...(filters.field && { field: literal(filters.field) }),
   }, { promoteBuffers: true, maxTimeMS: 4000 });
-  const rows = await cursor.limit(target.ids && !target.terms ? 3000 : 300).toArray();
+  const lexical = cursor.limit(target.ids && !target.terms ? 3000 : 300).toArray();
+  const expand = async () => {
+    if (process.env.LEGAL_VECTOR_SEARCH !== "true" || process.env.LEGAL_SEMANTIC_SEARCH !== "true"
+      || !target.terms?.length || target.articles || target.phrase || target.checkSources) return [];
+    const { rows: catalog } = await sharedCatalog();
+    const allowed = new Set(catalog.filter(row => row.status === "effective" && eligible(row, day, filters)
+      && (target.ids ? target.ids.includes(row.id) : filters.jurisdiction || row.jurisdiction !== "local"))
+      .map(row => row.id));
+    return vectorCandidates(query, allowed);
+  };
+  const [rows, dense] = await Promise.all([lexical, expand().catch(() => [])]);
+  const bonuses = vectorBoosts(dense);
+  const seen = new Set(rows.map(row => row._id));
+  const extra = [...bonuses.keys()].filter(key => !seen.has(key));
+  if (extra.length) {
+    // The sidecar supplies no evidence. A published MongoDB row must still
+    // exist and pass the same effective date, authority and live-source checks.
+    const added = await parts().find({
+      _id: { $in: extra }, status: "effective", effectiveDate: { $lte: day },
+      $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
+      ...(filters.field && { field: literal(filters.field) }),
+    }, { promoteBuffers: true, maxTimeMS: 1500 }).toArray().catch(() => []);
+    rows.push(...added.filter(row => row._id.startsWith(row.id + ":")));
+  }
   if (target.ids?.includes(labourReview.id) && target.articles?.length && day <= new Date().toISOString().slice(0, 10)) {
     const supplement = await loadReviewed();
     for (const part of supplement) {
@@ -294,7 +320,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   const newer = await LegalDocumentModel.find({ companyCode: { $in: ids.map(id => "@APIBOX:" + id) }, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
   const hidden = await blockedSourceIds(ids);
   for (const row of newer) if (row.sourceDocumentId) hidden.add(row.sourceDocumentId);
-  const boosts = await chunkBoosts(query, ids.length === 1 && !hidden.has(ids[0]) ? ids[0] : undefined);
+  const boosts = dense.length ? bonuses : await chunkBoosts(query, ids.length === 1 && !hidden.has(ids[0]) ? ids[0] : undefined);
   const vector = embedLegalText(query);
   return rows.flatMap(({ id, vector: buffer, _id, effectiveDate, expiryDate, jurisdiction, ...part }) => {
     if (hidden.has(id)) return [];
@@ -307,7 +333,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     const keywordScore = scoreLegalMatch(query, part.text, part.symbol + " " + part.title + " " + (part.article || ""));
     const embeddingScore = legalEmbeddingSimilarity(vector, Array.from(new Float32Array(Uint8Array.from(buffer).buffer)));
     const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
-    return score > 0 || target.listArticle ? [{ ...part, effectiveDate, score: score + (boosts.get(_id) ?? 0), keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
+    return score > 0 || target.listArticle ? [{ ...part, referenceId: id, effectiveDate, score: score + (boosts.get(_id) ?? 0), keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
   });
 }
 
@@ -358,14 +384,18 @@ async function buildCatalog() {
     published.unshift({ id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction });
   }
   const rows = mergeCatalog(seed, published, blocked);
-  return { rows, health: { documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
+  const versions = new Map(updates.filter(r => r.sourceDocumentId && r.companyCode === "@APIBOX:" + r.sourceDocumentId && r.currentVersionId)
+    .map(r => [r.sourceDocumentId!, String(r.currentVersionId)]));
+  return { rows, versions, health: { documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
 }
 
 let cache: ReturnType<typeof buildCatalog> | undefined;
+export function invalidateCatalog() { cache = undefined; }
 export function sharedCatalog() {
   if (!cache) {
     cache = buildCatalog().then(value => {
-      setTimeout(() => { cache = undefined; }, 30000).unref();
+      const active = cache;
+      setTimeout(() => { if (cache === active) cache = undefined; }, 30000).unref();
       return value;
     }, error => { cache = undefined; throw error; });
   }

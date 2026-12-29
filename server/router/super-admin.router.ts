@@ -1,4 +1,7 @@
 import { researchIndex } from "../modules/legal-reference/services/legal-research";
+import { startDirectory, pauseDirectory, directoryStatus } from "../modules/legal-reference/services/legal-directory";
+import { legalMetrics } from "../modules/legal-reference/services/legal-metrics";
+import { getVectorStatus } from "../modules/legal-reference/services/legal-semantic";
 import { pauseSeed, seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
 import { dailyStatus, toggleDaily, runDaily } from "../modules/legal-reference/services/legal-daily";
 import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
@@ -121,7 +124,10 @@ superAdminRouter.post("/auth/logout", async (req: any, res) => {
 superAdminRouter.get("/legal-library", async (_req, res) => {
   try {
     res.setHeader("Cache-Control", "no-store");
-    res.json({ seed: await seedStatus(), daily: await dailyStatus(), audit: await researchIndex().then(i => i.report).catch(() => undefined) });
+    const [directory, metrics, vector] = await Promise.all([
+      directoryStatus().catch(() => undefined), legalMetrics().catch(() => undefined), getVectorStatus().catch(() => undefined)
+    ]);
+    res.json({ monitor: { directory, metrics, vector }, seed: await seedStatus(), daily: await dailyStatus(), audit: await researchIndex().then(i => i.report).catch(() => undefined) });
   } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
 });
 superAdminRouter.get("/legal-library/upload", async (_req, res) => {
@@ -139,6 +145,10 @@ superAdminRouter.put("/legal-library/upload/:index", raw({ type: "application/oc
 superAdminRouter.post("/legal-library/:action", async (req, res) => {
   try {
     switch (req.params.action) {
+      case "reindex":
+        if (!await startDirectory(true)) return res.status(409).json({ message: "Kho đang lập chỉ mục hoặc chưa có dữ liệu." });
+        break;
+      case "pause-index": await pauseDirectory(); break;
       case "pause": await pauseSeed(); break;
       case "import":
         if ((await uploadPlan()).length) return res.status(409).json({ message: "Chưa tải đủ dữ liệu." });

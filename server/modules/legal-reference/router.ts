@@ -1,5 +1,9 @@
+import { supplementIntentEvidence } from "./services/legal-intent";
 import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-paired";
 import type { LegalTarget } from "./services/legal-seed";
+import { rankNatural } from "./services/legal-ranking";
+import { directoryChanges, directoryTarget } from "./services/legal-directory";
+import { measureLegal } from "./services/legal-metrics";
 import { verifiedAuthority } from "./services/legal-authority";
 import { publishedChain } from "./services/legal-history";
 import { articleHistory, readPublished, savedDocuments, saveDocument } from "./services/legal-reader";
@@ -58,6 +62,16 @@ legalReferenceRouter.get("/documents", readPermission as never, async (request, 
   } catch (error) { return fail(response, error, "Không thể tải danh mục dùng chung."); }
 });
 
+legalReferenceRouter.get("/read/:id/changes", readPermission as never, async (req, res) => {
+  try {
+    userScope(req as AuthenticatedRequest);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json(await directoryChanges(req.params.id, String(req.query.article ?? "")));
+  } catch (error) {
+    return fail(res, error, "Không thể kiểm tra văn bản sửa đổi.");
+  }
+});
+
 legalReferenceRouter.get("/read/:id/history", readPermission as never, async (req, res) => {
   try {
     userScope(req as AuthenticatedRequest);
@@ -95,6 +109,7 @@ legalReferenceRouter.put("/saved/:id",readPermission as never,async(req,res)=>{
 type LegalSearchFilters = { jurisdiction?: string; field?: string; authority?: string };
 type LegalMatch = {
   [pairedEvidence]?: boolean;
+  referenceId?: string;
   snapshot?: boolean;
   score: number; keywordScore: number; embeddingScore: number; text: string; symbol: string; title: string;
   issuingAuthority: string; field?: string; status: string; chapter?: string; article?: string; clause?: string;
@@ -133,6 +148,9 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
     const candidate = await headingTarget(queryText, new Set(titles.keys()), scope ? undefined : target.ids, titles).catch(() => undefined);
     if (candidate && (scope || !target.ids || target.ids.includes(candidate.ids[0])
       || !/\b(?:nghi dinh|thong tu|quyet dinh|nghi quyet|xu phat|muc phat)\b/.test(normalizeLegal(queryText)))) target = candidate;
+    else if (!candidate && !target.articles && !target.phrase) {
+      target = await directoryTarget(queryText, day, filters, target.ids).catch(() => undefined) ?? target;
+    }
   }
   if ("ambiguous" in target && target.ambiguous) return null;
   if (ref.articles) target = { ...target, articles: ref.articles, homeOverview: false };
@@ -171,6 +189,10 @@ async function retrieve(queryText: string, asOf: Date, filters: LegalSearchFilte
         || (m.article === "Điều 43" && ((m.clause === "2" && (!m.point || m.point === "g")) || (m.clause === "3" && !m.point)))
         || (m.article === "Điều 48" && (m.clause === "3" || (m.clause === "1" && m.point === "b")))
         || (m.article === "Điều 94" && (m.clause === "1" || m.clause === "2")));
+    }
+    if (target.terms?.length && !target.articles && !target.phrase) {
+      const national = !filters.jurisdiction && !filters.authority && !/\b(?:tinh|thanh pho|quan|huyen|dia phuong|ha noi|ho chi minh)\b/.test(normalizeLegal(queryText));
+      return rankNatural(queryText, target.terms, matches, national).slice(0, 20);
     }
     return matches.sort((a, b) => b.score - a.score).slice(0, 20);
   };
@@ -226,7 +248,7 @@ async function retrieve(queryText: string, asOf: Date, filters: LegalSearchFilte
     const embeddingScore = legalEmbeddingSimilarity(queryEmbedding, chunk.embedding || embedLegalText(chunk.text));
     const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
     return score > 0 || target.listArticle ? [{
-      score, keywordScore, embeddingScore, text: chunk.text, symbol: document.symbol, title: document.title,
+      referenceId: chunk.publicApiBoxId, score, keywordScore, embeddingScore, text: chunk.text, symbol: document.symbol, title: document.title,
       issuingAuthority: document.issuingAuthority, field: document.field, status: chunk.status, article: chunk.article,
       clause: chunk.clause, point: chunk.point, chapter: chunk.chapter, versionNumber: version.versionNumber,
       // Superseded versions must not inherit dates from the current record.
@@ -245,19 +267,43 @@ function parseSearchInput(body: Record<string, unknown>) {
   return { query, asOf, filters: { jurisdiction: String(body.jurisdiction || ""), field: String(body.field || "").trim(), authority: String(body.authority || "").trim() } };
 }
 
-legalReferenceRouter.post("/search", readPermission as never, async (request, response) => {
+legalReferenceRouter.post("/search", readPermission as never, measureLegal("search"), async (request, response) => {
   try {
     userScope(request as AuthenticatedRequest);
     const { query, asOf, filters } = parseSearchInput(request.body || {});
     if (!query) return response.status(400).json({ status: "error", message: "Nhập nội dung cần tra cứu." });
     if (Number.isNaN(asOf.getTime())) return response.status(400).json({ status: "error", message: "Ngày tra cứu không hợp lệ." });
     const matches = await findLegalMatches(query, asOf, filters);
+    if (!matches.length) response.locals.legalOutcome = "empty";
     return response.json({ query, asOf: asOf.toISOString(), matches });
   } catch (error) { return fail(response, error, "Không thể tra cứu kho văn bản."); }
 });
 
 // A targeted article can have more than eight short clauses. Keep the
 // retrieval order and bound extra evidence without dropping the top hits.
+// Use the directory only as a pointer. Fetch the actual clause again through
+// the same publication, version and date checks as the original evidence.
+async function withAmendments(query: string, date: Date, filters: LegalSearchFilters, base: LegalMatch[]) {
+  const first = base[0];
+  if (!first?.referenceId || !first.article || !first.effectiveDate || first[pairedEvidence] ||
+    !base.every(m => m.referenceId === first.referenceId && m.article === first.article && m.versionNumber === first.versionNumber)
+    || !/\b(?:moi|hien nay|hien hanh|cap nhat|sua doi|bo sung|bai bo|thay the|hieu luc)\b/.test(normalizeLegal(query))) return base;
+  const day = date.toISOString().slice(0,10);
+  const links = (await directoryChanges(first.referenceId, first.article))
+    .filter(link => link.effectiveDate && link.effectiveDate >= first.effectiveDate! && link.effectiveDate <= day);
+  const groups = new Map(links.map(link => [link.id + ":" + link.article, link]));
+  const extra = await Promise.all([...groups.values()].slice(0, 3).map(async link => {
+    const rows = await retrieve(query, date, filters, { ids: [link.id], articles: [link.article], listArticle: true }, true);
+    const refs = links.filter(r => r.id === link.id && r.article === link.article);
+    return (rows ?? []).filter(row => row.referenceId === link.id && row.effectiveDate === link.effectiveDate &&
+      row.article === link.article && refs.some(ref => ref.clause === row.clause && (!ref.point || ref.point === row.point)))
+      .slice(0, 10);
+  }));
+  const updates = extra.flat();
+  if (!updates.length) return base;
+  return [first, ...updates, ...base.slice(1)].slice(0, 20).map(m => ({ ...m, [pairedEvidence]: true as const }));
+}
+
 export function legalAnswerSources(query: string, matches: LegalMatch[]) {
   const first = matches[0];
   let count = 8;
@@ -306,16 +352,25 @@ export function legalAnswerMessages(query: string, context: string) {
   ];
 }
 
-legalReferenceRouter.post("/answer", readPermission as never, async (request, response) => {
+legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answer"), async (request, response) => {
   try {
     userScope(request as AuthenticatedRequest);
     const { query, asOf, filters } = parseSearchInput(request.body || {});
     if (!query) return response.status(400).json({ status: "error", message: "Nhập nội dung cần tra cứu." });
     if (Number.isNaN(asOf.getTime())) return response.status(400).json({ status: "error", message: "Ngày tra cứu không hợp lệ." });
     const matches = await lookupLegalMatches(query, asOf, filters);
+    if (matches === null) response.locals.legalOutcome = "ambiguous";
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
       answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm ngày ban hành, cơ quan hoặc địa phương cùng số hiệu. Bạn cũng có thể ghi tên văn bản trong dấu ngoặc kép hoặc gửi đường dẫn nguồn trong kho." });
-    let sources = legalAnswerSources(query, matches);
+    const additional = !matches.some(row => row[pairedEvidence]) && !/^(local|ministry)$/.test(filters.jurisdiction)
+      ? await supplementIntentEvidence(query, matches, async phrase => {
+          const rows = await lookupLegalMatches(phrase, asOf, filters);
+          return rows?.some(row => row[pairedEvidence]) ? null : rows;
+        })
+      : matches;
+    const evidence = await withAmendments(query, asOf, filters, additional).catch(() => additional);
+    let sources = legalAnswerSources(query, evidence);
+    if (!sources.length) response.locals.legalOutcome = "empty";
     if (!sources.length) return response.json({ query, asOf: asOf.toISOString(), answer: "Kho văn bản chưa có đoạn đã được xác nhận phù hợp với câu hỏi tại ngày đã chọn.", sources });
     const context = legalAnswerContext(sources);
     const generate = (retry = false) => openrouterChat({
@@ -332,6 +387,7 @@ legalReferenceRouter.post("/answer", readPermission as never, async (request, re
       used = await check(result.text) ?? [];
     }
     if (!used?.length) {
+      response.locals.legalOutcome = "unverified";
       const excerpt = scopeExcerpt(query, sources);
       if (excerpt) {
         const attribution = excerpt.source.snapshot ? "\nBản trích 23/07/2026 · Vietnamese Legal Documents, Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents)." : "";

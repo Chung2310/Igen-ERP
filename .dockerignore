@@ -18,6 +18,9 @@ tools/*
 !tools/check-zalo-worker-env.cjs
 !tools/legal-semantic.py
 !tools/legal_chunks.py
+!tools/legal_vectors.py
+.legal-vectors
+**/*.npy
 !tools/legal-semantic-requirements.txt
 coverage
 .env

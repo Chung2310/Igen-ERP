@@ -67,13 +67,49 @@ A failed checksum requires restoring or rebuilding the affected page. Reserve at
 least 1.5 GB for the float16 vectors plus working space. E5 sees up to 128 tokens
 per passage. Keep the index outside the repository and web root.
 
-After completion, mount the output read-only into the Python service, set
-IGEN_E5_CHUNKS to that directory and restart the service. Only the full index
-for the matching model is accepted. With LEGAL_SEMANTIC_SEARCH enabled, the ERP
-requests a small ranking bonus for eligible single-document ZIP results. This
-cannot add sources or replace live APIBox results. It does not run a global
-nearest-neighbour search. Leave IGEN_E5_CHUNKS unset for headings only.
-Run `python tools/test_legal_chunks.py` for restart and integrity checks.
+### Passage retrieval with E5 and Qdrant
+
+For local development, set `IGEN_E5_CHUNKS` to the private output directory
+in the Python service. With `LEGAL_SEMANTIC_SEARCH=true`, the ERP can rerank
+passages from an eligible ZIP document. Set `LEGAL_VECTOR_SEARCH=true` in
+the ERP to also retrieve candidates across documents. The default NumPy
+backend scans each verified page and may exceed the 1.8 second search timeout
+on a large snapshot. Retrieval falls back to existing search on timeout or
+service failure. Leave `IGEN_E5_CHUNKS` unset for headings only.
+
+For a persistent Qdrant index, set `IGEN_E5_CHUNKS_DIR` in the Compose
+environment to the absolute path of the private output directory. Grant UID
+65534 read access to the files and traversal access to the directories.
+Set `IGEN_E5_QDRANT=true` and `LEGAL_VECTOR_SEARCH=true` and run
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.legal-semantic.yml --profile legal-qdrant up -d --build
+```
+
+The override enables `LEGAL_SEMANTIC_SEARCH`. Both Python containers mount
+the same output read-only. The importer watches for complete pages every
+60 seconds, verifies their checksums and offsets, and exits after all pages
+are indexed. Start it again with the same command to resume an interruption.
+Stable point IDs allow replay of partially imported pages. Reserve additional
+disk space for Qdrant vectors, indexes and compaction in the
+`legal_qdrant_data` volume. Keep ports 6333, 6334 and 18345 private.
+For a native local installation, run Qdrant on loopback port 6333, set
+`IGEN_E5_QDRANT=true` in the Python service and run
+`python tools/legal_vectors.py <private-output> --watch` with the same model.
+
+Check `GET http://127.0.0.1:18345/status` inside the ERP network namespace.
+Expect `backend=qdrant`, `indexed=1886096`, `complete=true` and
+`available=true` after all 171 pages and the final manifest are verified.
+Keep `IGEN_E5_ALLOW_PARTIAL=false` outside isolated benchmarks. Partial
+coverage can bias results toward the documents indexed first. Sample
+indexes are always excluded.
+
+Qdrant receives vectors and page tags. The service recomputes similarity
+from the local float16 files. ERP filters candidate IDs and uses the shared
+legal repository for the actual cited passages. Setting
+`LEGAL_VECTOR_SEARCH=false` disables cross-document vector retrieval on
+restart. Run `python -m unittest discover -s tools -p "test_legal*.py"`
+for restart and integrity checks.
 
 The open legal module refreshes saved items every minute while visible and
 when the tab becomes visible. Saving records the current revision as reviewed.
@@ -97,6 +133,16 @@ It checks inclusion of the intended article in the evidence supplied to the
 answer model. It does not measure model answers, confirm current legal effect,
 or imply that every document has indexed headings. The working set of
 questions is used for tuning and must not be treated as a blind accuracy test.
+
+## Vận hành chỉ mục dùng chung
+
+Sau khi triển khai lên kho đã có dữ liệu, mở Superadmin, vào Kho văn bản và bắt đầu lập chỉ mục một lần. Không cần tải lại ZIP. Khi nhập ZIP mới thành công, máy chủ tự khởi động tác vụ. Khi APIBox công bố bản cập nhật trong lịch hằng ngày, hệ thống lập lại chỉ mục cho văn bản đó. Có thể tạm dừng và tiếp tục từ lô gần nhất. Số liệu chỉ mục mô tả lần chạy gần nhất. Hãy chạy lại sau các cập nhật thủ công để đối soát toàn bộ.
+
+Chỉ mục gồm tiêu đề điều và các liên kết sửa đổi, thay thế, bãi bỏ có dấu hiệu rõ trong văn bản. Liên kết chỉ dùng để tìm nguồn đối chiếu. Với câu hỏi về thay đổi của một điều, máy chủ đọc lại đoạn gốc qua bộ lọc phiên bản, ngày, phạm vi và cơ quan trước khi gửi cho mô hình. Không suy ra hiệu lực pháp lý từ liên kết. Kho có thể thiếu văn bản, thiếu tiêu đề hoặc thiếu quan hệ sửa đổi.
+
+Tách ý bằng quy tắc và kiểm tra trích dẫn theo từng câu hoạt động mặc định. Đặt `LEGAL_INTENT_PLANNING=true` để cho phép thêm một lượt gọi mô hình khi truy vấn đủ điều kiện chưa tìm được nguồn. Truy vấn chỉ đích danh văn bản, địa phương hoặc điều khoản vẫn giữ giới hạn ban đầu. Tắt tùy chọn này nếu cần giới hạn chi phí. Số liệu theo ngày Việt Nam chỉ gồm bộ đếm tổng hợp, thời gian phản hồi và phần chi phí nhà cung cấp đã báo. P95 là cận trên của nhóm thời gian. Chỉ số thiếu nguồn và chưa xác minh không đo trực tiếp độ đúng của câu trả lời.
+
+Xem [hướng dẫn đo chất lượng](../../../tools/legal-quality.md) để chạy kiểm tra từng tài liệu và tập câu hỏi tự sinh. Luôn kiểm tra độc lập trên câu hỏi người dùng thực tế trước khi kết luận về độ chính xác.
 
 ## APIBox references
 

@@ -50,7 +50,14 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 export default function LegalReferencePage() {
   const [reading,setReading]=useState("");
-  const open=(id:string)=>{setReading(id);setSection("read");};
+  const [initial, setInitial] = useState<{ article?: string; version?: number; snapshot?: boolean }>();
+  const [returnSection, setReturnSection] = useState<Section>("documents");
+  const open = (id: string, article?: string, version?: number, snapshot?: boolean) => {
+    if (section !== "read") setReturnSection(section);
+    setInitial({ article, version, snapshot });
+    setReading(id);
+    setSection("read");
+  };
   const library = useSavedLibrary();
   const changed = library.list?.filter((item) => item.changed).length ?? 0;
   const [section, setSection] = useState<Section>("documents");
@@ -170,7 +177,7 @@ export default function LegalReferencePage() {
         </p>
         </>}
         {section==="saved"&&<SavedLibrary library={library} open={open}/>}
-        {section==="read"&&<Reader onSaved={library.reload} key={reading} id={reading} open={open} close={()=>setSection("documents")} ask={q=>{
+        {section==="read"&&<Reader onSaved={library.reload} key={reading + initial?.article} initial={initial} id={reading} open={open} close={()=>setSection(returnSection)} ask={q=>{
           setSearchForm(f=>({...f,query:q,field:"",authority:"",jurisdiction:""}));setSearched(false);
           setGeneratedAnswer("");setSearchResults([]);setSearchError("");setSection("search");
         }}/>}
@@ -339,6 +346,13 @@ export default function LegalReferencePage() {
                       {match.versionNumber ? ` · Bản ${match.versionNumber}` : ""}
                     </p>
                     <p className="mt-1 whitespace-pre-wrap text-pretty text-sm leading-6 text-on-surface-variant">{match.text}</p>
+                    {match.referenceId && (
+                      <button type="button" className={cn(secondaryButtonClass, "mt-2")}
+                        aria-label={["Đọc", match.article || "văn bản", match.symbol].join(" ")}
+                        onClick={() => open(match.referenceId!, match.article, match.versionNumber, !!match.snapshot)}>
+                        Đọc {match.article || "văn bản"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ol>
