@@ -191,3 +191,44 @@ it.each([
   };
   expect(await checkLegalAnswer(claim + " [1].", [source])).toEqual(supported ? [source] : []);
 });
+
+
+it.each([
+  "Bạn được miễn nghĩa vụ.",
+  "Bạn đủ điều kiện.",
+  "bạn có quyền chuyển nhượng.",
+  "Bạn không cần xin giấy phép.",
+  "Đây là vi phạm.",
+  "Hồ sơ đủ điều kiện để xét duyệt.",
+])("rejects a separate unsupported conclusion without model review: %s", async conclusion => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "false");
+  expect(await checkLegalAnswer("Nộp 1 bản [1]. " + conclusion, [registration])).toEqual([]);
+});
+
+it("keeps uncited exceptions in fallback even when the user did not state a duration", async () => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "false");
+  const base = { ...registration, sourceUrl: "https://example.org/info" };
+  const exception = { ...base, citation: "[2]", clause: "3", text: "Được miễn nghĩa vụ nộp hồ sơ khi đã có xác nhận." };
+  const unrelated = { ...exception, citation: "[3]", article: "Điều 31" };
+  expect(articleExcerpts([base, exception])?.sources).toEqual([base, exception]);
+  const answer = "Nộp 1 bản, không có ngoại lệ [1].";
+  expect(await checkLegalAnswer(answer, [base, exception])).toEqual([]);
+  expect(await checkLegalAnswer(answer, [base, unrelated])).toEqual([base]);
+});
+
+it("supports the amended clause address only with its own parent instruction", async () => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "false");
+  const parent = { ...one, sourceUrl: "https://example.org/edit", article: "Điều 4", clause: "3",
+    text: "Sửa đổi, bổ sung một số khoản của Điều 20 như sau:" };
+  const replacement = { ...parent, citation: "[2]", point: "a", text: "Sửa đổi, bổ sung khoản 8 như sau: Nội dung mới." };
+  const answer = "Đã sửa khoản 8 Điều 20 [1][2].";
+  expect(await checkLegalAnswer(answer, [parent, replacement])).toEqual([parent, replacement]);
+  expect(await checkLegalAnswer(answer, [parent, { ...replacement, clause: "4" }])).toEqual([]);
+});
+
+it("does not interpret a prohibition itself as an exception", async () => {
+  vi.stubEnv("LEGAL_CLAIM_REVIEW", "false");
+  const row = { ...registration, sourceUrl: "https://example.org/info",
+    text: "Không được thực hiện hành vi này, không có ngoại lệ." };
+  expect(await checkLegalAnswer(row.text.slice(0,-1) + " [1].", [row])).toEqual([row]);
+});

@@ -29,6 +29,14 @@ export function researchIndex(): Promise<IndexData> {
 }
 
 const aliases: [RegExp, string][] = [
+  [/\b(?:nhap ho khau|nhap khau vao (?:ho|nha))\b/g, "dang ky thuong tru"],
+  [/\b(?:khai bao|lam) tam tru\b/g, "dang ky tam tru"],
+  [/\b(?:lam giay|lam thu tuc) (khai sinh|khai tu)\b/g, "dang ky $1"],
+  [/\b(?:doi y|muon) lay lai don khieu nai\b/g, "rut khieu nai"],
+  [/\b(?:lam|thi lam) cong chung vien\b/g, "tieu chuan bo nhiem cong chung vien"],
+  [/\b(?:gui|giu ho|giu gium) di chuc\b/g, "nhan luu giu di chuc"],
+  [/\b(?:tien coc|dat tien coc)\b/g, "dat coc"],
+  [/\b(?:bang lai xe)\b/g, "giay phep lai xe"],
   [/\b(?:nghi ngang|tu y nghi viec|bo viec)\b/g, "don phuong cham dut hop dong lao dong"],
   [/\b(?:duoi viec|cho thoi viec)\b/g, "sa thai cham dut hop dong lao dong"],
   [/\b(?:nghi de|nghi sinh|nghi san)\b/g, "che do thai san"],
@@ -91,9 +99,14 @@ function features(s: string) {
 // Sparse TF-IDF vectors over legal headings. Build postings once per process.
 function buildTopics(index: IndexData) {
   const postings = new Map<string, number[]>(),
-    lengths: number[] = [];
+    lengths: number[] = [],
+    headings: string[] = [],
+    wordCounts: number[] = [];
   index.topics.forEach(([, , title], i) => {
-    const terms = features(normalizeLegal(title));
+    const normalized = normalizeLegal(title);
+    headings.push(normalized);
+    const terms = features(normalized);
+    wordCounts.push(terms.filter(term => !term.includes(" ")).length);
     lengths.push(terms.length);
     for (const term of terms) {
       const list = postings.get(term) ?? [];
@@ -101,7 +114,7 @@ function buildTopics(index: IndexData) {
       postings.set(term, list);
     }
   });
-  return { postings, lengths };
+  return { postings, lengths, headings, wordCounts };
 }
 let vectors: ReturnType<typeof buildTopics> | undefined;
 export async function headingTarget(query: string, allowed: Set<string>, preferredIds?: string[], lawTitles?: Map<string, string>) {
@@ -111,18 +124,22 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   const action = expanded.match(/\b(?:co phai|co can|bat buoc phai|co duoc) (.{5,90}?) (?:hay )?khong$/)?.[1];
   if (action && !/\b(?:nguoi nuoc ngoai|ngoai quoc|xu phat|muc phat|mien|ngoai le|va|hoac)\b/.test(expanded)) {
     const titles = new Set(["dieu kien " + action, "dieu kien de " + action]);
-    const hits = (await researchIndex()).topics.filter(([id,,heading])=>allowed.has(id) && titles.has(normalizeLegal(heading)));
+    const data = await researchIndex();
+    const { headings } = (vectors ??= buildTopics(data));
+    const hits = data.topics.filter(([id], i) => allowed.has(id) && titles.has(headings[i]));
     if (hits.length === 1) return { ids:[hits[0][0]], articles:[hits[0][1]], listArticle:true };
   }
   const asksWhere = /\b(?:o dau|co quan nao|noi nao)\b/.test(expanded);
   const asksDuration = /\b(?:bao lau|may ngay|bao nhieu ngay)\b/.test(expanded);
   const subject = expanded.replace(/\b(?:o dau|co quan nao|noi nao|bao lau|may ngay|bao nhieu ngay|lam sao|lam the nao|nhu the nao)\b/g, " ")
     .replace(/\s+/g, " ").trim();
-  const terms = features(subject);
+  // Context words can swamp a legal phrase in a conversational question.
+  // Strip filler for ranking only. Keep the original query for analysis.
+  const terms = features(subject.replace(/\b(?:toi|minh|nha toi|bay gio|giup toi|cho hoi|muon|xin hoi|co the|lam gi|nhu vay|dung khong|ra sao|hay khong|de lam|cho be)\b/g, " ").trim());
   const question = " " + subject + " ";
   if (terms.length < 2 || !allowed.size) return;
   const [index,semantic] = await Promise.all([researchIndex(),semanticHeadings(query,allowed)]);
-  const { postings, lengths } = (vectors ??= buildTopics(index));
+  const { postings, lengths, headings, wordCounts } = (vectors ??= buildTopics(index));
   const scores = new Map<number, number>();
   let total = 0;
   for (const term of terms) {
@@ -137,15 +154,20 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   const exactHeadings = new Set<number>();
   const ranked = [...scores]
     .filter(([i, score]) => {
-      if (score < total * 0.42) return false;
-      const title = " " + normalizeLegal(index.topics[i][2]) + " ";
+      if (score < total * 0.42) {
+        // Preserve a distinctive compound term when the user adds background.
+        if (significant.length < 4 || !/\b(?:toi|minh|co the|duoc khong|phai|muon|bao lau|may ngay)\b/.test(expanded) || score < total * 0.25 ||
+          !terms.some(term => term.includes(" ") && (postings.get(term)?.length ?? 100) <= 6 &&
+            (" " + headings[i] + " ").includes(" " + term + " "))) return false;
+      }
+      const title = " " + headings[i] + " ";
       const hits = significant.filter((term) => title.includes(" " + term + " ")).length;
       if (hits < 2) return false;
       // Prefer the whole subject over a narrower topic with the same vocabulary.
-      const words = features(title.trim()).filter((term) => !term.includes(" "));
-      const exact = significant.length >= 3 && hits === significant.length && words.length === hits;
+      const words = wordCounts[i];
+      const exact = significant.length >= 3 && hits === significant.length && words === hits;
       if (exact) exactHeadings.add(i);
-      const completeHeading = words.length >= 3 && question.includes(title) && words.length >= significant.length * 0.6;
+      const completeHeading = words >= 3 && question.includes(title) && words >= significant.length * 0.6;
       const prefix = significant.length >= 3 && title.startsWith(" " + expanded.replace(/ (?:la gi|nhu the nao)$/, "") + " ");
       const intent = (asksWhere && title.startsWith(" tham quyen ")) || (asksDuration && title.startsWith(" thoi han "));
       const coverage = hits / significant.length;
@@ -160,9 +182,9 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   if (preferredIds && ranked.length && !preferredIds.includes(index.topics[ranked[0][0]][0])) {
     const [first, best] = ranked[0];
     const id = index.topics[first][0];
-    const heading = " " + normalizeLegal(index.topics[first][2]) + " ";
+    const heading = " " + headings[first] + " ";
     const title = " " + normalizeLegal(lawTitles?.get(id) ?? "") + " ";
-    const fullHeading = features(heading.trim()).filter(t => !t.includes(" ")).length >= 3 && question.includes(heading);
+    const fullHeading = wordCounts[first] >= 3 && question.includes(heading);
     if (!fullHeading && best < total * 0.8) return;
     if (!terms.some(t => t.includes(" ") && heading.includes(" " + t + " "))) return;
     if (!significant.every(t => heading.includes(" " + t + " ") ||

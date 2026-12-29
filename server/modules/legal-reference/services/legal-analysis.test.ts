@@ -46,3 +46,25 @@ it("requires conditional language and a targeted question for missing facts", ()
   expect(analysisAccepted(verdict, ["Nếu đã nộp hồ sơ thì có thể xem xét [1].", "Bạn đã nộp hồ sơ chưa?"])).toBe(true);
   expect(analysisAccepted("{}", ["Kết luận [1]."])).toBe(false);
 });
+
+
+it.each(["Không phải đăng ký trong trường hợp nào?", "Có bị cấm chuyển nhượng?", "Trừ khi có chấp thuận thì sao?"])(
+  "checks exceptions for %s", async query => {
+    expect(guidance(await analysisFor(query))).toContain("ngoại lệ");
+  },
+);
+it("highlights explicit exclusions even without amending legislation", () => {
+  const focus = amendmentFocus([
+    {citation:"[1]",text:"Người tạm trú có nơi thường trú"},
+    {citation:"[2]",text:"Không áp dụng quy định này với người đủ điều kiện khác."},
+    {citation:"[3]",text:"Trừ điểm đ khoản 1 Điều này."},
+    {citation:"[4]",text:"Được miễn nghĩa vụ đóng góp."},
+  ]);
+  expect(focus).toContain("[2] [3] [4]");
+  expect(focus).not.toContain("[1]");
+  expect(focus).not.toContain("đóng góp");
+});
+it("accepts precise conditional phrasing with a follow-up question", () => {
+  const verdict = JSON.stringify({ assessment, missingFact: true });
+  expect(analysisAccepted(verdict, ["Bạn được xét với điều kiện đã nộp hồ sơ [1].", "Bạn đã nộp hồ sơ chưa?"])).toBe(true);
+});

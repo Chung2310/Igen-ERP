@@ -5,29 +5,102 @@ const amendment = /^sua doi bo sung mot so dieu cua ((?:bo )?luat .+)$/;
 const lawName = (title: string) =>
   normalizeLegal(title).replace(/ (?:so )?\d+ \d{4} qh\d+$/, "");
 
-type Pointer = { id: string; article: string; name: string; change: boolean };
+type Pointer = {
+  id: string;
+  article: string;
+  name: string;
+  change: boolean;
+  approximate?: boolean;
+};
+// Cache only immutable heading metadata, never a user's result or eligibility.
+let headingIndex: Promise<Map<string, Pointer[]>> | undefined;
+function amendments() {
+  return (headingIndex ??= researchIndex()
+    .then(({ topics }) => {
+      const result = new Map<string, Pointer[]>();
+      for (const [id, article, heading] of topics) {
+        const name = amendment.exec(normalizeLegal(heading))?.[1];
+        if (!name) continue;
+        const group = result.get(name) ?? [];
+        group.push({ id, article, name, change: true });
+        result.set(name, group);
+      }
+      return result;
+    })
+    .catch((error) => {
+      headingIndex = undefined;
+      throw error;
+    }));
+}
+
+export function titleRequest(query: string) {
+  const text = normalizeLegal(query)
+    .replace(
+      /^(?:cho (?:toi|minh) hoi|xin hoi|toi muon (?:tra cuu|tim|biet)|tra cuu|tim giup toi) /,
+      "",
+    )
+    .replace(/ (?:moi nhat|hien hanh|hien nay)$/, "");
+  const request = text.match(
+    /^((?:bo )?luat) (?:ve )?([a-z ]{2,120}(?: (?:19|20)\d{2})?)$/,
+  );
+  if (!request) return;
+  const subject = request[2]
+    .replace(/\bnghi vu\b/g, "nghia vu")
+    .replace(/\bbhxh\b/g, "bao hiem xa hoi")
+    .replace(/\bbhyt\b/g, "bao hiem y te")
+    .replace(/\btncn\b/g, "thu nhap ca nhan")
+    .replace(/\bgtgt\b/g, "gia tri gia tang");
+  return request[1] + " " + subject;
+}
+
+// Only correct one omitted or extra character in a long title, and only when
+// there is one candidate. Never guess an article, number, date or case fact.
+function closeTitle(input: string, name: string) {
+  if (
+    /\d/.test(input + name) ||
+    input.length < 14 ||
+    Math.abs(input.length - name.length) !== 1
+  )
+    return false;
+  const [short, long] =
+    input.length < name.length ? [input, name] : [name, input];
+  let i = 0;
+  while (i < short.length && short[i] === long[i]) i++;
+  return long[i] !== " " && short.slice(i) === long.slice(i + 1);
+}
+
 export async function lawPointers(
   query: string,
   titles: Map<string, string>,
 ): Promise<Pointer[]> {
-  const request = normalizeLegal(query).match(
-    /^((?:bo )?luat) (?:ve )?([a-z ]+) (?:moi nhat|hien hanh)$/,
-  );
-  if (!request || request[2].length > 100) return [];
-  const name =
-    request[1] + " " + request[2].replace(/\bnghi vu\b/g, "nghia vu");
-  const base: Pointer[] = [];
+  const input = titleRequest(query);
+  if (!input) return [];
+  const groups = new Map<string, Pointer[]>();
   for (const [id, title] of titles) {
-    if (lawName(title) === name)
-      base.push({ id, article: "Điều 1", name, change: false });
+    const name = lawName(title);
+    if (!/^(?:bo )?luat /.test(name) || /\b(?:sua doi|bo sung)\b/.test(name))
+      continue;
+    const group = groups.get(name) ?? [];
+    group.push({ id, article: "Điều 1", name, change: false });
+    groups.set(name, group);
   }
-  if (base.length > 1) return [];
-  const changes: Pointer[] = [];
-  for (const [id, article, heading] of (await researchIndex()).topics) {
-    if (titles.has(id) && amendment.exec(normalizeLegal(heading))?.[1] === name)
-      changes.push({ id, article, name, change: true });
+  for (const [name, changes] of await amendments()) {
+    const eligible = changes.filter((p) => titles.has(p.id));
+    if (eligible.length)
+      groups.set(name, [...(groups.get(name) ?? []), ...eligible]);
   }
-  return changes.length > 3 ? [] : [...base, ...changes];
+  let hits = groups.get(input);
+  if (!hits) {
+    const near = [...groups.keys()].filter((name) => closeTitle(input, name));
+    if (near.length !== 1) return [];
+    hits = groups.get(near[0])!.map((p) => ({ ...p, approximate: true }));
+  }
+  if (
+    hits.filter((p) => !p.change).length > 1 ||
+    hits.filter((p) => p.change).length > 3
+  )
+    return [];
+  return hits;
 }
 
 type Hit = {
@@ -54,8 +127,7 @@ export function verifiedHeading<T extends Hit>(p: Pointer, rows: T[]) {
       /\/QH\d+$/i.test(r.symbol) &&
       (p.change
         ? amendment.exec(normalizeLegal(r.text))?.[1] === p.name
-        : lawName(r.title) === p.name &&
-          /^(?:dieu 1 )?pham vi dieu chinh\b/.test(normalizeLegal(r.text))),
+        : lawName(r.title) === p.name && Boolean(r.text.trim())),
   );
   if (row) return { ...row, [titleEvidence]: p };
 }
@@ -82,6 +154,10 @@ export function lawSummary<
       "."
     );
   });
+  if (pointer.approximate)
+    lines.unshift(
+      "Tên gần nhất trong kho được liệt kê dưới đây. Bạn hãy kiểm tra lại tên văn bản.",
+    );
   lines.push(
     (pointer.change
       ? "Kết quả chỉ có văn bản sửa đổi, chưa tìm thấy luật gốc. "

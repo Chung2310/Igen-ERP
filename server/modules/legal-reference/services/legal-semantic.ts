@@ -149,6 +149,21 @@ export async function semanticHeadings(query: string, allowed: Set<string>): Pro
   }
 }
 
+// The pinned topic array is immutable for the lifetime of a snapshot.
+const articlesByTopic = new WeakMap<[string, string, string][], Map<string, Set<string>>>();
+function indexedArticles(topics: [string, string, string][]) {
+  const cached = articlesByTopic.get(topics);
+  if (cached) return cached;
+  const byDocument = new Map<string, Set<string>>();
+  for (const [doc, label] of topics) {
+    const articles = byDocument.get(doc) ?? new Set<string>();
+    articles.add(label);
+    byDocument.set(doc, articles);
+  }
+  articlesByTopic.set(topics, byDocument);
+  return byDocument;
+}
+
 // Only allow published, eligible articles in the pinned heading index.
 // Unscoped semantic hits can reorder lexical candidates but never add a new law.
 export function fuseHeadings(
@@ -158,7 +173,8 @@ export function fuseHeadings(
   scoped: boolean,
 ) {
   if (!semantic.length) return lexical;
-  const eligible = semantic.filter(([id, article]) => topics.some(([doc, label]) => id === doc && article === label));
+  const known = indexedArticles(topics);
+  const eligible = semantic.filter(([id, article]) => known.get(id)?.has(article));
   const doc = lexical?.ids[0] ?? (scoped ? eligible[0]?.[0] : undefined);
   if (!doc) return lexical;
   const matches = eligible.filter(([id]) => id === doc);

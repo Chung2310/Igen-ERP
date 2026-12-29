@@ -1,4 +1,4 @@
-import { lawPointers, verifiedHeading, lawSummary } from "./services/legal-law-title";
+import { titleRequest, lawPointers, verifiedHeading, lawSummary } from "./services/legal-law-title";
 import { sourceSummary } from "./services/legal-summary";
 import { supplementIntentEvidence } from "./services/legal-intent";
 import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-paired";
@@ -123,10 +123,38 @@ export async function findLegalMatches(queryText: string, asOf: Date, filters: L
   return (await lookupLegalMatches(queryText, asOf, filters)) ?? [];
 }
 
+// The catalog array is replaced on refresh. Cache only the national subset,
+// then apply request-specific dates and filters on every lookup.
+type LegalCatalog = Awaited<ReturnType<typeof sharedCatalog>>["rows"];
+const nationalCatalogs = new WeakMap<LegalCatalog, LegalCatalog>();
+function nationalLaws(rows: LegalCatalog) {
+  const cached = nationalCatalogs.get(rows);
+  if (cached) return cached;
+  const laws = rows.filter(row => row.status === "effective" && /\/QH\d+$/i.test(row.symbol));
+  nationalCatalogs.set(rows, laws);
+  return laws;
+}
+
 // null means the citation needs clarification before retrieving any text.
 async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[] | null> {
   const ref = parseReference(queryText);
   const { rows } = await sharedCatalog();
+  if (!ref.symbols.length && !ref.sourceUrl && !ref.title && !ref.articles &&
+      !filters.jurisdiction?.match(/^(local|ministry)$/) && titleRequest(queryText)) {
+    const day = asOf.toISOString().slice(0,10);
+    const titles = new Map(nationalLaws(rows).filter(row => eligible(row, day, filters)).map(row => [row.id, row.title] as const));
+    const pointers = await lawPointers(queryText, titles).catch(() => []);
+    if (pointers.length) {
+      const headings = await Promise.all(pointers.map(async p => {
+        const hits = await retrieve(queryText, asOf, filters,
+          { ids: [p.id], articles: [p.article], listArticle: true }, true);
+        return verifiedHeading(p, hits ?? []);
+      }));
+      const verified = headings.filter(h => h !== undefined);
+      // Missing/expired chunks cannot authorize an unrelated keyword fallback.
+      return verified;
+    }
+  }
   let target = ref.symbols.length || ref.code || ref.sourceUrl || ref.title
     ? resolveReference(ref, rows, queryText, filters)
     : naturalTarget(queryText, rows, asOf, filters);
@@ -136,19 +164,9 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
     const day = asOf.toISOString().slice(0,10);
     const scope=subjectScope(queryText);
     const foreign = /\b(?:nuoc ngoai|nguoi ngoai quoc|nhap canh|xuat canh|thi thuc|visa)\b/.test(normalizeLegal(queryText));
-    const titles = new Map(rows.filter(row => row.status === "effective" && /\/QH\d+$/i.test(row.symbol)
-      && (foreign || !/\bnguoi nuoc ngoai\b/.test(normalizeLegal(row.title)))
+    const titles = new Map(nationalLaws(rows).filter(row => (foreign || !/\bnguoi nuoc ngoai\b/.test(normalizeLegal(row.title)))
       && (!scope || scope.test(normalizeLegal(row.title))) && eligible(row, day, filters)).map(row => [row.id, row.title] as const));
-    const pointers = await lawPointers(queryText, titles).catch(() => []);
-    if (pointers.length) {
-      const headings = await Promise.all(pointers.map(async p => {
-        const hits = await retrieve(queryText, asOf, filters,
-          { ids: [p.id], articles: [p.article], listArticle: true }, true);
-        return verifiedHeading(p, hits ?? []);
-      }));
-      const verified = headings.filter(h => h !== undefined);
-      if (verified.length) return verified;
-    }
+
     const pair = await pairedTarget(queryText, titles);
     if (pair) {
       const base = await retrieve(queryText, asOf, filters, { ids: [pair.id], articles: pair.articles, listArticle: true }, true);

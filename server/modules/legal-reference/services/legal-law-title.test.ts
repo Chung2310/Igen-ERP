@@ -47,6 +47,9 @@ vi.mock("../models/legal-reference.model", () => ({
 
 it.each([
   "luật về nghĩ vụ quân sự mới nhất",
+  "Cho mình hỏi luật nghĩa vụ quân sự",
+  "tra cứu luat nghia vu quan su",
+  "luật nghĩa vụ quâ sự hiện nay",
   "Luật Nghĩa vụ quân sự mới nhất",
   "luat ve nghia vu quan su hien hanh",
 ])("answers %s from a published heading without model calls", async (query) => {
@@ -58,22 +61,46 @@ it.each([
     json: vi.fn(),
     status: vi.fn().mockReturnThis(),
   };
-  await route.stack
-    .at(-1)!
-    .handle(
-      {
-        body: { query, asOf: "2026-12-29" },
-        user: { companyCode: "ERP" },
-      } as never,
-      response as never,
-      vi.fn(),
-    );
+  await route.stack.at(-1)!.handle(
+    {
+      body: { query, asOf: "2026-12-29" },
+      user: { companyCode: "ERP" },
+    } as never,
+    response as never,
+    vi.fn(),
+  );
   const result = response.json.mock.calls[0][0];
   expect(result.answer).toContain("98/2025/QH15");
   expect(result.answer).toContain("chưa tìm thấy luật gốc");
   expect(result.answer).toContain("01/07/2025 [1]");
   expect(result.sources).toHaveLength(1);
   expect(openrouterChat).not.toHaveBeenCalled();
+});
+
+it("matches full law names and abbreviations without guessing ambiguous titles", async () => {
+  const names = new Map([
+    ["1", "Luật Bảo hiểm xã hội"],
+    ["2", "Luật Giao dịch điện tử"],
+  ]);
+  expect(await lawPointers("Luật BHXH", names)).toMatchObject([{ id: "1" }]);
+  expect(
+    await lawPointers("Tôi muốn tìm luật giao dịc điện tử", names),
+  ).toMatchObject([{ id: "2", approximate: true }]);
+  expect(
+    await lawPointers("Luật BHXH có cho rút một lần không", names),
+  ).toEqual([]);
+  expect(await lawPointers("Luật Giao dịch điện tử 2020", names)).toEqual([]);
+  names.set("3", "Luật Giao dịch điện tử");
+  expect(await lawPointers("Luật Giao dịch điện tử", names)).toEqual([]);
+  expect(await lawPointers("Luật giao dịc điện tử", names)).toEqual([]);
+});
+
+it("does not authorize a title when published chunks are missing", async () => {
+  const titles = new Map([["doc", "Bộ luật Dân sự số 91/2015/QH13"]]);
+  const [target] = await lawPointers("Bộ luật Dân sự", titles);
+  expect(target.id).toBe("doc");
+  expect(verifiedHeading(target, [])).toBeUndefined();
+  expect(verifiedHeading(target, [change])).toBeUndefined();
 });
 
 it("requires eligible IDs, current text and a title-only question", async () => {
