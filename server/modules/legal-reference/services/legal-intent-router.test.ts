@@ -83,6 +83,16 @@ it("rechecks a cited but inapplicable answer against the full evidence and asks 
   expect(request.checks[0].allowed).toEqual(["[1]"]);
   expect(result.sources).toHaveLength(1);
 });
+it("returns cited excerpts instead of a rejected draft when regeneration fails", async () => {
+  const text = "Đoạn trích thử nghiệm về điều kiện đăng ký đã được công bố.";
+  lookup.mockResolvedValueOnce([{...temp,text}]);
+  model.mockResolvedValueOnce({text:"Kết luận không có căn cứ."})
+    .mockRejectedValueOnce(Object.assign(new Error("empty"),{status:502}));
+  const result = await answer("Tôi có đủ điều kiện đăng ký tạm trú không?");
+  expect(result.answer).toContain(text);
+  expect(result.answer).not.toContain("Kết luận không có căn cứ.");
+  expect(result.sources[0].citation).toBe("[1]");
+});
 it("does not release an unverified conclusion on reviewer failure",async()=>{
   lookup.mockResolvedValueOnce([temp]);
   model.mockResolvedValueOnce({text:"Bạn đủ điều kiện [1]."}).mockRejectedValueOnce(Error("timeout"));

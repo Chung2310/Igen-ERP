@@ -106,6 +106,14 @@ function buildTopics(index: IndexData) {
 let vectors: ReturnType<typeof buildTopics> | undefined;
 export async function headingTarget(query: string, allowed: Set<string>, preferredIds?: string[], lawTitles?: Map<string, string>) {
   const expanded = expandLegal(query);
+  // In a narrative the question can be much shorter than the background.
+  // Only narrow to an exact, unique heading within the already allowed laws.
+  const action = expanded.match(/\b(?:co phai|co can|bat buoc phai|co duoc) (.{5,90}?) (?:hay )?khong$/)?.[1];
+  if (action && !/\b(?:nguoi nuoc ngoai|ngoai quoc|xu phat|muc phat|mien|ngoai le|va|hoac)\b/.test(expanded)) {
+    const titles = new Set(["dieu kien " + action, "dieu kien de " + action]);
+    const hits = (await researchIndex()).topics.filter(([id,,heading])=>allowed.has(id) && titles.has(normalizeLegal(heading)));
+    if (hits.length === 1) return { ids:[hits[0][0]], articles:[hits[0][1]], listArticle:true };
+  }
   const asksWhere = /\b(?:o dau|co quan nao|noi nao)\b/.test(expanded);
   const asksDuration = /\b(?:bao lau|may ngay|bao nhieu ngay)\b/.test(expanded);
   const subject = expanded.replace(/\b(?:o dau|co quan nao|noi nao|bao lau|may ngay|bao nhieu ngay|lam sao|lam the nao|nhu the nao)\b/g, " ")
