@@ -135,6 +135,24 @@ export const cloudinaryService = {
     });
   },
 
+  async uploadPrivateVideo(buffer: Buffer, folder: string, publicId: string) {
+    ensureConfigured();
+    return new Promise<{ publicId: string; resourceType: "video" }>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream({
+        folder, public_id: publicId, resource_type: "video", type: "authenticated",
+        overwrite: true, timeout: 180_000,
+      }, (error, result) => {
+        if (error) return reject(new Error(`Private video upload failed: ${error.message}`));
+        if (!result?.public_id || result.resource_type !== "video" || result.type !== "authenticated") {
+          return reject(new Error("Cloudinary returned invalid private video metadata"));
+        }
+        resolve({ publicId: result.public_id, resourceType: "video" });
+      });
+      stream.on("error", reject);
+      stream.end(buffer);
+    });
+  },
+
   async uploadPrivateImage(buffer: Buffer, folder: string): Promise<PrivateImageAsset> {
     if (
       !process.env.CLOUDINARY_CLOUD_NAME ||
@@ -240,6 +258,19 @@ export const cloudinaryService = {
       resource_type: "raw", type: "authenticated", secure: true, sign_url: true,
       expires_at: Math.floor(expiresAt.getTime() / 1000),
     });
+  },
+
+  createSignedVideoUrl(publicId: string, expiresAt: Date): string {
+    ensureConfigured();
+    return cloudinary.url(publicId, {
+      resource_type: "video", type: "authenticated", secure: true, sign_url: true,
+      format: "mp4", expires_at: Math.floor(expiresAt.getTime() / 1000),
+    });
+  },
+
+  async deleteVideoAsset(publicId: string): Promise<void> {
+    ensureConfigured();
+    await cloudinary.uploader.destroy(publicId, { resource_type: "video", type: "authenticated", invalidate: true });
   },
 
   async deleteRawAsset(publicId: string): Promise<void> {

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { createGeneratedIgenDriveService } from "./igen-drive-generated.service";
+import { createGeneratedIgenDriveService, generatedIgenDriveService, saveGeneratedFileBufferToIgenDrive } from "./igen-drive-generated.service";
+import { ResourceItemModel } from "../model/resource-item.model";
+import { cloudinaryService } from "./cloudinary.service";
 
 const input = {
   companyCode: "acme",
@@ -13,6 +15,25 @@ const input = {
 };
 
 describe("generatedIgenDriveService", () => {
+  it("stores a 75 MiB iGenCut MP4 as an authenticated video", async () => {
+    try {
+      vi.spyOn(ResourceItemModel, "findOne").mockReturnValue({ lean: async () => null } as never);
+      const upload = vi.spyOn(cloudinaryService, "uploadPrivateVideo")
+        .mockResolvedValue({ publicId: "private/video", resourceType: "video" });
+      const register = vi.spyOn(generatedIgenDriveService, "register").mockResolvedValue({});
+      const buffer = Buffer.alloc(75 * 1024 * 1024);
+      await saveGeneratedFileBufferToIgenDrive({
+        ...input, sourceKey: "igencut:task", name: "video.mp4", mimeType: "video/mp4", buffer,
+      });
+      expect(upload.mock.calls[0][0]).toBe(buffer);
+      expect(upload.mock.calls[0][2]).not.toMatch(/\.mp4$/);
+      expect(register.mock.calls[0][0]).toMatchObject({
+        size: buffer.length, storageResourceType: "video", storageAccess: "authenticated", fileUrl: "",
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
   it("registers generated output in the user's internal Drive scope", async () => {
     const upsert = vi.fn(async (value) => value);
     const service = createGeneratedIgenDriveService({ upsert });

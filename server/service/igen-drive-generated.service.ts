@@ -6,6 +6,7 @@ import { uploadCompanyFile } from "../modules/quotation/cloudinary";
 import { config as quotationConfig } from "../modules/quotation/config.js";
 import { UserModel } from "../model/user.model";
 import { resourceIndexingService } from "./resource-indexing.service";
+import { cloudinaryService } from "./cloudinary.service";
 
 const maxGeneratedFileBytes = 120 * 1024 * 1024;
 
@@ -223,15 +224,11 @@ export async function saveGeneratedFileBufferToIgenDrive(
   const existing = await findExistingGeneratedFile(input);
   if (existing) return existing;
   const publicId = generatedPublicId(input.sourceKey, input.name, input.mimeType);
-  const uploaded = await uploadCompanyFile(
-    input.buffer,
-    input.name,
-    input.mimeType,
-    input.companyCode,
-    quotationConfig.cloudinary,
-    generatedFolder(input.companyCode, input.sourceModule),
-    publicId,
-  );
+  const folder = generatedFolder(input.companyCode, input.sourceModule);
+  const uploaded = input.sourceKey.startsWith("igencut:") && input.mimeType === "video/mp4"
+    ? await cloudinaryService.uploadPrivateVideo(input.buffer, folder, publicId.replace(/\.mp4$/i, ""))
+    : await uploadCompanyFile(input.buffer, input.name, input.mimeType, input.companyCode,
+      quotationConfig.cloudinary, folder, publicId);
   return generatedIgenDriveService.register({
     ...input,
     fileUrl: "",
