@@ -1,5 +1,5 @@
 import { analysisAccepted, hasLegalException, reviewInstructions, type LegalAnalysis } from "./legal-analysis";
-import { ERP_LLM_MODEL } from "../../../../shared/llm-model";
+import { ERP_LLM_MODEL, LEGAL_PRIMARY_CHAT } from "../../../../shared/llm-model";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { verifyCitations, normalizeLegal } from "./legal-research";
 
@@ -251,7 +251,7 @@ function supportedStatement(part: string, used: Evidence[], analysis?: LegalAnal
   return [...expected].every((fact) => available.has(fact));
 }
 
-export async function checkLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis) {
+export async function checkLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis, retry = false) {
   const used = verifyCitations(answer, sources);
   if (!used.length) return [];
   const segments = segmentAnswer(answer);
@@ -279,7 +279,7 @@ export async function checkLegalAnswer<T extends Evidence>(answer: string, sourc
   }));
   const checks = segments.map((statement, i) => ({ id: i + 1, statement, allowed: statement.match(/\[\d+\]/g) ?? [] }));
   const review = await openrouterChat({
-    model: ERP_LLM_MODEL,
+    ...(retry ? { model: ERP_LLM_MODEL } : LEGAL_PRIMARY_CHAT),
     temperature: 0,
     maxTokens: analysis && sources.length > 8 ? 2600 : 1200,
     jsonMode: true,

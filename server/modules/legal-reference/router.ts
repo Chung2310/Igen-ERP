@@ -16,7 +16,7 @@ import { asksForList, headingTarget, subjectScope, normalizeLegal } from "./serv
 import { eligible, codeTopic, naturalTarget, naturalRelevance } from "./services/legal-natural";
 import { parseReference, resolveReference } from "./services/legal-target";
 import { blockedSourceIds, seedMatches, sharedCatalog } from "./services/legal-seed";
-import { ERP_LLM_MODEL } from "../../../shared/llm-model";
+import { ERP_LLM_MODEL, LEGAL_PRIMARY_CHAT } from "../../../shared/llm-model";
 import { Router, type Response } from "express";
 import { requirePermission, type AuthenticatedRequest } from "../../middleware/auth";
 import { openrouterChat } from "../../service/openrouter.service";
@@ -412,7 +412,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const analysis = await analysisFor(query);
     const [system, input] = legalAnswerMessages(query, context);
     const generate = (retry = false) => openrouterChat({
-      model: ERP_LLM_MODEL,
+      ...(retry ? { model: ERP_LLM_MODEL } : LEGAL_PRIMARY_CHAT),
       temperature: 0.1,
       maxTokens: analysis && sources.length > 8 ? 3200 : 1200,
       messages: [
@@ -428,11 +428,11 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       throw error;
     });
     let result = await generate();
-    const check = (text:string) => checkLegalAnswer(text, sources, analysis).catch(() => null);
+    const check = (text:string, retry = false) => checkLegalAnswer(text, sources, analysis, retry).catch(() => null);
     let used = result ? await check(result.text) : null;
     if (used && !used.length && (analysis || !scopeExcerpt(query, sources))) {
       result = await generate(true);
-      used = result ? await check(result.text) : null;
+      used = result ? await check(result.text, true) : null;
     }
     if (!result || !used?.length) {
       response.locals.legalOutcome = "unverified";

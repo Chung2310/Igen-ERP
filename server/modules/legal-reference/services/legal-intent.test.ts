@@ -28,6 +28,7 @@ it("only calls the model with explicit opt-in, using the configured ERP billing 
   expect(await planLegalIntent(ask, planning)).toEqual({ source: "model", ...valid, needsAmendments: true });
   expect(model).toHaveBeenCalledOnce();
   expect(model).toHaveBeenCalledWith(expect.objectContaining({
+    model: "openai/gpt-6-sol", modelPolicy: "legal-reference",
     jsonMode: true, maxRetries: 1, maxTokens: 350, temperature: 0, timeoutMs: 3500, allowFallback: false,
   }));
 });
