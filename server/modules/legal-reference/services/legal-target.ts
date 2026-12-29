@@ -86,6 +86,22 @@ function agency(value: string) {
     .replace(/\btp\b/g, "thanh pho");
 }
 
+const bySource = new WeakMap<CatalogRow[], Map<string, CatalogRow[]>>();
+function sourceRows(rows:CatalogRow[],url:string){
+  let index=bySource.get(rows);
+  if(!index){
+    index=new Map();
+    for(const row of rows){
+      if(!row.sourceUrl)continue;
+      const list=index.get(row.sourceUrl)??[];
+      list.push(row);
+      index.set(row.sourceUrl,list);
+    }
+    bySource.set(rows,index);
+  }
+  return index.get(url)??[];
+}
+
 export function resolveReference(ref: Reference, rows: CatalogRow[], query = "", filters: ReferenceFilters = {}):
   LegalTarget & { ambiguous?: boolean; checkSources?: boolean } {
   if (ref.multipleLinks) return { ids: [], ambiguous: true };
@@ -103,7 +119,7 @@ export function resolveReference(ref: Reference, rows: CatalogRow[], query = "",
       && (!filters.authority || agency(row.issuingAuthority).includes(agency(filters.authority)));
   }
   if (!ref.symbols.length) {
-    const ids = rows.filter(row => {
+    const ids = (ref.sourceUrl ? sourceRows(rows,ref.sourceUrl) : rows).filter(row => {
       if (!matchesMetadata(row) || !matchesFilters(row)) return false;
       if (!ref.code) return Boolean(ref.sourceUrl || ref.title);
       const title = catalogTitle(row);

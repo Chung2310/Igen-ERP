@@ -13,6 +13,7 @@ export interface FileAccessibleResource {
 }
 
 interface ResourceUrlSigner {
+  signVideo(publicId: string, expiresAt: Date): string;
   signRaw(publicId: string, expiresAt: Date): string;
   signImage(publicId: string, expiresAt: Date, format?: string): string;
 }
@@ -43,6 +44,9 @@ export function createResourceFileAccessService(dependencies: ResourceFileAccess
       }
       const now = dependencies.now?.() || new Date();
       const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+      if (item.storageResourceType === "video") {
+        return { ...item, fileUrl: dependencies.signer.signVideo(item.storagePublicId, expiresAt) };
+      }
       const fileUrl = item.storageResourceType === "raw"
         ? dependencies.signer.signRaw(item.storagePublicId, expiresAt)
         : dependencies.signer.signImage(item.storagePublicId, expiresAt, imageFormat(item));
@@ -53,6 +57,7 @@ export function createResourceFileAccessService(dependencies: ResourceFileAccess
 
 export const resourceFileAccessService = createResourceFileAccessService({
   signer: {
+    signVideo: (publicId, expiresAt) => cloudinaryService.createSignedVideoUrl(publicId, expiresAt),
     signRaw: (publicId, expiresAt) => cloudinaryService.createSignedRawUrl(publicId, expiresAt),
     signImage: (publicId, expiresAt, format) => cloudinaryService.createSignedImageUrl(publicId, expiresAt, format),
   },

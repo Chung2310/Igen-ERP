@@ -1,3 +1,4 @@
+import { expandLegal, subjectScope } from "./legal-research";
 import type { LegalTarget } from "./legal-seed";
 
 type Document = {
@@ -20,7 +21,7 @@ function titleOf(row: Document) {
   return title;
 }
 
-function eligible(row: Document, day: string, filters: Filters) {
+export function eligible(row: Document, day: string, filters: Filters) {
   return Boolean(row.effectiveDate) && row.effectiveDate <= day && ["effective", "partially_effective"].includes(row.status)
     && (!filters.jurisdiction || row.jurisdiction === filters.jurisdiction)
     && (!filters.field || fold(row.field).includes(fold(filters.field)))
@@ -68,7 +69,15 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     return { ids: row ? [row.id] : [], phrase: "luong toi thieu" };
   }
 
-  const words = text.replace(/\bbao nhieu\b/g, "").split(" ");
+  // "Xây nhà" does not occur in the official title "Luật Xây dựng".
+  const home = /\b(?:xay (?:dung )?(?:moi )?nha|lam nha|cat nha)\b/.test(text)
+    && !/\b(?:nha (?:may|xuong|kho|nuoc|hang|chung cu|tro|hat)|xu phat|muc phat|thue|le phi|hop dong|tranh chap|bao hiem)\b/.test(text);
+  if (home && /\b(?:luat (?:nao|gi)|van ban (?:phap luat )?nao|luat xay dung|xin phep|giay phep|can phep|mien phep|khoi cong)\b/.test(text)) {
+    const row = rows.find(r => r.symbol === "135/2025/QH15" && r.jurisdiction === "central" && eligible(r, day, filters));
+    return { ids: row ? [row.id] : [], articles: ["Điều 1", "Điều 43", "Điều 48", "Điều 94"], homeOverview: true };
+  }
+
+  const words = expandLegal(text).replace(/\b(?:bo luat|ve viec(?! lam)|sau nam|truoc nam)\b/g, "").replace(/\bbao nhieu\b/g, "").split(" ");
   const terms = [...new Set(words.filter(word => word.length > 1 && !stop.has(word) && /[a-z]/.test(word)))];
   if (!terms.length) return { ids: [] };
   const pairs = new Set<string>();
@@ -76,11 +85,13 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     if (terms.includes(words[i - 1]) && terms.includes(words[i])) pairs.add(" " + words[i - 1] + " " + words[i] + " ");
   }
   const phrases = [...pairs];
+  const scope=subjectScope(query);
   const candidates: { id: string; score: number }[] = [];
   if (phrases.length) {
     for (const row of rows) {
       if (!eligible(row, day, filters)) continue;
       const title = titleOf(row);
+      if(scope && (!scope.test(title.trim()) || (row.jurisdiction==="local" && !filters.jurisdiction))) continue;
       const score = phrases.reduce((sum, pair) => sum + Number(title.includes(pair)), 0);
       if (score >= Math.ceil(phrases.length / 2)) candidates.push({ id: row.id, score });
     }
@@ -89,6 +100,7 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
   if (candidates.length) {
     return { ids: candidates.slice(0, 5).map(row => row.id), terms };
   }
+  if(scope) return {ids:[],terms};
   // When the subject only occurs in the body, fetch a bounded sample using
   // one token, then rank against the full question outside MongoDB.
   const anchor = terms.reduce((a, b) => b.length > a.length ? b : a);
@@ -106,7 +118,7 @@ export function naturalRelevance(target: LegalTarget, body: string, title: strin
   const terms = target.terms!;
   const full = content + fold(title) + " ";
   const count = terms.filter(word => full.includes(" " + word + " ")).length;
-  if (count < Math.ceil(terms.length / 2)) return -1;
+  if (count < Math.max(Math.min(2, terms.length), Math.ceil(terms.length / 2))) return -1;
   const bodyMatches = terms.filter(word => content.includes(" " + word + " ")).length;
   return bodyMatches ? bodyMatches / terms.length : -1;
 }

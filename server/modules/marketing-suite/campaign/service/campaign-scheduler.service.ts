@@ -1,3 +1,4 @@
+import { syncCampaignRenderFiles } from "./igencut-drive-sync";
 import { checkDueFacebookPages } from "../../shared/service/facebook-page-health";
 import { CompanyModel } from "../../../../model/company.model";
 import { campaignWorkFilter, canPrepareVideo } from "../campaign-work";
@@ -442,6 +443,7 @@ async function runCampaignScan() {
     void reconcileTikTok().catch(() => console.warn("[Campaign Scheduler] TikTok status check unavailable"));
     void checkDueFacebookPages().catch(() => console.warn("[Campaign Scheduler] Facebook verification unavailable"));
     void syncCampaignMetricsIfDue().catch(error => console.error("[Campaign Scheduler] Metrics sync error:", error));
+    void syncCampaignRenderFiles().catch(error => console.error("[iGenCut] Drive sync failed", error));
     await recoverCampaignSlots();
     await scanAndEnqueueDueSlots();
     await scanAndEnqueueDuePublishSlots();

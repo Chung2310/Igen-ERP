@@ -22,6 +22,13 @@ beforeEach(() => {
   db.create.mockResolvedValue({ document: { reviewRequired: false } });
 });
 describe("APIBox sync", () => {
+  it("corrects the construction law only when both identifiers match", () => {
+    const law = { ...detail, id: "185659", number: "135/2025/QH15", agency: "Bộ Xây dựng" };
+    expect(normalizeApiBoxDocument(law)).toMatchObject({ issuingAuthority: "Quốc hội", jurisdiction: "central" });
+    for (const other of [{ ...law, id: "1" }, { ...law, number: "135/2025/TT-BXD" }]) {
+      expect(normalizeApiBoxDocument(other)).toMatchObject({ issuingAuthority: "Bộ Xây dựng", jurisdiction: "ministry" });
+    }
+  });
   it("requires the server key and preserves partial effectiveness", () => {
     expect(isApiBoxSyncConfigured({})).toBe(false);
     expect(normalizeApiBoxDocument(detail)).toMatchObject({

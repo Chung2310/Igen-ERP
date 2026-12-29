@@ -1,0 +1,17 @@
+# Optional override. Do not expose the model port to other containers or the host.
+services:
+  igen-erp:
+    environment:
+      LEGAL_SEMANTIC_SEARCH: "true"
+  legal-semantic:
+    build:
+      context: .
+      dockerfile: Dockerfile.legal-semantic
+    network_mode: "service:igen-erp"
+    restart: unless-stopped
+    mem_limit: 1200m
+    cpus: 2
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

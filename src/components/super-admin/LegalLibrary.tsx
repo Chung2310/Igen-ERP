@@ -5,6 +5,7 @@ import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 const path = "/api/v1/super-admin/legal-library";
 const quiet = { suppressSuccessToast: true, suppressErrorToast: true };
 type State = {
+  audit?: Record<string, number>;
   seed: { available: boolean; page: number; documents: number; chunks: number; status: string };
   daily: { configured: boolean; enabled: boolean; running: boolean; retry?: string; day?: string; pending: number;
     history: { day: string; added: number; revisions: number; requests: number; error: string; review: number; missing: number }[] };
@@ -81,6 +82,14 @@ export function LegalLibrary() {
       <button type="button" className={primaryCreateButtonClass} onClick={() => { setError(""); setReload(v => v + 1); }}>Kiểm tra lại</button>
     </div>}
     {!state && !error && <p role="status">Đang tải trạng thái kho…</p>}
+    {state?.audit && <details className={card}>
+      <summary className="cursor-pointer font-semibold text-on-surface focus-visible:outline-primary">Kiểm tra gói gốc ngày 23/07/2026</summary>
+      <p className="text-pretty">Kết quả kiểm tra tệp gốc trước khi nhập. Tiến độ trên máy chủ được hiển thị bên dưới.</p>
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {Object.entries({documents:"Văn bản",chunks:"Đoạn",duplicateSymbols:"Nhóm số hiệu trùng",missingText:"Văn bản thiếu nội dung",missingUrl:"Thiếu nguồn",missingDate:"Thiếu ngày hiệu lực",noArticle:"Chưa nhận diện điều",links:"Liên kết trong kho",questions:"Câu đối chiếu đã tạo"}).map(([key,label]) =>
+          <div key={key}><dt>{label}</dt><dd className="font-semibold tabular-nums text-on-surface">{format(state.audit![key])}</dd></div>)}
+      </dl>
+    </details>}
     {seed && <section className={card} aria-labelledby="initial-title">
       <h3 id="initial-title" className={heading}>Dữ liệu ban đầu ngày 23/07/2026</h3>
       <p>Trích từ <a className="text-primary underline" href="https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents">Vietnamese Legal Documents</a> của Thịnh Ngô (<a className="text-primary underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Kho dùng chung cho doanh nghiệp đã bật module Pháp luật.</p>

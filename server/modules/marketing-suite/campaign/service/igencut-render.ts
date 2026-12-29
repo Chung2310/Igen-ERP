@@ -13,6 +13,7 @@ export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schem
   approvedAt: Date, slideBrief: String,
   status: { type: String, default: "waiting" }, lease: String, until: Date, finalizing: Boolean, progress: { type: Number, default: 0 },
   delivering: { type:Boolean, default:false }, generation: { type:Number, default:0 }, result: String, error: String,
+  driveSyncAt: { type: Date, index: true, sparse: true },
 }, { timestamps: true }));
 const deviceSchema = new mongoose.Schema({ owner: {type:String,required:true}, device:{type:String,required:true}, name:String, revision:String, openingImage:Boolean, busy:Boolean, seen:{type:Date,required:true,expires:90} });
 deviceSchema.index({owner:1,device:1},{unique:true});

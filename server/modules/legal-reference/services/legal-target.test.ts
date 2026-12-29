@@ -1,3 +1,4 @@
+import { articleHistory, savedDocuments, saveDocument, readPublished } from "./legal-reader";
 import { parseReference, resolveReference } from "./legal-target";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -44,6 +45,7 @@ it("matches an exact source and article without a text index", async () => {
   for (const q of ["Điều 117 Bộ luật Dân sự 2015", "Điều 117 của 91/2015/QH13"]) {
     const results = await findLegalMatches(q, date, {});
     const context = legalSourceContext({ ...results[0], citation: "[1]" });
+    expect(context).toContain("Bộ luật Dân sự");
     expect(context).toContain("bản trích ngày 23/07/2026");
     expect(context).toContain("ngày hiệu lực văn bản theo danh mục 01/01/2017");
     expect(legalSourceContext({ ...results[0], citation: "[1]", effectiveDate: undefined })).not.toContain("ngày hiệu lực");
@@ -61,6 +63,54 @@ it("does not cite another source when the requested law, date or article is unav
 it("keeps the source but switches article in a follow-up", async () => {
   const hits = await findLegalMatches("Câu hỏi trước: Điều 117 của 91/2015/QH13\nCâu hỏi tiếp: Còn Điều 118?", date, {});
   expect(hits).toMatchObject([{ article: "Điều 118", symbol: "91/2015/QH13" }]);
+});
+
+it("finds the governing construction law for colloquial questions without falling back to local decisions", async () => {
+  const { rows } = await sharedCatalog();
+  const q = "bộ luật nào quy định về việc xây nhà sau năm 2026";
+  const asOf = new Date("2026-12-29");
+  const law = rows.find(r => r.id === "185659")!;
+  expect(law).toMatchObject({ symbol: "135/2025/QH15", jurisdiction: "central", issuingAuthority: "Quốc hội" });
+  for (const question of [q, "Xay nha nam 2027 theo luat nao?", "Văn bản nào quy định xây dựng nhà ở riêng lẻ?"]) {
+    expect(naturalTarget(question, rows, asOf, {}).ids).toEqual([law.id]);
+  }
+  expect(naturalTarget(q, [], asOf, {}).ids).toEqual([]);
+  expect(naturalTarget(q, rows, asOf, { jurisdiction: "local" }).ids).toEqual([]);
+  expect(naturalTarget(q, rows, new Date("2025-12-01"), {}).ids).toEqual([]);
+  expect(naturalTarget("Luật nào về xây nhà máy?", rows, asOf, {}).homeOverview).toBeFalsy();
+  const db = mongoose.connection.db!;
+  const fragments = [["1"], ["48", "3"], ["48", "1", "b"], ["94", "1"], ["94", "2"], ["48", "2", "a"]];
+  await db.collection<typeof law & { _id: string; article: string; text: string }>("legal_seed_20260723").insertMany(fragments.map(([article, clause, point], i) => ({
+    ...law, _id: law.id + ":" + i, article: "Điều " + article, clause, point,
+    issuingAuthority: "Bộ Xây dựng", jurisdiction: "ministry", text: "hoạt động xây dựng", vector: Buffer.alloc(384),
+  })));
+  const hits = await findLegalMatches(q, asOf, { authority: "Quốc hội", jurisdiction: "central" });
+  expect(hits).toHaveLength(5);
+  expect(hits.every(m => m.symbol === law.symbol && m.issuingAuthority === "Quốc hội")).toBe(true);
+  expect(hits.some(m => m.article === "Điều 48" && m.clause === "3")).toBe(true);
+  expect(hits.some(m => m.point === "a")).toBe(false);
+});
+
+it("returns ordered public text and isolates personal notes by both company and user",async()=>{
+  const read=await readPublished("185659");
+  expect(read?.parts.map(p=>p.article)).toEqual(["Điều 1","Điều 48","Điều 48","Điều 94","Điều 94","Điều 48"]);
+  expect(read?.parts[0]).not.toHaveProperty("vector");
+  expect(await readPublished("private")).toBeUndefined();
+  const owner={companyCode:"A",userId:"u"};
+  expect(await saveDocument(owner,"185659","riêng",true)).toBe(true);
+  expect(await savedDocuments(owner)).toMatchObject([{note:"riêng",following:true,changed:false}]);
+  const collection = mongoose.connection.db!.collection("legalreferencedocuments");
+  const inserted = await collection.insertOne({companyCode:"@APIBOX:185659",sourceSystem:"apibox",
+    sourceDocumentId:"185659",currentVersionId:new mongoose.Types.ObjectId()});
+  try {
+    expect(await savedDocuments(owner)).toMatchObject([{changed:true}]);
+    expect(await saveDocument(owner,"185659","cũ",true,read?.revision)).toBe(false);
+    expect(await savedDocuments(owner)).toMatchObject([{changed:true,note:"riêng"}]);
+  } finally {
+    await collection.deleteOne({_id:inserted.insertedId});
+  }
+  expect(await savedDocuments({...owner,userId:"v"})).toEqual([]);
+  expect(await savedDocuments({...owner,companyCode:"B"})).toEqual([]);
 });
 
 it("ranks the regional wage table from the central APIBox update and ignores the replaced ZIP copy", async () => {
@@ -94,6 +144,44 @@ it("ranks the regional wage table from the central APIBox update and ignores the
     expect(hits.every(hit => hit.sourceUrl === sourceUrl)).toBe(true);
   }
   expect(await findLegalMatches("Lương tối thiểu vùng I", date, { jurisdiction: "local" })).toEqual([]);
+
+  const accepted = new mongoose.Types.ObjectId();
+  const rejected = new mongoose.Types.ObjectId();
+  const versions = db.collection("legalreferenceversions");
+  await versions.updateOne({ _id: versionId }, { $set: { versionNumber: 3, supersedesVersionId: accepted } });
+  const old = { companyCode, documentId, extractionStatus: "indexed", lifecycleStatus: "superseded",
+    effectiveFrom: new Date("2025-01-01"), effectiveTo: new Date("2025-12-31T23:59:59.999Z") };
+  await versions.insertMany([
+    { ...old, _id: accepted, versionNumber: 1 },
+    { ...old, _id: rejected, versionNumber: 2 },
+  ]);
+  const past = { ...base, article: "Điều 3", clause: "1", chunkIndex: 0, effectiveFrom: old.effectiveFrom };
+  await db.collection("legalreferencechunks").insertMany([
+    { ...past, versionId: accepted, text: "Mức lương tối thiểu vùng I bản trước" },
+    { ...past, versionId: rejected, text: "Mức lương tối thiểu vùng I đã từ chối" },
+  ]);
+  expect((await readPublished("183939"))?.versions.map((v) => v.number)).toEqual([3, 1]);
+  expect(await readPublished("183939", 2)).toBeUndefined();
+  expect(await articleHistory("183939", "Điều 3")).toMatchObject([
+    { number: 1, state: "present" }, { number: 3, state: "changed" },
+  ]);
+  expect(await articleHistory("183939", "Điều 1")).toMatchObject([
+    { number: 1, state: "missing" }, { number: 3, state: "present" },
+  ]);
+  expect(await articleHistory("183939", "Điều 999")).toBeUndefined();
+  const historical = await findLegalMatches("Điều 3 Nghị định 293/2025/NĐ-CP", new Date("2025-12-01"), {});
+  expect(historical.map((m) => m.text)).toEqual(["Mức lương tối thiểu vùng I bản trước"]);
+  const queue = db.collection<{ _id: string; pending: boolean; excluded?: boolean }>("legal_daily_queue");
+  await queue.insertOne({ _id: "183939", pending: true });
+  try {
+    expect(await articleHistory("183939", "Điều 3")).toBeUndefined();
+    expect(await findLegalMatches("Mức lương tối thiểu vùng I", date, {})).toEqual([]);
+    await queue.updateOne({ _id: "183939" }, { $set: { pending: false, excluded: true } });
+    expect(await readPublished("183939")).toBeUndefined();
+    expect(await findLegalMatches("Mức lương tối thiểu vùng I", date, {})).toEqual([]);
+  } finally {
+    await queue.deleteOne({ _id: "183939" });
+  }
 });
 
 it("keeps general civil questions on the relevant article and respects explicit references", async () => {
@@ -133,7 +221,8 @@ it("narrows other topics by title, effective date and agency, without relying on
 });
 
 it("bounds body-only search and handles a missing topic without querying every word", () => {
-  expect(naturalTarget("tôi được nghỉ thai sản bao nhiêu ngày?", [], date, {}).anchor).toBe("nghỉ");
+  expect(naturalTarget("tôi được nghỉ thai sản bao nhiêu ngày?", [], date, {}).ids).toEqual([]);
+  expect(naturalTarget("tôi được nghỉ bao nhiêu ngày?", [], date, {}).anchor).toBe("nghỉ");
   expect(naturalTarget("tôi được bao nhiêu?", [], date, {}).ids).toEqual([]);
 });
 
