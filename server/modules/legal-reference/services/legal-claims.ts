@@ -46,8 +46,23 @@ export function scopeExcerpt(query: string, sources: (Evidence & { sourceUrl: st
   };
 }
 
+// Compare literal quantities only. This cannot certify applicability or revive a rejected draft.
+function durationComparison(query: string, sources: Evidence[]) {
+  const unit = /\d+\s*(?:ngày|tuần|tháng|năm|giờ)(?!\p{L})/giu;
+  if (query.match(unit)?.length !== 1 || /(?:không|chưa|khoảng|gần|hoặc|tối đa|ít nhất|hơn|dưới|trên)\s+(?:\S+\s+){0,2}trong\s+\d/iu.test(query)) return;
+  const value = query.match(/(?:^|\s)trong ([1-9]\d{0,5}) (ngày|tuần|tháng|năm|giờ)(?=[.,?!]|$)/u);
+  if (!value || sources.some(s => s.article !== sources[0].article || s.sourceUrl !== sources[0].sourceUrl)) return;
+  const limits = sources.flatMap(s => Array.from(s.text.matchAll(/(?:^|\s)từ ([1-9]\d{0,5}) (ngày|tuần|tháng|năm|giờ) trở lên(?!\p{L})/gu),
+    match => ({ match, s })));
+  if (limits.length !== 1) return;
+  const { match, s } = limits[0];
+  if (match[2] !== value[2] || s.text.match(unit)?.length !== 1) return;
+  const relation = +value[1] < +match[1] ? "ngắn hơn" : value[1] === match[1] ? "bằng" : "dài hơn";
+  return { source: s, text: `Chỉ xét thời lượng, ${value[1]} ${value[2]} trong câu hỏi ${relation} mốc ${match[1]} ${match[2]} ${s.citation}. Cần đối chiếu thêm các điều kiện và ngoại lệ trước khi kết luận.` };
+}
+
 // Return verbatim excerpts when a summary cannot be certified. Never use the draft.
-export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources: T[]) {
+export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources: T[], query = "") {
   const selected: T[] = [];
   const seen = new Set<string>();
   for (const row of sources) {
@@ -59,13 +74,21 @@ export function articleExcerpts<T extends Evidence & {sourceUrl:string}>(sources
     if (selected.length === 2) break;
   }
   if (!selected.length) return;
+  const candidate = durationComparison(query, sources);
+  const comparison = candidate && selected.some(row => row === candidate.source) ? candidate.text : undefined;
+  if (comparison) {
+    const exception = sources.find(row => row.sourceUrl && row.clause && row.clause !== selected[0].clause &&
+      /(?:không được|trừ trường hợp|ngoại trừ)/iu.test(row.text) &&
+      row.text.trim().length >= 45 && row.text.length <= 1100 && !/[:;]$/.test(row.text.trim()));
+    if (exception) selected.push(exception);
+  }
   const changes = sources.filter(row => row.sourceUrl && row.article && !selected.includes(row)
     && /^(?:sua doi|bo sung|bai bo|thay the) /.test(normalizeLegal(row.text))).slice(0,4);
   const links = changes.map(row =>
     [row.symbol, row.article, row.clause && "khoản " + row.clause, row.point && "điểm " + row.point].filter(Boolean).join(" · ") + " " + row.citation);
   return {
     sources: [...selected,...changes],
-    answer: "Chưa đủ căn cứ để kết luận. Dưới đây là một số đoạn gốc để đối chiếu, có thể còn ngoại lệ hoặc sửa đổi liên quan.\n\n" +
+    answer: (comparison ?? "Chưa đủ căn cứ để kết luận. Dưới đây là một số đoạn gốc để đối chiếu, có thể còn ngoại lệ hoặc sửa đổi liên quan.") + "\n\n" +
       selected.map(row => [
         [row.symbol, row.article, row.clause && "khoản " + row.clause, row.point && "điểm " + row.point].filter(Boolean).join(" · "),
         "“" + row.text.trim() + "” " + row.citation,
