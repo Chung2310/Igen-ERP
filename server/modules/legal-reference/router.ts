@@ -1,3 +1,4 @@
+import { sourceSummary } from "./services/legal-summary";
 import { supplementIntentEvidence } from "./services/legal-intent";
 import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-paired";
 import type { LegalTarget } from "./services/legal-seed";
@@ -374,6 +375,8 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     let sources = legalAnswerSources(query, evidence);
     if (!sources.length) response.locals.legalOutcome = "empty";
     if (!sources.length) return response.json({ query, asOf: asOf.toISOString(), answer: "Kho văn bản chưa có đoạn đã được xác nhận phù hợp với câu hỏi tại ngày đã chọn.", sources });
+    const summary = await sourceSummary(query, sources).catch(() => undefined);
+    if (summary) return response.json({ query, asOf: asOf.toISOString(), ...summary });
     const context = legalAnswerContext(sources);
     const analysis = await analysisFor(query);
     const [system, input] = legalAnswerMessages(query, context);
