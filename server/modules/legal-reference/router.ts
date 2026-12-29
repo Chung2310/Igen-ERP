@@ -1,3 +1,4 @@
+import { verifiedAuthority } from "./services/legal-authority";
 import { publishedChain } from "./services/legal-history";
 import { articleHistory, readPublished, savedDocuments, saveDocument } from "./services/legal-reader";
 import { formatAssistantTemporalValue } from "../../../src/shared/assistant-date";
@@ -157,10 +158,19 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
     _id: { $in: chunks.map(chunk => chunk.documentId) },
     companyCode: /^@APIBOX:/, sourceSystem: "apibox",
   };
-  if (filters.jurisdiction && ["central", "ministry", "local"].includes(filters.jurisdiction)) docQuery.jurisdiction = filters.jurisdiction;
+  // Apply jurisdiction and issuer filters after correcting previously imported records.
   if (filters.field) docQuery.field = { $regex: escapeRegexLiteral(filters.field.slice(0, 80)), $options: "i" };
-  if (filters.authority) docQuery.issuingAuthority = { $regex: escapeRegexLiteral(filters.authority.slice(0, 100)), $options: "i" };
-  const documents = await LegalDocumentModel.find(docQuery).select("_id companyCode sourceSystem sourceDocumentId symbol title issuingAuthority sourceUrl field status effectiveDate currentVersionId").lean();
+  const issuer = filters.authority ? new RegExp(escapeRegexLiteral(filters.authority.slice(0, 100)), "i") : undefined;
+  const records = await LegalDocumentModel.find(docQuery).select("_id companyCode sourceSystem sourceDocumentId symbol title issuingAuthority jurisdiction sourceUrl field status effectiveDate currentVersionId").lean();
+  const documents = records.filter((doc) => {
+    const verified = verifiedAuthority(doc.sourceDocumentId, doc.symbol);
+    if (verified) {
+      doc.issuingAuthority = verified.issuingAuthority;
+      doc.jurisdiction = verified.jurisdiction;
+    }
+    return (!filters.jurisdiction || filters.jurisdiction === doc.jurisdiction)
+      && (!issuer || issuer.test(doc.issuingAuthority));
+  });
   const blocked = await blockedSourceIds(documents.flatMap((doc) => doc.sourceDocumentId ? [doc.sourceDocumentId] : []));
   const usableDocuments = documents.filter((doc) => doc.currentVersionId && doc.sourceDocumentId && !blocked.has(doc.sourceDocumentId));
   const versions = await LegalVersionModel.find({

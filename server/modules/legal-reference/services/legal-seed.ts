@@ -1,3 +1,4 @@
+import { verifiedAuthority } from "./legal-authority";
 import { naturalRelevance } from "./legal-natural";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
@@ -293,9 +294,10 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   const vector = embedLegalText(query);
   return rows.flatMap(({ id, vector: buffer, _id, effectiveDate, expiryDate, jurisdiction, ...part }) => {
     if (hidden.has(id)) return [];
-    if (id === "185659" && part.symbol === "135/2025/QH15") {
+    const verified = verifiedAuthority(id, part.symbol);
+    if (verified) {
       if (!allowConstruction) return [];
-      part.issuingAuthority = "Quốc hội";
+      part.issuingAuthority = verified.issuingAuthority;
     }
     const relevance = naturalRelevance(target, part.text, part.title);
     if (relevance < 0) return [];
@@ -315,8 +317,10 @@ async function loadMetadata() {
   const catalog: { digest: string; entries: Entry[] } = JSON.parse((await promisify(gunzip)(bytes)).toString());
   if (catalog.digest !== digest || catalog.entries.length !== 53204) throw Error("Invalid legal catalog");
   // https://vanban.chinhphu.vn/default.aspx?docid=216514&pageid=27160
-  const law = catalog.entries.find(row => row.id === "185659" && row.symbol === "135/2025/QH15");
-  if (law) Object.assign(law, { issuingAuthority: "Quốc hội", jurisdiction: "central" });
+  for (const row of catalog.entries) {
+    const verified = verifiedAuthority(row.id, row.symbol);
+    if (verified) Object.assign(row, verified);
+  }
   return catalog.entries;
 }
 
@@ -324,7 +328,7 @@ let metadata: Promise<Entry[]> | undefined;
 
 export function mergeCatalog(seed: Entry[], updates: Entry[], blocked: Set<string>) {
   const entries = new Map(seed.map(row => [row.id, row]));
-  for (const row of updates) entries.set(row.id, row);
+  for (const row of updates) entries.set(row.id, { ...row, ...verifiedAuthority(row.id, row.symbol) });
   for (const id of blocked) entries.delete(id);
   return Array.from(entries.values()).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || a.id.localeCompare(b.id));
 }
