@@ -162,9 +162,15 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
   if (filters.field) docQuery.field = { $regex: escapeRegexLiteral(filters.field.slice(0, 80)), $options: "i" };
   const issuer = filters.authority ? new RegExp(escapeRegexLiteral(filters.authority.slice(0, 100)), "i") : undefined;
   const records = await LegalDocumentModel.find(docQuery).select("_id companyCode sourceSystem sourceDocumentId symbol title issuingAuthority jurisdiction sourceUrl field status effectiveDate currentVersionId").lean();
-  const documents = records.map((doc) => ({ ...doc, ...verifiedAuthority(doc.sourceDocumentId, doc.symbol) }))
-    .filter((doc) => (!filters.jurisdiction || filters.jurisdiction === doc.jurisdiction)
-      && (!issuer || issuer.test(doc.issuingAuthority)));
+  const documents = records.filter((doc) => {
+    const verified = verifiedAuthority(doc.sourceDocumentId, doc.symbol);
+    if (verified) {
+      doc.issuingAuthority = verified.issuingAuthority;
+      doc.jurisdiction = verified.jurisdiction;
+    }
+    return (!filters.jurisdiction || filters.jurisdiction === doc.jurisdiction)
+      && (!issuer || issuer.test(doc.issuingAuthority));
+  });
   const blocked = await blockedSourceIds(documents.flatMap((doc) => doc.sourceDocumentId ? [doc.sourceDocumentId] : []));
   const usableDocuments = documents.filter((doc) => doc.currentVersionId && doc.sourceDocumentId && !blocked.has(doc.sourceDocumentId));
   const versions = await LegalVersionModel.find({
