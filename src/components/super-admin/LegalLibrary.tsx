@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { superAdminRequest } from "../../services/superAdminRequest";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
+import { sendSupplement, type Progress } from "./legalSupplement";
 
 const path = "/api/v1/super-admin/legal-library";
 const quiet = { suppressSuccessToast: true, suppressErrorToast: true };
@@ -94,6 +95,49 @@ function LibraryMonitor({ monitor, busy, run }: { monitor: Monitor; busy: boolea
       </div>
     </section>}
   </>;
+}
+
+function SupplementUpload() {
+  const [file, setFile] = useState<File>();
+  const [progress, setProgress] = useState<Progress>();
+  const [error, setError] = useState("");
+  const [running, setRunning] = useState(false);
+  const task = useRef<AbortController | null>(null);
+  useEffect(() => () => task.current?.abort(), []);
+  const done = progress && progress.pages === progress.total;
+  async function start() {
+    if (!file || task.current) return;
+    const controller = new AbortController();
+    task.current = controller;
+    setError("");
+    setRunning(true);
+    try {
+      await sendSupplement(file, controller.signal, setProgress);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Không thể nhập bổ sung.");
+    } finally {
+      task.current = null;
+      setRunning(false);
+    }
+  }
+  return <section className={card} aria-labelledby="supplement-title">
+    <h3 id="supplement-title" className={heading}>Nhập bổ sung từ ZIP</h3>
+    <p>Kho hiện tại vẫn phục vụ Hỏi đáp. Văn bản mới được lưu riêng để rà soát hiệu lực.</p>
+    <label className="block font-medium text-on-surface" htmlFor="supplement-file">Chọn gói ZIP mở rộng</label>
+    <input id="supplement-file" type="file" accept=".zip" className="block w-full min-w-0 text-sm"
+      disabled={running} aria-describedby={error ? "supplement-help supplement-error" : "supplement-help"}
+      onChange={e => { setFile(e.target.files?.[0]); setProgress(undefined); setError(""); }} />
+    <p id="supplement-help">Giữ trang mở khi tải. Nếu bị gián đoạn, chọn lại cùng tệp để tiếp tục từ phần đã lưu.</p>
+    {error && <p id="supplement-error" role="alert" className="text-error">{error}</p>}
+    <p role="status" className="tabular-nums">
+      {running ? "Đang kiểm tra và nhập" : done ? "Đã nhập xong" : progress ? "Đã tạm dừng" : ""}
+      {progress && <> · {format(progress.pages)}/{format(progress.total)} lô · {format(progress.added)} bản chờ rà soát · {format(progress.skipped)} bản trùng</>}
+    </p>
+    <button type="button" className={primaryCreateButtonClass} aria-describedby="supplement-help"
+      disabled={!file || Boolean(done)} onClick={() => running ? task.current?.abort() : void start()}>
+      {running ? "Tạm dừng tải" : progress || error ? "Tiếp tục tải" : "Tải lên và bổ sung"}
+    </button>
+  </section>;
 }
 
 export function LegalLibrary() {
@@ -195,6 +239,7 @@ export function LegalLibrary() {
         </button>
       </>}
     </section>}
+    {seed?.status === "completed" && <SupplementUpload />}
     {state?.monitor && <LibraryMonitor monitor={state.monitor} busy={busy} run={run} />}
     {daily && <section className={card} aria-labelledby="daily-title">
       <h3 id="daily-title" className={heading}>Cập nhật từ APIBox</h3>
