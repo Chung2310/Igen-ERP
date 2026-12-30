@@ -1,3 +1,4 @@
+import { prepareReview } from "./legal-approved";
 import { startSupplementWorker } from "./legal-supplement";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -134,6 +135,7 @@ export function startApiBoxSyncScheduler() {
   const tick = () => {
     void runDaily().catch(() => console.error("[LegalDaily] Scheduler unavailable"));
     void startDirectory().catch(() => console.warn("[LegalDirectory] Recovery unavailable"));
+    void prepareReview().catch(() => console.warn("[LegalReview] Cannot prepare review indexes"));
     startSupplementWorker();
     void startSeed().catch(() => console.error("[LegalSeed] Recovery unavailable"));
   };

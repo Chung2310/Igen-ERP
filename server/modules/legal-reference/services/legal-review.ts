@@ -1,0 +1,307 @@
+import mongoose from "mongoose";
+import { createHash } from "node:crypto";
+import { gunzip } from "node:zlib";
+import { promisify } from "node:util";
+import { setImmediate as yieldTurn } from "node:timers/promises";
+import {
+  prepareReview,
+  reviewChunks,
+  reviewRecords,
+  type ReviewRecord,
+  type Decision,
+} from "./legal-approved";
+import { invalidateCatalog, sharedCatalog } from "./legal-seed";
+import { updatePublishedIndex } from "./legal-directory";
+import { identity } from "./legal-supplement";
+import { embedLegalText } from "./legal-reference.service";
+
+export class ReviewError extends Error {}
+function requireValue(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new ReviewError(message);
+}
+function validId(id: string) {
+  requireValue(
+    typeof id === "string" && /^legacy:\d{1,18}$/.test(id),
+    "Mã văn bản không hợp lệ.",
+  );
+}
+function summary(row: ReviewRecord) {
+  const {
+    _id,
+    symbol,
+    title,
+    issuingAuthority,
+    issueDate,
+    status,
+    revision = 0,
+  } = row;
+  return {
+    id: _id,
+    symbol,
+    title,
+    issuingAuthority,
+    issueDate,
+    status,
+    revision,
+  };
+}
+
+export async function reviewList(
+  status: string,
+  symbol: string,
+  after: string,
+) {
+  requireValue(
+    ["review", "published", "rejected", "withdrawn"].includes(status) &&
+      typeof symbol === "string" &&
+      symbol.length <= 200,
+    "Bộ lọc không hợp lệ.",
+  );
+  if (after) validId(after);
+  await prepareReview();
+  const items = await reviewRecords()
+    .find(
+      {
+        status: status as Decision,
+        ...(after && { _id: { $gt: after } }),
+        ...(symbol.trim() && { symbol: symbol.trim() }),
+      },
+      { projection: { history: 0 }, maxTimeMS: 4000 },
+    )
+    .sort({ _id: 1 })
+    .limit(21)
+    .toArray();
+  return {
+    items: items.slice(0, 20).map(summary),
+    next: items.length > 20 ? items[19]._id : "",
+  };
+}
+
+async function record(id: string) {
+  validId(id);
+  const row = await reviewRecords().findOne({ _id: id });
+  requireValue(row, "Không tìm thấy văn bản.");
+  return row;
+}
+type Snippet = {
+  text: string;
+  chapter?: string;
+  article?: string;
+  clause?: string;
+  point?: string;
+};
+async function original(row: ReviewRecord): Promise<Snippet[]> {
+  const page = await mongoose.connection
+    .db!.collection<{ _id: string; bytes: Buffer; added?: number }>(
+      "legal_review_pages",
+    )
+    .findOne(
+      { _id: row.page, added: { $exists: true } },
+      { promoteBuffers: true },
+    );
+  requireValue(
+    page && createHash("sha256").update(page.bytes).digest("hex") === row.page,
+    "Lô chưa nhập xong hoặc không khớp mã kiểm tra.",
+  );
+  const data = await promisify(gunzip)(page.bytes, {
+    maxOutputLength: 96 * 1024 * 1024,
+  });
+  let start = 0;
+  for (let i = 1; i < row.line; i++) {
+    start = data.indexOf(10, start) + 1;
+    requireValue(start > 0, "Không tìm thấy dòng dữ liệu.");
+  }
+  const raw = JSON.parse(data.toString("utf8", start, data.indexOf(10, start)));
+  requireValue(
+    raw.id === row._id &&
+      raw.textHash === row.textHash &&
+      raw.symbol === row.symbol &&
+      raw.title === row.title &&
+      (raw.issuingAuthority ?? "") === row.issuingAuthority &&
+      raw.issueDate === row.issueDate &&
+      Array.isArray(raw.chunks) &&
+      raw.chunks.length > 0,
+    "Nội dung không khớp bản đã nhập.",
+  );
+  return raw.chunks.map(
+    ({ text, chapter, article, clause, point }: Snippet) => {
+      requireValue(
+        typeof text === "string" &&
+          [chapter, article, clause, point].every(
+            (x) => x == null || typeof x === "string",
+          ),
+        "Định dạng đoạn văn bản không hợp lệ.",
+      );
+      return { text, chapter, article, clause, point };
+    },
+  );
+}
+
+export async function reviewDetail(id: string) {
+  const row = await record(id);
+  return {
+    ...summary(row),
+    chunks: await original(row),
+    sourceUrl: row.sourceUrl,
+    field: row.field,
+    jurisdiction: row.jurisdiction,
+    effectiveDate: row.effectiveDate,
+    expiryDate: row.expiryDate,
+    note: row.history?.at(-1)?.note,
+  };
+}
+
+function date(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
+}
+function official(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 1000) return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      /(?:\.gov\.vn|(?:^|\.)(?:quochoi|vbpl)\.vn)$/i.test(url.hostname) &&
+      (url.pathname !== "/" || !!url.search)
+    );
+  } catch {
+    return false;
+  }
+}
+async function stage(row: ReviewRecord) {
+  const parts = await original(row);
+  requireValue(
+    parts.length <= 5000 && parts.some((c) => c.text.trim()),
+    "Cần kiểm tra lại độ dài và nội dung văn bản trước khi duyệt.",
+  );
+  const chunks = reviewChunks();
+  await chunks.createIndex({ id: 1, position: 1 }, { unique: true });
+  await chunks.createIndex({ text: "text" }, { default_language: "none" });
+  for (let i = 0; i < parts.length; i += 30) {
+    const ops = parts.slice(i, i + 30).map((chunk, j) => {
+      const position = i + j;
+      const vector = Buffer.from(
+        Float32Array.from(embedLegalText(chunk.text)).buffer,
+      );
+      return {
+        updateOne: {
+          filter: { _id: row._id + ":" + position },
+          update: { $setOnInsert: { ...chunk, id: row._id, position, vector } },
+          upsert: true,
+        },
+      };
+    });
+    await chunks.bulkWrite(ops);
+    await yieldTurn();
+  }
+}
+
+export async function decideReview(
+  id: string,
+  input: Record<string, unknown>,
+  actor: string,
+) {
+  requireValue(
+    typeof actor === "string" && actor && input && input.confirmed === true,
+    "Cần xác nhận quyết định rà soát.",
+  );
+  const row = await record(id);
+  const status = input.status as Decision;
+  const revision = row.revision ?? 0;
+  requireValue(
+    input.revision === revision &&
+      ((row.status === "review" &&
+        (status === "published" || status === "rejected")) ||
+        (row.status === "published" && status === "withdrawn") ||
+        ((row.status === "withdrawn" || row.status === "rejected") &&
+          status === "review")),
+    "Trạng thái đã thay đổi. Hãy mở lại văn bản.",
+  );
+  requireValue(
+    typeof input.note === "string" &&
+      input.note.trim() &&
+      input.note.length <= 1000,
+    "Hãy ghi căn cứ hoặc lý do quyết định.",
+  );
+  const note = input.note.trim();
+  const fields: Partial<ReviewRecord> = { status };
+  if (status === "published") {
+    const { sourceUrl, effectiveDate, expiryDate, jurisdiction, field } = input;
+    requireValue(
+      official(sourceUrl),
+      "Hãy nhập đường dẫn HTTPS đến văn bản trên cổng thông tin chính thức.",
+    );
+    const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+    requireValue(
+      date(effectiveDate) &&
+        effectiveDate <= today &&
+        (expiryDate == null || (date(expiryDate) && expiryDate >= today)),
+      "Ngày hiệu lực không hợp lệ hoặc văn bản chưa có hiệu lực hay đã hết hiệu lực.",
+    );
+    requireValue(
+      typeof jurisdiction === "string" &&
+        ["central", "ministry", "local"].includes(jurisdiction) &&
+        typeof field === "string" &&
+        field.trim() &&
+        field.length <= 150,
+      "Chọn phạm vi và ghi lĩnh vực.",
+    );
+    requireValue(
+      identity(row) && date(row.issueDate) && row.title.trim(),
+      "Thiếu thông tin định danh văn bản.",
+    );
+    await prepareReview();
+    const { rows, health } = await sharedCatalog();
+    requireValue(
+      health.seedDocuments &&
+        !rows.some(
+          (r) =>
+            r.id !== id &&
+            (r.sourceUrl === sourceUrl || identity(r) === row.identity),
+        ),
+      "Kho gốc chưa sẵn sàng hoặc văn bản đã có trong kho.",
+    );
+    Object.assign(fields, {
+      sourceUrl,
+      effectiveDate,
+      expiryDate: expiryDate ?? null,
+      jurisdiction,
+      field: field.trim(),
+    });
+    await stage(row);
+  }
+  // Only this compare-and-set makes staged chunks eligible. Concurrent
+  // reviewers cannot overwrite a decision made since opening the detail.
+  const saved = await reviewRecords().findOneAndUpdate(
+    { _id: id, status: row.status, revision: revision || { $exists: false } },
+    {
+      $set: fields,
+      $inc: { revision: 1 },
+      $push: {
+        history: {
+          actor,
+          at: new Date(),
+          status,
+          note,
+          sourceUrl: fields.sourceUrl ?? row.sourceUrl,
+        },
+      },
+    },
+    { returnDocument: "after" },
+  );
+  requireValue(saved, "Văn bản vừa được xử lý. Hãy tải lại danh sách.");
+  if (status === "published" || status === "withdrawn") {
+    invalidateCatalog();
+    await updatePublishedIndex(id).catch(() =>
+      console.warn("[LegalReview] Directory refresh failed", id),
+    );
+  }
+  return summary(saved);
+}

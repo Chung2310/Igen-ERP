@@ -19,7 +19,7 @@ function check(ok: unknown): asserts ok {
 }
 const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g,"d").replace(/[^a-z0-9]/g,"");
 type Identity = { symbol: string; issueDate?: string | null; issuingAuthority: string };
-function identity(row: Identity) {
+export function identity(row: Identity) {
   const symbol = normalize(row.symbol).replace(/^0+/, "");
   const authority = normalize(row.issuingAuthority || "").replace(/^(uybannhandan|hoidongnhandan|ubnd|hdnd)/, "").replace(/^(thanhpho|tinh|tp)/, "");
   return symbol && row.issueDate && authority ? sha([symbol,row.issueDate,authority].join("|")) : "";
@@ -188,6 +188,7 @@ export async function runSupplement() {
         $set: { until: lease() },
       });
       if (!saved.matchedCount) return;
+      await new Promise(resolve => setTimeout(resolve, 150));
     }
     await jobs().updateOne(lock, { $set: { status: "completed" }, $unset: { owner: "", until: "" } });
   } catch (error) {
