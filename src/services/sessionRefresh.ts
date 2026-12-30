@@ -8,7 +8,7 @@ export function wasTokenRefreshed(previous: string | null, token: string) {
 }
 
 /** Share one bounded refresh across the interceptor and older API clients. */
-export function refreshAccessToken(fetcher: typeof fetch = window.fetch, allowMissingToken = false): Promise<string | null> {
+export function refreshAccessToken(fetcher: typeof fetch = window.fetch, allowMissingToken = false, timeoutMs = 10000): Promise<string | null> {
   const previous = localStorage.getItem('accessToken');
   if (pending && pendingToken === previous) return pending;
   if (!previous && !allowMissingToken) return Promise.resolve(null);
@@ -30,7 +30,7 @@ export function refreshAccessToken(fetcher: typeof fetch = window.fetch, allowMi
     localStorage.setItem('accessToken', token);
     lastRefresh = { previous, token };
     return token;
-  }, 10000, 'Làm mới phiên đăng nhập quá lâu. Kiểm tra kết nối và thử lại.')
+  }, timeoutMs, 'Làm mới phiên đăng nhập quá lâu. Kiểm tra kết nối và thử lại.')
     .finally(() => { if (pending === request) { pending = null; pendingToken = null; } });
   pending = request;
   return request;

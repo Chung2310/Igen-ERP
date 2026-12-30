@@ -1,3 +1,4 @@
+import { refreshAccessToken, wasTokenRefreshed } from "../../services/sessionRefresh";
 import { superAdminRequest } from "../../services/superAdminRequest";
 
 const endpoint = "/api/v1/super-admin/legal-library/supplement";
@@ -48,7 +49,8 @@ export async function supplementaryPages(file: Blob, signal: AbortSignal): Promi
   return pages;
 }
 
-type Plan = { complete: (Summary & {_id: string})[]; partial: {hash: string; index: number}[] };
+export type ImportJob = Progress & { status: "running" | "completed" | "failed" };
+type Plan = { staged: string[]; complete: (Summary & {_id: string})[]; partial: {hash: string; index: number}[] };
 
 function pause(ms: number, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -62,9 +64,42 @@ function pause(ms: number, signal: AbortSignal) {
   });
 }
 
-// Only replay a read or the exact same part. The server keys each write by
-// page digest and part number, including after a lost final acknowledgement.
-async function transfer<T>(url: string, signal: AbortSignal, step: string, body?: Blob): Promise<T> {
+// The expiry is only a scheduling hint. The server still authenticates
+// every request and validates the privileged session.
+function due(token: string) {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(atob(payload));
+    return Number.isFinite(exp) && exp * 1000 <= Date.now() + 90000;
+  } catch { return false; }
+}
+
+function uploadSession() {
+  let previous = typeof localStorage === "undefined" ? null : localStorage.getItem("accessToken");
+  return async () => {
+    if (!previous) return;
+    const token = localStorage.getItem("accessToken");
+    if (!token || (token !== previous && !wasTokenRefreshed(previous, token)))
+      throw Error("Phiên đăng nhập đã thay đổi. Hãy chọn lại tệp để tiếp tục.");
+    previous = token;
+    if (!due(token)) return;
+    let refreshed: string | null;
+    try {
+      refreshed = await refreshAccessToken(undefined, false, 30000);
+    } catch (error) {
+      if (localStorage.getItem("accessToken") !== token) throw error;
+      throw new RefreshInterrupted();
+    }
+    if (!refreshed) throw Object.assign(Error("Phiên đã hết hạn."), {status:401});
+    previous = refreshed;
+  };
+}
+
+class RefreshInterrupted extends Error {}
+
+// Only retry idempotent operations: read, store the same part, or submit
+// the same ordered list of content hashes.
+async function transfer<T>(url: string, signal: AbortSignal, step: string, ensureSession: () => Promise<void>, body?: Blob | string): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     const controller = new AbortController();
@@ -72,22 +107,25 @@ async function transfer<T>(url: string, signal: AbortSignal, step: string, body?
     signal.addEventListener("abort", cancel, { once: true });
     const timer = setTimeout(cancel, 60000);
     try {
+      await ensureSession();
+      signal.throwIfAborted();
       const result = await superAdminRequest(url, {
         signal: controller.signal, suppressSuccessToast: true, suppressErrorToast: true,
         cache: "no-store",
-        ...(body && { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body }),
+        ...(typeof body === "string" ? { method: "POST", body } : body && { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body }),
       });
       if (controller.signal.aborted) throw new Error("Hết thời gian tải.");
-      if (body && result?.pending !== true && !Number.isInteger(result?.added))
+      if (body instanceof Blob && result?.pending !== true && !result?.staged)
         throw new TypeError("Thiếu xác nhận từ máy chủ.");
       return result;
     } catch (error) {
       signal.throwIfAborted();
       const {status, correlationId} = (error ?? {}) as {status?: number; correlationId?: string};
       const timeout = controller.signal.aborted;
-      const retry = timeout || error instanceof TypeError || (status && [408, 502, 503, 504].includes(status));
+      const retry = timeout || error instanceof RefreshInterrupted || error instanceof TypeError || (status && [408, 502, 503, 504].includes(status));
       if (!retry || attempt >= 2) {
         const reason = timeout ? "Máy chủ không phản hồi trong 60 giây."
+          : error instanceof RefreshInterrupted ? "Chưa làm mới được phiên. Hãy tiếp tục tải với cùng tệp."
           : status === 401 ? "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại và chọn cùng tệp để tiếp tục."
           : status === 403 ? "Tài khoản không có quyền nhập bổ sung."
           : status === 429 ? "Đã đạt giới hạn yêu cầu. Hãy đợi rồi tiếp tục với cùng tệp."
@@ -107,11 +145,13 @@ async function transfer<T>(url: string, signal: AbortSignal, step: string, body?
 }
 
 export async function sendSupplement(file: Blob, signal: AbortSignal, report: (p: Progress) => void) {
+  const ensureSession = uploadSession();
   const pages = await supplementaryPages(file,signal);
-  const plan = await transfer<Plan>(endpoint, signal, "Không đọc được tiến độ nhập bổ sung");
-  if (!Array.isArray(plan?.complete) || !Array.isArray(plan?.partial))
+  const plan = await transfer<Plan>(endpoint, signal, "Không đọc được tiến độ nhập bổ sung", ensureSession);
+  if (!Array.isArray(plan?.complete) || !Array.isArray(plan?.partial) || !Array.isArray(plan?.staged))
     throw Error("Máy chủ trả về tiến độ không hợp lệ. Hãy tải lại trang rồi chọn cùng tệp.");
   const complete = new Map(plan.complete.map(p => [p._id,p]));
+  const staged = new Set(plan.staged);
   const saved = new Set(plan.partial.map(p => p.hash+":"+p.index));
   const progress = { pages: 0, total: pages.length, added: 0, skipped: 0 };
   report({...progress});
@@ -119,8 +159,8 @@ export async function sendSupplement(file: Blob, signal: AbortSignal, report: (p
   for (const {hash,data} of pages) {
     signal.throwIfAborted();
     const step = "Lô " + (progress.pages + 1) + "/" + pages.length;
-    let summary: Summary | undefined = complete.get(hash);
-    if (!summary) {
+    const summary = complete.get(hash);
+    if (!summary && !staged.has(hash)) {
       const bytes = await data.arrayBuffer().catch(() => {
         throw Error(step + ". Không đọc được tệp ZIP. Hãy chọn lại cùng tệp để tiếp tục.");
       });
@@ -137,13 +177,24 @@ export async function sendSupplement(file: Blob, signal: AbortSignal, report: (p
         last = Date.now();
         const part = step + ", phần " + (i + 1) + "/" + total;
         const body = new Blob([bytes.slice(i * partSize, (i + 1) * partSize)]);
-        summary = await transfer<Summary>(endpoint+"/"+hash+"/"+total+"/"+i, signal, part, body);
+        const receipt = await transfer<{staged?:boolean}>(endpoint+"/"+hash+"/"+total+"/"+i, signal, part, ensureSession, body);
+        if (i === total - 1 && !receipt.staged) throw Error(step + ". Chưa tải đủ lô. Hãy tiếp tục với cùng tệp.");
       }
     }
-    if (!summary || !Number.isInteger(summary.count) || !Number.isInteger(summary.added)) throw Error(step + ". Chưa nhập đủ lô. Hãy tiếp tục với cùng tệp.");
     progress.pages++;
-    progress.added += summary.added;
-    progress.skipped += summary.count-summary.added;
+    if (summary) {
+      progress.added += summary.added;
+      progress.skipped += summary.count-summary.added;
+    }
     report({...progress});
   }
+  const { job } = await transfer<{job: ImportJob}>(endpoint+"/import",signal,"Chưa xác nhận nhập ngầm",ensureSession,
+    JSON.stringify({hashes:pages.map(page => page.hash)}));
+  if (!job || job.total !== pages.length) throw Error("Chưa xác nhận nhập ngầm. Hãy tiếp tục với cùng tệp.");
+  return job;
+}
+
+export async function readSupplementJob(signal: AbortSignal): Promise<ImportJob | null> {
+  const data = await superAdminRequest(endpoint+"/status", {signal, cache:"no-store", suppressErrorToast:true});
+  return data.job ?? null;
 }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
 import mongoose from "mongoose";
@@ -33,7 +33,8 @@ export async function supplementPlan() {
   ]);
   const complete = await pages().find({ added: { $exists: true } }).project<{_id: string; added: number; count: number}>({ _id: 1, added: 1, count: 1 }).toArray();
   const partial = await pending().find({ expires: { $gt: new Date() } }).project({hash:1,index:1}).toArray();
-  return { complete, partial };
+  const staged = await pages().distinct("_id", { added: { $exists: false } });
+  return { complete, partial, staged };
 }
 
 let cached: { rows: unknown; keys: Set<string> } | undefined;
@@ -76,9 +77,8 @@ export async function uploadSupplement(hash: string, index: number, total: numbe
   check(/^[a-f0-9]{64}$/.test(hash) && Number.isInteger(total) && total > 0 && total <= 12
     && Number.isInteger(index) && index >= 0 && index < total && Buffer.isBuffer(bytes)
     && bytes.length > 0 && bytes.length <= partSize && (index === total - 1 || bytes.length === partSize));
-  const done = await pages().findOne({ _id: hash, added: { $exists: true } }, { projection: { count: 1, added: 1 } });
-  if (done) return { count: done.count, added: done.added };
-  const known = await existingKeys();
+  const done = await pages().findOne({ _id: hash }, { projection: { count: 1, added: 1 } });
+  if (done) return { staged: true };
   await pending().updateOne({ _id: hash + ":" + index }, { $set: {
     hash, index, total, bytes, expires: new Date(Date.now()+7*86400000)
   } }, { upsert: true });
@@ -90,8 +90,16 @@ export async function uploadSupplement(hash: string, index: number, total: numbe
     await pending().deleteMany({ hash });
     check(false);
   }
-  const { rows, count } = await readRows(packed, hash, known);
-  await pages().updateOne({ _id: hash }, { $setOnInsert: { bytes: packed, count } }, { upsert: true });
+  await pages().updateOne({ _id: hash }, { $setOnInsert: { bytes: packed, count: 0 } }, { upsert: true });
+  await pending().deleteMany({ hash });
+  return { staged: true };
+}
+
+async function importPage(hash: string, known: Set<string>) {
+  const page = await pages().findOne({ _id: hash }, { promoteBuffers: true });
+  check(page);
+  if (page.added !== undefined) return { count: page.count, added: page.added };
+  const { rows, count } = await readRows(page.bytes, hash, known);
   // Retry partial writes safely, including concurrent uploads of the same page.
   for (let i = 0; i < rows.length; i += 100) {
     const ops = rows.slice(i,i+100).map(row => ({ updateOne: {
@@ -101,7 +109,73 @@ export async function uploadSupplement(hash: string, index: number, total: numbe
     await records().bulkWrite(ops, { ordered: true });
   }
   const added = await records().countDocuments({ page: hash });
-  await pages().updateOne({ _id: hash }, { $set: { added } });
-  await pending().deleteMany({ hash });
+  await pages().updateOne({ _id: hash }, { $set: { count, added } });
   return { count, added };
+}
+
+type Job = {
+  _id: string; batch: string; hashes: string[]; status: "running" | "completed" | "failed";
+  next: number; added: number; skipped: number; owner?: string; until?: Date;
+};
+const jobs = () => db().collection<Job>("legal_review_jobs");
+const jobId = "supplement";
+function progress(job: Job) {
+  return { status: job.status, pages: job.next, total: job.hashes.length, added: job.added, skipped: job.skipped };
+}
+export async function supplementStatus() {
+  const job = await jobs().findOne({ _id: jobId });
+  return job ? progress(job) : null;
+}
+
+// Only a complete, explicitly submitted manifest may start a background job.
+// A repeated submission after a lost HTTP response returns the same job.
+export async function queueSupplement(hashes: unknown) {
+  check(Array.isArray(hashes) && hashes.length > 0 && hashes.length <= 10000 &&
+    hashes.every(h => typeof h === "string" && /^[a-f0-9]{64}$/.test(h)) && new Set(hashes).size === hashes.length);
+  const batch = sha(hashes.join(","));
+  const previous = await jobs().findOne({ _id: jobId });
+  if (previous?.batch === batch && previous.status !== "failed") return progress(previous);
+  if (previous?.status === "running") throw new InvalidSupplement("Đang nhập một gói khác. Hãy đợi nhập xong.");
+  check(await pages().countDocuments({ _id: { $in: hashes } }) === hashes.length);
+  await existingKeys();
+  const job: Job = { _id: jobId, batch, hashes, next: 0, added: 0, skipped: 0, status: "running" };
+  try {
+    await jobs().replaceOne({ _id: jobId, status: { $ne: "running" } }, job, { upsert: true });
+  } catch (error) {
+    if ((error as {code?:number}).code !== 11000) throw error;
+    const concurrent = await jobs().findOne({ _id: jobId, batch });
+    if (!concurrent) throw new InvalidSupplement("Đang nhập một gói khác. Hãy đợi nhập xong.");
+    return progress(concurrent);
+  }
+  return progress(job);
+}
+
+// One worker per deployment. An expired lease is recovered by the scheduler.
+// The saved page summary makes replay safe after a crash before checkpointing.
+export async function runSupplement() {
+  const owner = randomUUID();
+  const lease = () => new Date(Date.now() + 180000);
+  const lock = { _id: jobId, status: "running" as const, owner };
+  const job = await jobs().findOneAndUpdate({
+    _id: jobId, status: "running", $or: [{ until: { $exists: false } }, { until: { $lt: new Date() } }],
+  }, { $set: { owner, until: lease() } }, { returnDocument: "after" });
+  if (!job) return;
+  try {
+    const known = await existingKeys();
+    for (let i = job.next; i < job.hashes.length; i++) {
+      const { count, added } = await importPage(job.hashes[i], known);
+      const saved = await jobs().updateOne(lock, {
+        $inc: { next: 1, added, skipped: count - added },
+        $set: { until: lease() },
+      });
+      if (!saved.matchedCount) return;
+    }
+    await jobs().updateOne(lock, { $set: { status: "completed" }, $unset: { owner: "", until: "" } });
+  } catch (error) {
+    console.error("[LegalSupplement] Import stopped", error instanceof Error ? error.name : "Error");
+    await jobs().updateOne(lock, { $set: { status: "failed" }, $unset: { owner: "", until: "" } });
+  }
+}
+export function startSupplementWorker() {
+  void runSupplement().catch(() => console.error("[LegalSupplement] Recovery unavailable"));
 }
