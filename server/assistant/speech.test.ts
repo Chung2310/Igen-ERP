@@ -3,6 +3,31 @@ import { synthesizeVietnameseSpeech } from "./speech";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
+it("uses Vbee MP3 with Ngọc Huyền when the meeting voice is omitted", async () => {
+  vi.stubEnv("VBEE_APP_ID", "app");
+  vi.stubEnv("VBEE_API_TOKEN", "token");
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({ result: { audio_link: "https://example.test/audio.mp3" } }))
+    .mockResolvedValueOnce(new Response("mp3"));
+  vi.stubGlobal("fetch", fetchMock);
+  const audio = await synthesizeVietnameseSpeech("Họp nhóm", undefined, undefined, undefined, "vbee");
+  expect(audio.toString()).toBe("mp3");
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+    input_text: "Họp nhóm", voice_code: "hn_female_ngochuyen_full_48k-fhg", audio_type: "mp3",
+  });
+});
+
+it("does not switch providers if the requested Vbee voice fails", async () => {
+  vi.stubEnv("VBEE_APP_ID", "app");
+  vi.stubEnv("VBEE_API_TOKEN", "token");
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+  const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 503 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(synthesizeVietnameseSpeech("Họp nhóm", undefined, "other-vbee", undefined, "vbee")).rejects.toThrow("Vbee");
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).voice_code).toBe("other-vbee");
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
 it("falls through OpenRouter TTS models and uses the Vietnamese Qwen voice", async () => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-key");
   vi.stubEnv("VBEE_APP_ID", "");

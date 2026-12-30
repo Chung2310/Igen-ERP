@@ -29,6 +29,7 @@ import { shareExistingApiBoxChunks } from "./server/modules/legal-reference/serv
 import { watchBackfill } from "./server/modules/legal-reference/services/apibox-backfill.service";
 import { startApiBoxSyncScheduler } from "./server/modules/legal-reference/services/legal-daily";
 import { startQuotationWorker } from "./server/modules/quotation/jobs";
+import { startMeetingWorker } from "./server/assistant/meeting-recordings";
 import { startZbsWorker } from "./server/modules/marketing-suite/message/zbs/worker";
 import { startCampaignRuntime } from "./server/modules/marketing-suite/campaign/runtime";
 import { apiRouter } from "./server/router";
@@ -243,6 +244,7 @@ async function startServer() {
 
   // Kết nối cơ sở dữ liệu MongoDB
   await connectDB();
+  const stopMeetingWorker = startMeetingWorker();
   const zbsWorkerEnabled = process.env.MARKETING_WORKERS_ENABLED === "true"
     && process.env.MARKETING_WORKER_ROLE === "zbs";
   if (zbsWorkerEnabled && process.env.ZBS_WORKER_HEARTBEAT_FILE) {
@@ -450,6 +452,7 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopMessengerBackgroundWorkers();
+    stopMeetingWorker();
     stopBackfillWatcher();
     stopApiBoxSyncScheduler();
     const stopZbsWorkerPromise = stopZbsWorker?.() ?? Promise.resolve();

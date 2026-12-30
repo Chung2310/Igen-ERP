@@ -695,6 +695,24 @@ describe("ChatbotWidget welcome", () => {
     expect(input.selectionEnd).toBe(input.value.indexOf("[thời gian]") + "[thời gian]".length);
   }, 15000);
 
+  it("opens the latest meeting result instead of the default chat when returning to the assistant", () => {
+    const key = "igen_erp_meeting_minutes:welcome-test:company";
+    const entry = {
+      id: "finished", title: "Họp cuối tháng", notes: "", transcript: "Đã chốt lịch",
+      summary: "Chốt lịch vào thứ hai", fileName: "hop.webm", createdAt: new Date().toISOString(),
+    };
+    localStorage.setItem(key, JSON.stringify([entry]));
+    sessionStorage.setItem(key + ":current", entry.id);
+    try {
+      render(<ChatbotWidget storageScope="welcome-test" mode="standalone" />);
+      expect(screen.getByRole("heading", { name: entry.title })).toBeTruthy();
+      expect(screen.getByText(entry.summary)).toBeTruthy();
+      expect(screen.queryByText("Bắt đầu ghi âm")).toBeNull();
+    } finally {
+      sessionStorage.removeItem(key + ":current");
+    }
+  });
+
   it("opens meeting notes history in the shared history view", () => {
     localStorage.setItem("igen_erp_chatbot_mode:welcome-test:company", "work");
     const { container } = render(<ChatbotWidget storageScope="welcome-test" mode="standalone" />);

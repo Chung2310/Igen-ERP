@@ -1,3 +1,4 @@
+import { followMeetingLink, useMeetingResumeScope } from "../components/common/MeetingSession";
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect */
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
@@ -52,6 +53,7 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
   const formattedAiCredits = aiCredits === null
     ? null
     : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(aiCredits);
+  const meeting = useMeetingResumeScope();
   const openAssistant = () => onAssistantOpen ? onAssistantOpen() : onSearchSelect("TRỢ LÝ AI");
 
   useEffect(() => {
@@ -314,7 +316,7 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
         {!isLauncher && <div className="relative flex min-w-0 flex-1 items-center">
           <div className={cn("group relative ml-3 flex shrink-0 items-center sm:ml-4", userProfile?.role !== "superadmin" && "pr-10")}>
             {userProfile?.role !== "superadmin" && (
-              <a href="/modules" aria-label="Về danh sách tính năng" title="Về danh sách tính năng" className="pointer-events-none absolute left-0 top-1/2 z-10 flex size-9 -translate-x-2 -translate-y-1/2 items-center justify-center rounded-full text-primary opacity-0 transition-[opacity,transform] duration-150 ease-out hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100">
+              <a href="/modules" onClick={meeting ? followMeetingLink : undefined} aria-label="Về danh sách tính năng" title="Về danh sách tính năng" className="pointer-events-none absolute left-0 top-1/2 z-10 flex size-9 -translate-x-2 -translate-y-1/2 items-center justify-center rounded-full text-primary opacity-0 transition-[opacity,transform] duration-150 ease-out hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100">
                 <ArrowLeft className="size-5" aria-hidden="true" />
               </a>
             )}

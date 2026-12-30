@@ -27,6 +27,7 @@ type StyledSelectProps = {
   required?: boolean;
   searchable?: boolean;
   searchPlaceholder?: string;
+  emptyMessage?: string;
   onSearchChange?: (query: string) => void;
 };
 
@@ -46,6 +47,7 @@ export function StyledSelect({
   required = false,
   searchable = false,
   searchPlaceholder = "Tìm kiếm...",
+  emptyMessage = "Không tìm thấy khách hàng.",
   onSearchChange,
 }: StyledSelectProps) {
   const [open, setOpen] = useState(false);
@@ -222,7 +224,7 @@ export function StyledSelect({
               className="w-full rounded-md border border-outline-variant bg-surface-container-lowest py-2 pl-8 pr-2 text-sm text-on-surface outline-none focus:border-primary"
             />
           </div>}
-          {visibleOptions.length === 0 && <p className="px-3 py-3 text-sm text-on-surface-variant">Không tìm thấy khách hàng.</p>}
+          {visibleOptions.length === 0 && <p role="status" className="px-3 py-3 text-pretty text-sm text-on-surface-variant">{emptyMessage}</p>}
           {visibleOptions.map((option, index) => {
             const selected = option.value === value;
             return (

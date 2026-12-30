@@ -1,5 +1,6 @@
 import { LockKeyhole } from "lucide-react";
 import { ModuleArtwork } from "../components/common/ModuleArtwork";
+import { followMeetingLink, MeetingBar, navigateDuringMeeting, useMeetingResumeScope } from "../components/common/MeetingSession";
 import { ModuleLauncherLogo } from "../components/common/ModuleLauncherLogo";
 import { useAuth } from "../context/AuthContext";
 import { tabToPath } from "../seo/seo-config";
@@ -13,6 +14,7 @@ import "./ModuleLauncher.css";
 const defaultLauncherTabs: TabType[] = ["TRÒ CHUYỆN", "TỔNG QUAN", "CÀI ĐẶT", "QUẢN LÝ TÀI NGUYÊN"];
 
 export default function ModuleLauncher() {
+  const meeting = useMeetingResumeScope();
   const { userProfile, hasPermission } = useAuth();
   const groupOrder = ["main", "operations", "marketing", "subscription", "tools", "system"];
   const items = getAvailableMenuItems(userProfile, hasPermission)
@@ -40,7 +42,8 @@ export default function ModuleLauncher() {
     const destination = new URL(tabToPath(tab), window.location.origin);
     const slug = subTab ? subTabToSlug(tab, subTab) : "";
     if (slug) destination.searchParams.set("sub", slug);
-    window.location.assign(`${destination.pathname}${destination.search}`);
+    if (meeting) navigateDuringMeeting(destination.href);
+    else window.location.assign(`${destination.pathname}${destination.search}`);
   };
   const renderItems = () => (
     <ul aria-label="Danh sách phân hệ" className="grid w-full grid-cols-2 justify-items-center gap-x-3 gap-y-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-x-4 lg:gap-y-3">
@@ -54,7 +57,7 @@ export default function ModuleLauncher() {
               <span className="mt-1 flex items-center justify-center gap-1 whitespace-nowrap text-sm font-medium leading-snug text-on-surface-variant" title={title}><span>{title}</span><span className="sr-only">, chưa được cấp quyền</span><LockKeyhole className="size-3 shrink-0" aria-hidden="true" /></span>
             </div>
           ) : (
-            <a href={tabToPath(item.label)} className="module-launcher-card flex min-h-24 flex-col items-center p-1 text-center focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            <a href={tabToPath(item.label)} onClick={meeting ? followMeetingLink : undefined} className="module-launcher-card flex min-h-24 flex-col items-center p-1 text-center focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
               <span className="module-launcher-icon-tile relative flex size-18 items-center justify-center">
                 <ModuleArtwork module={item.label} className="size-full" />
               </span>
@@ -75,6 +78,7 @@ export default function ModuleLauncher() {
         </div>
       </div>
 
+      <MeetingBar />
       <div className="mx-auto flex w-full max-w-7xl flex-1 items-center justify-center px-3 py-4 sm:px-6">
         <h1 className="sr-only">Chọn phân hệ</h1>
         <div className="w-full max-w-6xl">{renderItems()}</div>
