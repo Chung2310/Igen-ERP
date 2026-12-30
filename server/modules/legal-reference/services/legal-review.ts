@@ -207,6 +207,12 @@ function official(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 1000) return false;
   try {
     const url = new URL(value);
+    // Accept the exact document links produced by legal-official.
+    if (url.hostname === "vanban.chinhphu.vn") {
+      return /^https:\/\/vanban\.chinhphu\.vn\/\?pageid=27160&docid=\d{1,15}$/.test(
+        value,
+      );
+    }
     return (
       url.protocol === "https:" &&
       !url.username &&

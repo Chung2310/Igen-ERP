@@ -45,7 +45,7 @@ const input = {
   note: "Đã kiểm tra nguồn mẫu",
   field: "Thử nghiệm",
   jurisdiction: "central",
-  sourceUrl: "https://vbpl.vn/kiem-thu/901",
+  sourceUrl: "https://vanban.chinhphu.vn/?pageid=27160&docid=154592",
   effectiveDate: "2020-02-01",
 };
 const question = "Điều 7 của 99991/2020/QH14 quy định gì?";
@@ -84,6 +84,11 @@ it("keeps raw ZIP data private until a verified decision, retrieves it and honor
   expect(await findLegalMatches(question, day, {})).toEqual([]);
   for (const patch of [
     { confirmed: false },
+    { sourceUrl: "https://vanban.chinhphu.vn/" },
+    { sourceUrl: input.sourceUrl.replace("https:", "http:") },
+    { sourceUrl: input.sourceUrl.replace(".vn/", ".vn.example.org/") },
+    { sourceUrl: input.sourceUrl.replace("154592", "abc") },
+    { sourceUrl: input.sourceUrl + "&docid=12" },
     { effectiveDate: "2020-02-31" },
     { sourceUrl: "https://vbpl.vn.example.org/fake" },
     { sourceUrl: "https://vbpl.vn@fake.test/a" },
