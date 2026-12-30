@@ -25,13 +25,15 @@ export const LaborPartnerSettlementCalculationService = {
     const current = await (LaborPartnerSettlementModel as any).findOne({ _id: requiredObjectId(settlementId), ...scopeQuery(scope) }).lean();
     if (!current) throw new LaborPartnerError("CROSS_SCOPE_RESOURCE_NOT_FOUND", "Không tìm thấy kỳ đối soát.", 404);
     if (!["draft", "calculated"].includes(String(current.status))) throw new LaborPartnerError("SETTLEMENT_NOT_EDITABLE", "Chỉ có thể tính lại kỳ chưa duyệt và chưa chi trả.", 409);
-    return this.calculate(scope, { partnerId: String(current.partnerId), periodAnchor: current.periodStart, manualEntries: current.manualEntries || [], force: true }, actor);
+    return this.calculate(scope, { partnerId: String(current.partnerId), periodAnchor: current.periodStart, manualEntries: current.manualEntries || [], force: true }, actor, settlementId);
   },
-  async calculate(scope: LaborPartnerScope, input: CalculateInput, actor?: Record<string, unknown>) {
+  async calculate(scope: LaborPartnerScope, input: CalculateInput, actor?: Record<string, unknown>, expectedId?: string) {
     const partnerId = requiredObjectId(input.partnerId);
     const anchor = normalizeDate(input.periodAnchor, "Ngày kỳ đối soát");
     const partner = await LaborPartnerModel.findOne({ _id: partnerId, ...scopeQuery(scope), deletedAt: null }).lean();
     if (!partner) throw new LaborPartnerError("LABOR_PARTNER_NOT_FOUND", "Không tìm thấy đối tác lao động.", 404);
+    // A company-wide request must use the same settlement key as the partner's branch.
+    if (!scope.branchId && partner.branchId) scope = { ...scope, branchId: partner.branchId };
     const referrals = await WorkerReferralModel.find({ partnerId, ...scopeQuery(scope), status: { $in: ["active", "ended"] } }).populate("policyId").lean() as any[];
     if (!referrals.length) throw new LaborPartnerError("SETTLEMENT_HAS_NO_ELIGIBLE_LINES", "Đối tác chưa có referral đang hiệu lực.", 409);
 
@@ -55,7 +57,13 @@ export const LaborPartnerSettlementCalculationService = {
     const periodStart = [...policyPeriods.values()].map((item) => item.start).sort()[0];
     const periodEnd = [...policyPeriods.values()].map((item) => item.end).sort().at(-1)!;
     const key = `${scope.companyCode}:${scope.branchId || "all"}:${partnerId}:${periodStart}:${periodEnd}`;
-    const existing = await (LaborPartnerSettlementModel as any).findOne({ settlementKey: key, revision: 1 }).lean();
+    const existing = await (LaborPartnerSettlementModel as any).findOne({
+      ...scopeQuery(scope), partnerId, periodStart, periodEnd, sourceSettlementId: null,
+      $or: [{ status: { $ne: "void" } }, { settlementKey: key, revision: 1 }],
+    }, null, { sort: { approvedAt: -1, createdAt: -1 } }).lean();
+    if (expectedId && id(existing?._id) !== expectedId) {
+      throw new LaborPartnerError("SETTLEMENT_NOT_EDITABLE", "Kỳ này không khớp với kỳ đối soát của chi nhánh. Vui lòng kiểm tra lại.", 409);
+    }
     if (existing && !input.force) return { settlement: existing, reused: true };
     const manualEntries = Array.isArray(input.manualEntries) ? input.manualEntries : [];
     const manualByReferral = new Map(manualEntries.map((entry) => [id(entry.referralId), entry]));

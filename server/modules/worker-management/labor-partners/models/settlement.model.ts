@@ -7,6 +7,7 @@ const schema = new Schema({
   partnerId: { type: Schema.Types.ObjectId, ref: "LaborPartner", required: true, index: true },
   sourceSettlementId: { type: Schema.Types.ObjectId, ref: "LaborPartnerSettlement", default: null, index: true },
   settlementKey: { type: String, required: true, index: true },
+  approvedLineKeys: { type: [String], default: undefined, select: false },
   revision: { type: Number, required: true, default: 1 },
   periodStart: { type: String, required: true },
   periodEnd: { type: String, required: true },
@@ -31,6 +32,7 @@ const schema = new Schema({
 }, { timestamps: true });
 
 schema.index({ settlementKey: 1, revision: 1 }, { unique: true });
+schema.index({ approvedLineKeys: 1 }, { unique: true, sparse: true });
 schema.index({ companyCode: 1, branchId: 1, partnerId: 1, periodStart: 1, periodEnd: 1 });
 
 export const LaborPartnerSettlementModel = (mongoose.models.LaborPartnerSettlement as mongoose.Model<any> | undefined) || mongoose.model("LaborPartnerSettlement", schema);
