@@ -41,3 +41,29 @@ export function activityExceptions<T extends Passage>(pool:T[],focus:string) {
     return rule && point.point && (" "+normalizeLegal(point.text)+" ").includes(" "+term+" ") ? [{rule,point}] : [];
   });
 }
+
+type CurrentPassage = Passage & {citation:string;status:string;effectiveDate?:string;issueDate?:string;researchDates?:string[]};
+
+// Narrow, source-only rendering of a complete obligation with an explicit
+// exception list. Never infer eligibility from an individual list item.
+export function prerequisiteSummary<T extends CurrentPassage>(rule:T,point:T,day:string,focus:string) {
+  if(!activityExceptions([rule,point],focus).length || ![rule,point].every(row=>
+    row.status==="effective" && row.effectiveDate && row.effectiveDate<=day &&
+    (!row.issueDate || row.issueDate<=day) && row.researchDates?.length===1 && row.researchDates[0]===day)) return;
+  const match=rule.text.trim().match(/^Trước khi ([\p{L} ]{3,80}), ([\p{L} ]{3,50}) phải có ([\p{L} ]{3,80}),? trừ các trường hợp sau đây:$/u);
+  if(!match || /\b(?:khong|neu|khi co|tru khi|chi khi|nhung|tuy nhien|hoac|theo|thay the|bo sung|sua doi|bai bo)\b/.test(normalizeLegal(match.slice(1).join(" ")))) return;
+  const [,action,actor,requirement]=match;
+  const base="Nếu không thuộc trường hợp ngoại lệ, "+actor+" phải có "+requirement+" trước khi "+action+" "+rule.citation+".";
+  const subject=point.text.match(/[\p{L}\p{M}]+/gu) ?? [];
+  const words=normalizeLegal(focus).split(" ");
+  const start=subject.findIndex((_,i)=>normalizeLegal(subject.slice(i,i+words.length).join(" "))===words.join(" "));
+  if(start<0) return;
+  const label=subject.slice(start,start+words.length).join(" ");
+  const tail=normalizeLegal(point.text).split(words.join(" ")).at(-1) ?? "";
+  if(!/\b(?:co|voi|khi|neu)\b.*\b(?:duoi|tren|toi da|toi thieu|tu|khong qua)\b/.test(tail)) return;
+  const measures=Array.from(point.text.slice(point.text.toLocaleLowerCase("vi").indexOf(label.toLocaleLowerCase("vi"))+label.length)
+    .matchAll(/(?:có|với) ([\p{L} ]{3,40}?) (?:dưới|trên|tối đa|tối thiểu|không quá) \d+/giu),m=>m[1]);
+  if(/\bkhu vuc\b/.test(tail)) measures.push("vị trí");
+  const ask=measures.length ? " Bạn cho biết thêm về "+measures.slice(0,3).join(", ")+" để đối chiếu được không?" : "";
+  return base+"\n\nCó ngoại lệ liên quan đến “"+label+"”, nhưng chỉ biết loại này thì chưa đủ để kết luận "+point.citation+"."+ask;
+}

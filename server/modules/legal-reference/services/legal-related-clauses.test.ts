@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {activityExceptions,relatedClauses} from "./legal-related-clauses";
+import {activityExceptions,prerequisiteSummary,relatedClauses} from "./legal-related-clauses";
 
 it("keeps clause introductions and the referenced point only in the same live edition",()=>{
   const root={referenceId:"one",symbol:"A",versionNumber:2,article:"Điều 77",clause:"8",text:"Thực hiện theo điểm đ khoản 6 Điều này.",sourceUrl:"https://example.org"};
@@ -19,4 +19,16 @@ it("pairs an obligation with a matching exception only within the same clause an
   expect(activityExceptions(pool,"cua hang nho")).toEqual([{rule,point}]);
   expect(activityExceptions(pool,"cửa hàng lớn")).toEqual([]);
   expect(activityExceptions(pool,"cửa")).toEqual([]);
+});
+
+it("renders just a sourced prerequisite and never decides eligibility",()=>{
+  const day="2026-01-05";
+  const rule={referenceId:"A",sourceUrl:"https://example.org",symbol:"VB",versionNumber:1,article:"Điều 2",clause:"3",citation:"[3]",status:"effective",effectiveDate:"2026-01-01",researchDates:[day],text:"Trước khi mở cửa, chủ cơ sở phải có giấy chứng nhận trừ các trường hợp sau đây:"};
+  const point={...rule,point:"b",citation:"[2]",text:"Cửa hàng nhỏ có diện tích dưới ngưỡng quy định."};
+  const summary=prerequisiteSummary(rule,point,day,"cua hang nho");
+  expect(summary).toContain("chủ cơ sở phải có giấy chứng nhận trước khi mở cửa [3]");
+  expect(summary).toContain("chưa đủ để kết luận [2]");
+  for(const change of [{status:"partially_effective"},{effectiveDate:"2027-01-01"},{text:rule.text+" Thêm điều kiện."},{clause:"9"}]){
+    expect(prerequisiteSummary({...rule,...change},point,day,"cua hang nho")).toBeUndefined();
+  }
 });
