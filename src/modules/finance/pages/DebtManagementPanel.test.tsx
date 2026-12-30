@@ -4,13 +4,14 @@ import {it,expect,vi,afterEach} from "vitest";
 import {render,screen,fireEvent,cleanup} from "@testing-library/react";
 import DebtManagementPanel from "./DebtManagementPanel";
 import {financeManagement} from "../api/financeManagement.api";
+vi.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ userProfile: { canUseCompleteFeatures: true } }) }));
 vi.mock("../api/financeManagement.api",()=>({financeManagement:vi.fn()}));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 it.each(["aging","reminders","debt"] as const)("settled supplier debt stays only in history (%s)",async mode=>{
  vi.mocked(financeManagement).mockResolvedValue({receivables:[],unregisteredReceipts:[],payables:[{_id:"paid",supplierId:"S",supplierName:"Supplier paid",balance:0,originalAmount:100,paidAmount:100,daysUntil:-5,aging:"1-7",dueDate:"2026-09-01"}]});
  render(<DebtManagementPanel mode={mode} permissions={["*"]} onOpen={()=>{}}/>);
  await screen.findByText("Không có dữ liệu trong phạm vi đã chọn.");
- fireEvent.click(screen.getByText("Phải trả nhà cung cấp"));
+ fireEvent.click(screen.getByText("Phải trả nhà cung cấp và đối tác"));
  if (mode === "debt") await screen.findByText("Supplier paid");
  expect(Boolean(screen.queryByText("Supplier paid"))).toBe(mode==="debt");
 });
@@ -34,7 +35,7 @@ it("warns on overpayment without sending a voucher and allows correcting to the 
  vi.mocked(financeManagement).mockResolvedValue({receivables:[],unregisteredReceipts:[],payables:[{_id:"debt",supplierId:"S",supplierName:"Supplier",balance:40000000,originalAmount:50000000,paidAmount:10000000,daysUntil:-4,aging:"1-7",dueDate:"2026-09-24"}]});
  render(<DebtManagementPanel mode="debt" permissions={["*"]} onOpen={()=>{}}/>);
  await screen.findByText("Không có dữ liệu trong phạm vi đã chọn.");
- fireEvent.click(screen.getByText("Phải trả nhà cung cấp"));
+ fireEvent.click(screen.getByText("Phải trả nhà cung cấp và đối tác"));
  await screen.findByText("Supplier");
  fireEvent.click(screen.getByRole("button", { name: "Trả nợ" }));
  const amount = screen.getByLabelText("Số tiền (VND)");
@@ -47,4 +48,17 @@ it("warns on overpayment without sending a voucher and allows correcting to the 
  fireEvent.click(screen.getByText("Lưu"));
  await vi.waitFor(()=>expect(vi.mocked(financeManagement).mock.calls.some(c=>c[0]==="/vouchers" && (c[1] as any).amount===40000000)).toBe(true));
  await vi.waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("shows partner debt without a due date and directs settlement to treasury", async () => {
+  vi.mocked(financeManagement).mockResolvedValue({ receivables: [], unregisteredReceipts: [], payables: [{
+    _id: "d1", legalPartnerId: "p1", supplierId: "p1", supplierName: "Đối tác An", balance: 250000,
+    originalAmount: 300000, paidAmount: 50000, daysUntil: Number.MAX_SAFE_INTEGER, aging: "not_due", dueDate: "",
+  }] });
+  render(<DebtManagementPanel mode="debt" permissions={["*"]} onOpen={() => {}} />);
+  fireEvent.click(screen.getByText("Phải trả nhà cung cấp và đối tác"));
+  await screen.findByText("Đối tác An");
+  expect(screen.getByText("Chưa đặt hạn")).toBeTruthy();
+  expect(screen.queryByText("Trả nợ")).toBeNull();
+  expect(screen.getByText(/Chi qua Sổ quỹ/)).toBeTruthy();
 });

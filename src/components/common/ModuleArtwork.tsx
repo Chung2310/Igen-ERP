@@ -44,6 +44,7 @@ export const MODULE_ICON_SLUGS: Partial<Record<TabType, string>> = {
   "KHO TRI THỨC": "company-knowledge",
   "TÍCH HỢP MARKETING": "marketing-integrations",
   "TRÒ CHUYỆN": "chat",
+  "ĐỐI TÁC PHÁP LUẬT": "student-partners",
   "VĂN BẢN PHÁP LUẬT": "legal-reference",
   "PHÂN TÍCH & BÁO CÁO": "analytics",
   "CÀI ĐẶT": "settings",

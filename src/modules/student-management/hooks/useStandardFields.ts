@@ -24,6 +24,13 @@ export interface StandardFieldConfig {
   isArchived: boolean;
 }
 
+const partnerFields: StandardFieldConfig[] = [
+  { key: "name", label: "Tên đối tác / CTV", placeholder: "Nhập họ và tên...", type: "text", isRequired: true, isVisible: true, isArchived: false },
+  { key: "phone", label: "Số điện thoại", placeholder: "Nhập số điện thoại...", type: "phone", isRequired: true, isVisible: true, isArchived: false },
+  { key: "email", label: "Địa chỉ Email", placeholder: "Nhập địa chỉ email...", type: "email", isRequired: false, isVisible: true, isArchived: false },
+  { key: "commissionRate", label: "Tỷ lệ chiết khấu (%)", placeholder: "Nhập tỷ lệ chiết khấu...", type: "number", isRequired: false, isVisible: true, isArchived: false },
+];
+
 const DEFAULT_STANDARD_FIELDS: Record<ModuleKey, StandardFieldConfig[]> = {
   students: [
     { key: "fullName", label: "Họ và tên", placeholder: "Nhập họ và tên...", type: "text", isRequired: true, isVisible: true, isArchived: false },
@@ -69,13 +76,8 @@ const DEFAULT_STANDARD_FIELDS: Record<ModuleKey, StandardFieldConfig[]> = {
     { key: "identifier", label: "Mã nhận diện / Số phòng", placeholder: "Ví dụ: P.102, MT-01, MC-02", type: "text", isRequired: true, isVisible: true, isArchived: false },
     { key: "capacity", label: "Sức chứa / Khả năng đáp ứng", placeholder: "Ví dụ: 30 người / 2 người / 1 bộ", type: "text", isRequired: true, isVisible: true, isArchived: false },
   ],
-  partners: [
-    { key: "name", label: "Tên đối tác / CTV", placeholder: "Nhập họ và tên...", type: "text", isRequired: true, isVisible: true, isArchived: false },
-    { key: "phone", label: "Số điện thoại", placeholder: "Nhập số điện thoại...", type: "phone", isRequired: true, isVisible: true, isArchived: false },
-    { key: "email", label: "Địa chỉ Email", placeholder: "Nhập địa chỉ email...", type: "email", isRequired: false, isVisible: true, isArchived: false },
-    { key: "commissionRate", label: "Tỷ lệ chiết khấu (%)", placeholder: "Nhập tỷ lệ chiết khấu...", type: "number", isRequired: false, isVisible: true, isArchived: false },
-  ],
-
+  partners: partnerFields,
+  "legal-partners": partnerFields,
 };
 
 /**

@@ -81,6 +81,7 @@ const baseMenuItems: MenuItem[] = [
   { label: "TRỢ LÝ KIẾN TRÚC", title: "Trợ lý kiến trúc", icon: Ruler, group: "operations" },
   { label: "BÁO GIÁ", title: "Báo giá", icon: FileTextIcon, group: "operations" },
   { label: "QUẢN LÝ Y TẾ", title: "Quản lý Hệ thống Y tế", icon: StethoscopeIcon, group: "operations" },
+  { label: "ĐỐI TÁC PHÁP LUẬT", title: "Đối tác pháp luật", icon: UsersThreeIcon, group: "tools" },
   { label: "VĂN BẢN PHÁP LUẬT", title: "Văn bản pháp luật", icon: Scale, group: "tools" },
   { label: "GÓI AI & LƯỢT SỬ DỤNG", title: "Gói AI & lượt sử dụng", icon: Sparkles, group: "subscription" },
   ...MARKETING_SUITE_MENU.map((item) => ({ ...item, group: "marketing" as const })),
@@ -228,7 +229,7 @@ export function getAvailableMenuItems(userProfile: UserProfile | null, hasPermis
     .map((item) => {
       const requiredPerms = MODULE_READ_PERMISSIONS[item.label];
       const isPartnerAdmin =
-        ["ĐỐI TÁC", "ĐỐI TÁC LAO ĐỘNG"].includes(item.label) &&
+        ["ĐỐI TÁC", "ĐỐI TÁC LAO ĐỘNG", "ĐỐI TÁC PHÁP LUẬT"].includes(item.label) &&
         (userProfile?.role === "admin" || userProfile?.role === "superadmin");
       const isLegalReferenceAdmin =
         item.label === "VĂN BẢN PHÁP LUẬT" &&

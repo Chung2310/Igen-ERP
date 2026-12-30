@@ -10,7 +10,7 @@ import {
 } from "./custom-field.util";
 
 test("exposes the exact supported module keys", () => {
-  assert.deepEqual(MODULE_KEYS, ["students", "courses", "batches", "exams", "resources", "partners"]);
+  assert.deepEqual(MODULE_KEYS, ["students", "courses", "batches", "exams", "resources", "partners", "legal-partners"]);
 });
 
 test("exposes the exact supported dynamic field types", () => {

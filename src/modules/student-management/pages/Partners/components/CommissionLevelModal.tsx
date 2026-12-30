@@ -2,12 +2,13 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from '../../../../../pages/Toast';
 import { useAuth } from '../../../../../context/AuthContext';
 import { useAdminCenters } from '../../../hooks/useAdminCenters';
-import { apiFetch } from '../../../lib/api';
+import { useContext } from "react";
+import { PartnerScope, usePartnerLabels } from "../partnerScope";
 import { ErpModal, ErpField, ErpInput, ErpSelect, ErpSubmitButton } from '../../../components/Erp/ErpUI';
 import { formatVND } from '../../../lib/utils';
 import { Loader2, Trash2, Milestone, Landmark, Pencil, X } from 'lucide-react';
 import { CommissionLevel } from '../../../types';
-import { useEntityLabel } from '../../../hooks/useEntityLabel';
+
 
 interface CommissionLevelModalProps {
   isOpen: boolean;
@@ -16,7 +17,8 @@ interface CommissionLevelModalProps {
 }
 
 export function CommissionLevelModal({ isOpen, onClose, selectedCenter }: CommissionLevelModalProps) {
-  const entityLabel = useEntityLabel();
+  const { request: apiFetch } = useContext(PartnerScope);
+  const entityLabel = usePartnerLabels();
   const { userProfile: user } = useAuth();
   const { centers } = useAdminCenters();
   const [levels, setLevels] = useState<CommissionLevel[]>([]);
@@ -248,7 +250,7 @@ export function CommissionLevelModal({ isOpen, onClose, selectedCenter }: Commis
               <div className="p-8 border border-dashed border-slate-200 rounded-2xl text-center text-slate-400 bg-white space-y-2">
                 <p className="text-xs font-bold text-slate-900">Chưa cấu hình cấp bậc riêng</p>
                 <p className="text-xs text-slate-500 leading-relaxed max-w-[240px] mx-auto font-normal">
-                  Hệ thống đang tự động áp dụng 3 cấp bậc mặc định (5%, 8%, 10%). Hãy tạo thêm cấp bậc tùy chỉnh của riêng trung tâm bạn ở cột bên trái!
+                  Hệ thống đang tự động áp dụng 3 cấp bậc mặc định (5%, 8%, 10%). Hãy tạo thêm cấp bậc tùy chỉnh của doanh nghiệp bạn ở cột bên trái!
                 </p>
               </div>
             ) : (

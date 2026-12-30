@@ -22,6 +22,7 @@ export const HEADER_MODULE_LABELS: Record<TabType, string> = {
   "ĐỐI SOÁT NHÀ MẠNG": "ĐỐI SOÁT NHÀ MẠNG",
   "MARKETING": "CRM",
   "KHO TRI THỨC": "CRM",
+  "ĐỐI TÁC PHÁP LUẬT": "PHÁP CHẾ",
   "VĂN BẢN PHÁP LUẬT": "PHÁP CHẾ",
   "TÍCH HỢP MARKETING": "CRM",
   "CHIẾN DỊCH NỘI DUNG": "PHÒNG MARKETING AI",

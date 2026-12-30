@@ -1,3 +1,4 @@
+import { LegalPartner } from "../../legal-partner/model";
 ﻿import { Types } from "mongoose";
 import type { FinanceBranchScope } from "../contracts";
 import { FinanceCashAccountModel as Account, FinanceCashVoucherModel as Voucher, FinanceCashReconciliationModel as Reconciliation, FinanceBankLineModel as BankLine, FinanceClosedPeriodModel as Period } from "../models/finance-treasury.model";
@@ -60,7 +61,11 @@ export const financeTreasuryService = {
       }
       await assertCashPeriodOpen(scope, occurredOn, session);
       for (const id of [accountId, destinationAccountId].filter(Boolean)) { const a = await Account.findOne({ ...scope, _id: id }).session(session); if (!a || a.openingOn > occurredOn) throw invalid("Quỹ không tồn tại hoặc giao dịch trước ngày số dư đầu kỳ."); }
-      if (debtId) { const debt = await FinanceDebtModel.findOne({ ...scope, _id: debtId }).session(session); if (!debt || debt.balance < amount || occurredOn < debt.occurredOn || kind !== (debt.direction === "payable" ? "payment" : "receipt")) throw invalid("Công nợ không phù hợp hoặc số tiền vượt dư nợ."); }
+      if (debtId) {
+        const debt = await FinanceDebtModel.findOne({ ...scope, _id: debtId }).session(session);
+        if (debt?.legalPartnerId && await Voucher.exists({ ...scope, debtId, status: "pending" }).session(session))
+          throw invalid("Đối tác đã có phiếu chi chờ duyệt trong Sổ quỹ.", 409);
+        if (!debt || debt.balance < amount || occurredOn < debt.occurredOn || kind !== (debt.direction === "payable" ? "payment" : "receipt")) throw invalid("Công nợ không phù hợp hoặc số tiền vượt dư nợ."); }
       return (await Voucher.create([{ ...scope, key, ...values, createdBy: actor }], { session }))[0];
     });
   },
@@ -83,6 +88,13 @@ export const financeTreasuryService = {
         if (v.debtId) {
           const debt = await FinanceDebtModel.findOneAndUpdate({ ...scope, _id: v.debtId, balance: { $gte: v.amount }, "payments.key": { $ne: v.key } }, { $inc: { balance: -v.amount, version: 1 }, $push: { payments: { key: v.key, amount: v.amount, at: new Date(`${v.occurredOn}T12:00:00+07:00`), reference: v.reference, actorId: actor } } }, { session, returnDocument: "after" });
           if (!debt) throw invalid("Công nợ đã được thanh toán hoặc số tiền vượt dư nợ.", 409);
+          if (debt.legalPartnerId) {
+            const payout = { id: String(v._id), amount: v.amount, date: v.occurredOn.split("-").reverse().join("/"),
+              method: account.kind === "cash" ? "Tiền mặt" : "Chuyển khoản", note: v.description };
+            const written = await LegalPartner.updateOne({ _id: debt.legalPartnerId, branchId: scope.branchId,
+              "payoutHistory.id": { $ne: payout.id } }, { $push: { payoutHistory: payout }, $inc: { __v: 1 } }, { session });
+            if (written.modifiedCount !== 1) throw conflict();
+          }
         }
         v.status = "posted";
       }

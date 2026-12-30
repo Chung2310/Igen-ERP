@@ -77,7 +77,7 @@ function createDependencies(fields: Field[] = [], storedValues: Field[] = []): {
       users: userModel as any,
       entityModels: {
         students: entityModel as any, courses: entityModel as any, batches: entityModel as any,
-        exams: entityModel as any, resources: entityModel as any, partners: entityModel as any,
+        exams: entityModel as any, resources: entityModel as any, partners: entityModel as any, "legal-partners": entityModel as any,
       },
     },
     fields,
