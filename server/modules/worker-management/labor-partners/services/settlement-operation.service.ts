@@ -4,6 +4,10 @@ import { LaborPartnerPayoutModel } from "../models/payout.model";
 import { LaborPartnerError, actorSnapshot, normalizeVnd, requiredObjectId, scopeQuery, type LaborPartnerScope } from "../contracts";
 import { runInTransaction } from "../../../../config/database";
 
+function duplicateCommission() {
+  return new LaborPartnerError("DUPLICATE_COMMISSION", "Hoa hồng đã được tính ở kỳ khác. Vui lòng kiểm tra lại trước khi duyệt.", 409);
+}
+
 export const LaborPartnerSettlementOperationService = {
   async createAdjustment(scope: LaborPartnerScope, sourceSettlementId: string, input: Record<string, unknown>, actor?: Record<string, unknown>) {
     const sourceId = requiredObjectId(sourceSettlementId); const amount = Number(input.amount); const periodAnchor = String(input.periodAnchor || "").trim(); const reason = String(input.reason || "").trim(); const idempotencyKey = String(input.idempotencyKey || "").trim();
@@ -49,9 +53,43 @@ export const LaborPartnerSettlementOperationService = {
     if (!Number.isInteger(version) || version < 1) throw new LaborPartnerError("SETTLEMENT_STALE_VERSION", "Thiếu phiên bản đối soát để duyệt.", 409);
     let settlement: any;
     await runInTransaction(async (session) => {
-      const query = (LaborPartnerSettlementModel as any).findOneAndUpdate({ _id: id, ...scopeQuery(scope), status: "calculated", version }, { $set: { status: "approved", approvedBy: actorSnapshot(actor), approvedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: 'after' });
-      if (session) query.session(session);
-      settlement = await query;
+      const filter = { _id: id, ...scopeQuery(scope), status: "calculated", version };
+      const current = await (LaborPartnerSettlementModel as any).findOne(filter).session(session ?? null).lean();
+      if (!current) throw new LaborPartnerError("SETTLEMENT_STALE_VERSION", "Kỳ đối soát đã thay đổi hoặc chưa sẵn sàng duyệt. Vui lòng tải lại.", 409);
+      const lines: Array<{ lineKey: string; workerId: unknown; scheme: string; officialMilestone: number }> =
+        await (LaborPartnerCommissionLineModel as any).find({ settlementId: id, status: "draft", scheme: { $ne: "adjustment" } })
+        .select("lineKey workerId scheme officialMilestone").session(session ?? null).lean();
+      const keys = lines.map(line => line.lineKey);
+      if (keys.length) {
+        // Previously approved settlements predate the unique approval keys.
+        const samePeriod = await (LaborPartnerSettlementModel as any).distinct("_id", {
+          companyCode: scope.companyCode, partnerId: current.partnerId, periodStart: current.periodStart,
+          status: { $in: ["approved", "partially_paid", "paid"] },
+        }).session(session ?? null);
+        const prior = await (LaborPartnerCommissionLineModel as any).find({
+          partnerId: current.partnerId, status: "approved",
+          $or: [{ lineKey: { $in: keys } }, { settlementId: { $in: samePeriod }, scheme: "official_monthly" }],
+        }).select("lineKey workerId officialMilestone").session(session ?? null).lean();
+        const previous = new Set<string>();
+        for (const line of prior) {
+          previous.add(line.lineKey);
+          previous.add(`worker:${current.partnerId}:${current.periodStart}:${line.workerId}:${line.officialMilestone}`);
+        }
+        const milestones = lines.filter(line => line.scheme === "official_monthly")
+          .map(line => `worker:${current.partnerId}:${current.periodStart}:${line.workerId}:${line.officialMilestone}`);
+        if (new Set(milestones).size !== milestones.length) throw duplicateCommission();
+        keys.push(...milestones);
+        if (keys.some(key => previous.has(key))) throw duplicateCommission();
+      }
+      try {
+        settlement = await (LaborPartnerSettlementModel as any).findOneAndUpdate(filter, {
+          $set: { status: "approved", approvedBy: actorSnapshot(actor), approvedAt: new Date(), ...(keys.length ? { approvedLineKeys: keys } : {}) },
+          $inc: { version: 1 },
+        }, { returnDocument: "after", session });
+      } catch (error) {
+        if ((error as { code?: number }).code === 11000) throw duplicateCommission();
+        throw error;
+      }
       if (!settlement) throw new LaborPartnerError("SETTLEMENT_STALE_VERSION", "Kỳ đối soát đã thay đổi hoặc chưa sẵn sàng duyệt. Vui lòng tải lại.", 409);
       const linesQuery = (LaborPartnerCommissionLineModel as any).updateMany({ settlementId: id, status: "draft" }, { $set: { status: "approved" } });
       if (session) linesQuery.session(session);
