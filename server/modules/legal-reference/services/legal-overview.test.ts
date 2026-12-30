@@ -19,7 +19,8 @@ const topics = [
 beforeEach(()=>vi.clearAllMocks());
 describe("legal overview",()=>{
   it("routes latest, year-specific and comparative requests without hijacking references",()=>{
-    expect(researchRequest(query,asOf)).toEqual(request);
+    expect(researchRequest(query,asOf)).toEqual({dates:["2026-10-08"],mode:"asOf",intents:["tổng hợp","cập nhật"]});
+    expect(researchRequest("Luật lao động có gì mới 2026",asOf)).toEqual(request);
     expect(researchRequest("Luật lao động ban hành năm 2026",asOf)).toMatchObject({mode:"issued"});
     expect(researchRequest("Luật lao động có hiệu lực năm 2026",asOf)).toMatchObject({mode:"effective"});
     expect(researchRequest("So sánh quy định năm 2023 và 2025",asOf)).toMatchObject({dates:["2025-12-31","2023-12-31"]});
@@ -61,6 +62,14 @@ describe("legal overview",()=>{
     expect(result.evidence).toHaveLength(0);
     expect(result.missing).toHaveLength(4);
     expect(model).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters budget, restructuring and overseas employment from a general labor code lookup",async()=>{
+    model.mockResolvedValueOnce({text:JSON.stringify({topics,intents:["so sánh"]})}).mockResolvedValueOnce({text:'{"missing":[]}'});
+    const rows = ["Quy định Hệ thống Mục lục ngân sách nhà nước","Chế độ đối với cán bộ và người lao động trong sắp xếp tổ chức","Luật Người lao động Việt Nam đi làm việc ở nước ngoài theo hợp đồng","Bộ Luật lao động số 45/2019/QH14","Nghị định hướng dẫn Bộ luật Lao động"].map(title=>({...sample,title,sourceUrl:title,field:"Lao động"}));
+    const result=await research(query,{mode:"asOf",dates:["2026-12-30"],intents:["tổng hợp","cập nhật"]},async()=>rows,vi.fn());
+    expect(result.evidence.map(r=>r.title)).toEqual(rows.slice(3).map(r=>r.title));
+    expect(result.intents).not.toContain("so sánh");
   });
 
   it("records only stages on the correct active turn",async()=>{

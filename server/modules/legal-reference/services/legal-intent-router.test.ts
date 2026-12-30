@@ -273,7 +273,7 @@ it("researches a yearly overview with original filters, two dates and reviewed s
     .mockResolvedValueOnce({text:'{"missing":[]}'})
     .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
     .mockResolvedValueOnce(review(["supported"]));
-  const result=await answer("Luật cư trú mới nhất 2026");
+  const result=await answer("Luật cư trú có gì mới 2026");
   expect(lookup.mock.calls.map(args=>args.slice(0,3))).toEqual([asOf,"2025-12-31"].map(day=>[phrase,new Date(day),filters]));
   expect(result.answer).toContain("Đăng ký tạm trú [1]");
   expect(result.answer).toContain("31/12/2025");

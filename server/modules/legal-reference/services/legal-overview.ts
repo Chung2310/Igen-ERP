@@ -37,7 +37,7 @@ export function researchRequest(query: string, asOf: Date): Omit<Plan,"topics"> 
   if (/\b(?:rui ro|vi pham|xu phat)\b/.test(text)) intents.push("rủi ro");
   if (year > current.slice(0,4)) return {question:"Năm bạn hỏi sau ngày tra cứu. Bạn muốn xem quy định đã công bố đến ngày tra cứu hay chọn mốc khác?"};
   const dates = [year === current.slice(0,4) ? current : year + "-12-31"];
-  if (years.length === 2 || mode === "asOf" && (latest.test(text) || years.length && compare.test(text))) {
+  if (years.length === 2 || mode === "asOf" && (/\b(?:co gi moi|diem moi|thay doi|sua doi)\b/.test(text) || years.length && compare.test(text))) {
     dates.push((years.length === 2 ? years[0] : String(Number(year)-1)) + "-12-31");
   }
   if (dates.length > 1 || compare.test(text)) intents.push("so sánh");
@@ -66,7 +66,7 @@ async function planTopics(query: string, intents: string[]) {
   const raw = await ask('Phân tách mọi ý hỏi, kể cả các lĩnh vực liên quan trực tiếp. Phân loại các ý định bổ sung trong danh sách thủ tục, rủi ro, nhiều lĩnh vực, so sánh, cập nhật. Trả JSON {"intents":["thủ tục"],"topics":[{"label":"chủ đề","search":"cụm từ pháp lý","alternative":"cách tra khác"}]}. Tối đa 5 chủ đề. Dùng tiếng Việt, chỉ chữ và khoảng trắng, giữ lĩnh vực ở mỗi cụm. Không tên riêng, số hiệu hoặc ngày. Với tổng quan gồm văn bản gốc, thay đổi và hướng dẫn.', {query,intents});
   const topics: Topic[] = [];
   if (raw && typeof raw === "object" && "intents" in raw && Array.isArray(raw.intents)) {
-    for (const name of ["thủ tục","rủi ro","nhiều lĩnh vực","so sánh","cập nhật"]) {
+    for (const name of ["thủ tục","rủi ro","nhiều lĩnh vực","cập nhật"]) {
       if (raw.intents.includes(name) && !intents.includes(name)) intents.push(name);
     }
   }
@@ -102,9 +102,12 @@ function fieldGuard(query: string) {
   const field = text.match(/\bluat (?:ve )?(.+?)(?= (?:moi nhat|hien hanh|cap nhat|co gi moi|nam|ban hanh|co hieu luc|ap dung|20\d\d)\b|$)/)?.[1];
   if (!field || field.split(" ").length > 5 || /\b(?:quy dinh|lien quan|thu tuc|the nao|gi|nao)\b/.test(field)) return;
   return (row: Row) => {
-    const title = normalizeLegal(row.title + " " + (row.field || ""));
-    return (" " + title + " ").includes(" " + field + " ")
-      || field === "lao dong" && /\b(?:tien luong|luong toi thieu|viec lam|cong doan)\b/.test(title);
+    const title = normalizeLegal(row.title);
+    if (field === "lao dong") {
+      // A field tag or incidental reference to employees is insufficient.
+      return /\b(?:luat lao dong|phap luat ve lao dong|quan he lao dong|hop dong lao dong|ky luat lao dong|thoi gio lam viec|luong toi thieu)\b/.test(title);
+    }
+    return (" " + title + " ").includes(" " + field + " ");
   };
 }
 
@@ -173,7 +176,9 @@ export async function research<T extends Row>(
     "Nếu chỉ có các điều đã rà soát của văn bản hết hiệu lực một phần, nêu rõ giới hạn. Không coi một vài điều là toàn văn hay tự xác nhận không có thay đổi.",
     "Phân biệt ngày ban hành, hiệu lực văn bản và thời điểm áp dụng điều khoản. Đối chiếu cùng tiêu chí theo từng mốc có nguồn. Thiếu căn cứ ở một mốc thì nói rõ và không suy ra thay đổi từ việc thiếu nguồn. Phân biệt văn bản gốc, sửa đổi, thay thế và hướng dẫn.",
     "Mỗi mốc tra cứu chỉ dùng nguồn có researchDates tương ứng. Nếu không đủ nguồn so sánh thì nêu giới hạn, không suy đoán. Không xem ngày tra cứu là ngày hiệu lực.",
+    ...(request.dates.length === 1 && namedLaw ? ["Nêu tên và số hiệu luật gốc trước nếu có căn cứ. Tóm tắt các nội dung đã xác minh. Không tự so sánh với năm trước hoặc coi năm tra cứu là năm ban hành."] : []),
     "Mỗi ý một câu ngắn có mã trích dẫn ngay trước dấu chấm. Không cần viết lại mốc tra cứu hay tên kho. Nêu phần chưa xác minh được.",
   ];
-  return {evidence,topics:topics.map(t=>t.label),tasks,missing,intents};
+  const primaryUrls = new Set(groups.filter(g=>g.topic === direct).flatMap(g=>g.rows.map(row=>row.sourceUrl)));
+  return {primaryUrls,evidence,topics:topics.map(t=>t.label),tasks,missing,intents};
 }

@@ -51,7 +51,10 @@ async function ask(authority=""){
 
 it("looks up the named code even when AI phrases miss, with only reviewed articles and live permissions",async()=>{
   const data=await ask();
-  expect(data.sources).toMatchObject([{symbol:"45/2019/QH14",article:"Điều 105",sourceUrl,researchDates:["2026-12-30","2025-12-31"]}]);
+  expect(data.sources).toMatchObject([{symbol:"45/2019/QH14",article:"Điều 105",sourceUrl,researchDates:["2026-12-30"]}]);
+  expect(data.answer).toContain("Bộ luật Lao động số 45/2019/QH14 [1]");
+  expect(data.answer).toContain("Đoạn kiểm thử Điều 105");
+  expect(data.answer).not.toContain("2025");
   expect(data.answer).toContain("hết hiệu lực một phần");
   expect(legalAnswerReply(data).reply).toContain("45/2019/QH14");
   expect(data.answer).not.toContain("[99]");
