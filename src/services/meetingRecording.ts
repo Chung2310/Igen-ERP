@@ -9,7 +9,16 @@ export function pendingMeeting(account: string): Reference | undefined {
   } catch { /* Storage can be disabled. */ }
 }
 class MissingMeeting extends Error {}
-export type LiveMeeting = Reference & { title: string; notes: string; seconds: number; bytes: number; paused: boolean };
+export class MeetingRateLimit extends Error {
+  readonly until: number;
+  constructor(value: string | null) {
+    super("Máy chủ đang giới hạn đồng bộ. Hệ thống sẽ tự thử lại.");
+    const now = Date.now();
+    const until = !value ? NaN : /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+    this.until = Number.isFinite(until) && until > now ? until : now + 30_000;
+  }
+}
+export type LiveMeeting = Reference & { title: string; notes: string; seconds: number; bytes: number; paused: boolean; pendingUploads?: number };
 export type MeetingResult = {
   id: string; status: "recording" | "processing" | "queued" | "completed" | "failed";
   title: string; notes: string; transcript?: string; summary?: string; error?: string;
@@ -32,6 +41,7 @@ async function api<T>(suffix: string, body?: object, keepalive = false): Promise
     body: form ? body : JSON.stringify(body), keepalive, signal: AbortSignal.timeout(20_000),
   });
   if (response.status === 404) throw new MissingMeeting("Không còn bản ghi cuộc họp này.");
+  if (response.status === 429) throw new MeetingRateLimit(response.headers.get("Retry-After"));
   const result = await response.json();
   if (!response.ok || !result.success) throw new Error(result.message || "Không lưu được bản ghi cuộc họp.");
   return result.data;
@@ -59,10 +69,12 @@ type Events = {
   take: (state: LiveMeeting) => Promise<void>;
   remote: (state: LiveMeeting) => void;
   command: (command: Command, edit?: Partial<Pick<LiveMeeting, "notes" | "title">>) => void;
-  waiting: (scope: string) => void;
+  waiting: (scope: string, id: string) => void;
+  progress?: (result: MeetingResult) => void;
   result: (scope: string, result: MeetingResult) => void;
   cancel: () => void;
   warning: (message: string) => void;
+  pendingUploads: (count: number) => void;
 };
 
 // Only a live tab that heard the recorder can inherit the microphone. A saved
@@ -83,8 +95,15 @@ export class MeetingRelay {
   private buffer = new Blob();
   private bufferedSince = 0;
   private backupUnavailable = false;
+  private finishing = false;
+  private nextRetry = 0;
+  private limitedUntil = 0;
+  private nextUpload = 0;
+  private retryDelay = 2000;
+  private syncing = false;
   private sending = new Set<Promise<void>>();
-  private failed = new Map<string, { segment: string; seq: number; blob: Blob }>();
+  private unconfirmed = new Set<string>();
+  private failed = new Map<string, { part: AudioPart; saved: Promise<void> }>();
   state?: LiveMeeting;
   get leader() { return Boolean(this.held); }
 
@@ -101,6 +120,7 @@ export class MeetingRelay {
     if (ref) this.watch(ref);
     window.addEventListener("pagehide", this.leave);
     window.addEventListener("pageshow", this.show);
+    window.addEventListener("online", this.online);
   }
 
   private read(): Reference | undefined {
@@ -131,14 +151,13 @@ export class MeetingRelay {
         // Another tab can finish normally just before the lock passes to us.
         const row = await this.update("heartbeat").catch(error => {
           if (navigator.onLine !== false) throw error;
-          this.events.warning("Đang ghi trên máy. Âm thanh sẽ được gửi khi có mạng.");
           return { status: "recording" };
         });
         if (this.closed || this.state?.id !== id) { this.release(); return; }
         if (row.status !== "recording") { this.watch(state); this.release(); return; }
         // No other tab holds the recorder lock. Snapshot the previous tab's
         // pending parts before the new recorder starts writing its own segment.
-        void this.recover(id, false).catch(() => { /* Recheck once the recording is sealed. */ });
+        void this.restoreQueue(id);
         if (!this.closed) await this.events.take(state);
       });
     });
@@ -157,6 +176,12 @@ export class MeetingRelay {
     }
   }
   private release() {
+    this.unconfirmed.clear();
+    this.finishing = false;
+    this.syncing = false;
+    this.nextRetry = 0;
+    this.nextUpload = 0;
+    this.retryDelay = 2000;
     this.held?.();
     this.held = undefined;
     this.state = undefined;
@@ -190,13 +215,52 @@ export class MeetingRelay {
     if (!this.leader || !this.state) return;
     Object.assign(this.state, values);
     this.send({ kind: "live", state: this.state });
-    if (Date.now() - this.lastBeat >= 20_000) {
-      this.lastBeat = Date.now();
+    // MediaRecorder also calls this from dataavailable when background timers
+    // are throttled. Switching tabs never pauses recording or retries.
+    if (Date.now() - this.lastBeat >= 20_000) void this.sync();
+    else this.retryChunks();
+  }
+  private online = () => {
+    if (this.leader && this.state) void this.sync();
+  };
+  private async sync() {
+    if (!this.state || this.finishing || this.syncing || navigator.onLine === false || this.limitedUntil > Date.now()) return;
+    const state = this.state;
+    this.syncing = true;
+    this.lastBeat = Date.now();
+    try {
+      let result = await this.update("heartbeat");
+      if (this.state !== state || this.finishing) return;
+      if (result.status !== "recording") {
+        // The server may have timed out while this tab kept recording offline.
+        result = await this.update("resume");
+        if (this.state !== state || this.finishing) return;
+        if (result.status !== "recording") return;
+      }
+      this.nextRetry = 0;
       this.retryChunks();
-      void this.update("heartbeat").then(result => {
-        if (result.status !== "recording" && result.id === this.state?.id) this.events.command("finish");
-      }).catch(() => this.events.warning("Mất kết nối máy chủ. Hãy giữ tab ghi âm mở."));
+    } catch (error) {
+      this.noteLimit(error);
+    } finally {
+      if (this.state === state) this.syncing = false;
     }
+  }
+  private noteLimit(error: unknown) {
+    if (error instanceof MeetingRateLimit) this.limitedUntil = Math.max(this.limitedUntil, error.until);
+  }
+  private markPending(key: string, pending: boolean) {
+    if (!this.state || this.closed) return;
+    if (pending) this.unconfirmed.add(key);
+    else this.unconfirmed.delete(key);
+    this.publishPending();
+  }
+  private publishPending() {
+    if (!this.state || this.closed) return;
+    const count = this.unconfirmed.size;
+    if ((this.state.pendingUploads ?? 0) === count) return;
+    this.state.pendingUploads = count;
+    this.events.pendingUploads(count);
+    this.send({ kind: "live", state: this.state });
   }
   command(command: Command, edit?: Partial<Pick<LiveMeeting, "notes" | "title">>) {
     if (this.state) this.send({ kind: "command", id: this.state.id, command, edit });
@@ -216,7 +280,7 @@ export class MeetingRelay {
     }
     this.buffer = data.slice(offset);
     if (!this.buffer.size) return;
-    if (!this.sequence || Date.now() - this.bufferedSince >= 2500) this.flush();
+    if (!this.sequence || Date.now() - this.bufferedSince >= 7000) this.flush();
     else void this.backup({ account: this.account, id: this.state.id, segment: this.segment, seq: this.sequence, blob: this.buffer });
   }
   private async backup(part: AudioPart) {
@@ -235,23 +299,59 @@ export class MeetingRelay {
   }
   private upload(seq: number, blob: Blob, segment = this.segment) {
     const id = this.state!.id;
-    const key = segment + ":" + seq;
     const part = { account: this.account, id, segment, seq, blob };
     // Start the durable write and the keepalive request together. Waiting for
     // IndexedDB first would prevent pagehide from sending the final buffer.
     const saved = this.backup(part);
+    if (navigator.onLine === false || this.sending.size >= 3 || Math.max(this.limitedUntil, this.nextRetry) > Date.now()) {
+      const key = segment + ":" + seq;
+      this.failed.set(key, { part, saved });
+      this.markPending(key, true);
+      return;
+    }
+    this.sendAudio(part, saved);
+  }
+  private sendAudio(part: AudioPart, saved: Promise<void>) {
+    const { id, segment, seq } = part;
+    const key = segment + ":" + seq;
     const task = sendPart(part, this.sending.size === 0).then(async result => {
       if (!result.saved) throw new Error("Chưa lưu được âm thanh.");
+      // A retry leaves the queue before the server acknowledges it. Count
+      // the segment until its own acknowledgement, even with concurrent sends.
+      if (this.state?.id === id) {
+        this.markPending(key, false);
+        if (!this.unconfirmed.size) this.retryDelay = 2000;
+      }
       await saved;
       await meetingAudioBackup.put({ ...part, synced: true }).catch(() => {});
-      this.failed.delete(key);
-      if (!this.failed.size && !this.backupUnavailable && this.state?.id === id) this.events.warning("");
-    }).catch(() => {
+    }).catch((error) => {
       if (this.state?.id !== id) return;
-      this.failed.set(key, { segment, seq, blob });
-      this.events.warning("Chưa đồng bộ hết âm thanh. Hãy giữ tab ghi âm mở để thử lại.");
-    }).finally(() => this.sending.delete(task));
+      this.noteLimit(error);
+      this.failed.set(key, { part, saved });
+      this.nextRetry = Date.now() + this.retryDelay;
+      this.retryDelay = Math.min(20_000, this.retryDelay * 2);
+      this.markPending(key, true);
+    }).finally(() => {
+      this.sending.delete(task);
+      if (this.state?.id === id && !this.finishing) this.retryChunks();
+    });
     this.sending.add(task);
+  }
+  private async restoreQueue(id: string) {
+    try {
+      const parts = await meetingAudioBackup.parts(this.account, id);
+      if (this.closed || this.finishing || this.state?.id !== id || !this.leader) return;
+      for (const part of parts) {
+        if (part.synced || part.segment === this.segment) continue;
+        const key = part.segment + ":" + part.seq;
+        this.failed.set(key, { part, saved: Promise.resolve() });
+        this.unconfirmed.add(key);
+      }
+      this.publishPending();
+      this.retryChunks();
+    } catch {
+      if (!this.closed && this.state?.id === id) this.events.warning("Chưa đọc được bản lưu trên máy. Hệ thống sẽ kiểm tra lại khi kết thúc.");
+    }
   }
   private async recover(id: string, sealed = true) {
     const pending = await meetingAudioBackup.parts(this.account, id).catch(() => {
@@ -262,6 +362,8 @@ export class MeetingRelay {
     for (const part of pending) {
       if (this.closed) break;
       if (part.synced) continue;
+      await this.waitForUpload();
+      if (this.closed) break;
       const result = await sendPart(part, false, sealed);
       if (!result.saved) throw new Error("Chưa lưu được âm thanh.");
       if (result.added) added = true;
@@ -269,34 +371,52 @@ export class MeetingRelay {
     }
     return added;
   }
+  private async waitForUpload() {
+    const delay = this.nextUpload - Date.now();
+    if (delay > 0) await new Promise(resolve => window.setTimeout(resolve, delay));
+    this.nextUpload = Date.now() + 500;
+  }
   private retryChunks() {
-    for (const [key, { segment, seq, blob }] of this.failed) {
+    if (!this.leader || this.closed || navigator.onLine === false || Math.max(this.limitedUntil, this.nextRetry, this.nextUpload) > Date.now()) return;
+    for (const [key, { part, saved }] of this.failed) {
+      if (this.sending.size >= 3) break;
       this.failed.delete(key);
-      this.upload(seq, blob, segment);
+      this.nextUpload = Date.now() + 500;
+      this.sendAudio(part, saved);
+      break;
     }
   }
   private leave = () => {
     if (this.leader && this.state) {
       this.flush();
-      void this.update("leave").catch(() => {});
+      if (Date.now() >= this.limitedUntil) void this.update("leave").catch(() => {});
     }
   };
   private show = (event: PageTransitionEvent) => {
     if (event.persisted) this.send({ kind: "hello" });
   };
   async finish(cancelled = false) {
-    if (!this.state || !this.leader) return;
+    if (!this.state || !this.leader || this.finishing) return;
+    this.finishing = true;
     const { id, scope } = this.state;
     if (cancelled) this.buffer = new Blob();
     if (!cancelled) {
       this.flush();
       await Promise.all(this.sending);
-      this.retryChunks();
-      await Promise.all(this.sending);
+      this.nextRetry = 0;
+      while (!this.closed && this.failed.size && navigator.onLine !== false && !this.nextRetry && Date.now() >= this.limitedUntil) {
+        const delay = this.nextUpload - Date.now();
+        if (delay > 0) await new Promise(resolve => window.setTimeout(resolve, delay));
+        this.retryChunks();
+        await Promise.all(this.sending);
+      }
+      await Promise.all([...this.failed.values()].map(item => item.saved));
     }
+    if (this.closed) return;
     try {
-      await this.update(cancelled ? "cancel" : "finish");
-    } catch {
+      if (cancelled || Date.now() >= this.limitedUntil) await this.update(cancelled ? "cancel" : "finish");
+    } catch (error) {
+      this.noteLimit(error);
       if (!this.closed) this.events.warning("Không kết nối được máy chủ. Đang kiểm tra bản ghi đã lưu.");
     }
     if (this.closed) return;
@@ -326,20 +446,33 @@ export class MeetingRelay {
   private watch(ref: Reference) {
     this.stopWatching();
     this.polling = ref.id;
-    this.events.waiting(ref.scope);
+    this.events.waiting(ref.scope, ref.id);
     let checkedBackup = false;
+    let retrying = false;
     const poll = async () => {
+      if (this.closed || this.polling !== ref.id) return;
+      if (Date.now() < this.limitedUntil) {
+        this.pollTimer = window.setTimeout(poll, this.limitedUntil - Date.now());
+        return;
+      }
       try {
         const result = await api<MeetingResult>("/" + ref.id);
         if (this.closed || this.polling !== ref.id) return;
+        if (retrying) {
+          this.events.warning("");
+          retrying = false;
+        }
+        if (result.status === "processing" || result.status === "queued") this.events.progress?.(result);
         if (!checkedBackup && result.status === "recording" && navigator.locks) {
-          checkedBackup = true;
           await navigator.locks.request(this.key, { ifAvailable: true }, async lock => {
             if (!lock || this.closed || this.polling !== ref.id) return;
             // The browser was reopened before the server's idle deadline.
             // Restore pending audio without reopening the microphone.
             await this.recover(ref.id, false);
+            if (this.closed || this.polling !== ref.id) return;
             await api("/" + ref.id, { action: "leave", signalAt: Date.now(), title: result.title, notes: result.notes });
+            // A busy recorder lock or a rejected upload must leave recovery pending.
+            checkedBackup = true;
           });
         }
         if (result.status === "completed" || result.status === "failed") {
@@ -368,10 +501,14 @@ export class MeetingRelay {
           this.stopWatching();
           if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
           this.events.cancel();
-          this.events.warning("Không tìm thấy bản ghi trên máy chủ. Mở Lịch sử để kiểm tra bản lưu trên máy.");
+          this.events.warning("Không tìm thấy bản ghi trên máy chủ. Mở Lịch sử để kiểm tra biên bản đã lưu.");
           return;
         }
-        this.events.warning("Chưa tải được kết quả cuộc họp. Đang thử lại.");
+        this.noteLimit(error);
+        retrying = true;
+        this.events.warning(error instanceof MeetingRateLimit
+          ? "Máy chủ đang giới hạn yêu cầu. Hệ thống sẽ tự thử lại."
+          : "Chưa tải được kết quả cuộc họp. Đang thử lại.");
       }
       if (!this.closed && this.polling === ref.id) this.pollTimer = window.setTimeout(poll, 4000);
     };
@@ -385,5 +522,6 @@ export class MeetingRelay {
     this.channel?.close();
     window.removeEventListener("pagehide", this.leave);
     window.removeEventListener("pageshow", this.show);
+    window.removeEventListener("online", this.online);
   }
 }

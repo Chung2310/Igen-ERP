@@ -2,6 +2,7 @@ import { meetingAudioLimit } from "../../src/shared/meeting-audio-limits";
 import { randomUUID } from "node:crypto";
 import { model, Schema } from "mongoose";
 import { createMeetingMinutes } from "../../src/shared/meeting-minutes";
+import { unclearMeetingSpeech } from "../../src/shared/meeting-transcript";
 import { DEFAULT_ASSISTANT_CHAT_MODEL } from "../../src/shared/assistant-chat-models";
 import { withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { openrouterChat } from "../service/openrouter.service";
@@ -24,6 +25,7 @@ const schema = new Schema({
   bytes: { type: Number, default: 0 },
   due: { type: Date, required: true },
   signalAt: Number,
+  finished: Boolean,
   lease: String,
   transcript: String, summary: String, error: String,
   segments: [String],
@@ -100,7 +102,19 @@ export async function updateMeeting(owner: Owner, id: string, action: string, ti
     if ((await Recording.deleteOne(match)).deletedCount) await Chunk.deleteMany({ recording: id });
     return { cancelled: true };
   }
-  if (action === "retry") {
+  if (action === "resume") {
+    // Only a still-running recorder can reclaim an idle session. Invalidate
+    // the old worker's lease so its partial minutes cannot replace new audio.
+    if (!signalAt) throw new AssistantError("Thiếu thời điểm tiếp tục ghi âm.");
+    await Recording.updateOne({
+      ...owner, _id: id, finished: { $ne: true }, expires: { $gt: new Date() },
+      status: { $in: ["processing", "completed", "failed", "queued"] },
+      $or: [{ signalAt: { $exists: false } }, { signalAt: { $lt: signalAt } }],
+    }, {
+      $set: { status: "recording", title, notes, signalAt, due: new Date(Date.now() + idleMs) },
+      $unset: { lease: 1, transcript: 1, summary: 1, error: 1 },
+    });
+  } else if (action === "retry") {
     await Recording.updateOne({ ...owner, _id: id, status: "failed", bytes: { $gt: 0 } }, {
       $set: { status: "queued", due: new Date(), error: "" },
     });
@@ -109,7 +123,7 @@ export async function updateMeeting(owner: Owner, id: string, action: string, ti
     // Compare only signals from this browser, never use its clock for the deadline.
     const order = signalAt && action !== "finish" ? { $or: [{ signalAt: { $exists: false } }, { signalAt: { $lte: signalAt } }] } : {};
     await Recording.updateOne({ ...match, ...order }, { $set: {
-      title, notes, ...(signalAt ? { signalAt } : {}), due: new Date(Date.now() + delay), ...(action === "finish" ? { status: "queued" } : {}),
+      title, notes, ...(signalAt ? { signalAt } : {}), due: new Date(Date.now() + delay), ...(action === "finish" ? { status: "queued", finished: true } : {}),
     } });
   }
   return meetingStatus(owner, id);
@@ -150,11 +164,16 @@ export async function processDueMeeting(now = new Date()) {
       const texts: string[] = [];
       for (const segment of [...row.segments].sort()) {
         const buffer = await segmentAudio(row._id, segment);
-        const text = await transcribeAudioToText({ ...owner, fileName: "cuoc-hop-" + segment, buffer });
-        texts.push(text);
+        const text = await transcribeAudioToText({ ...owner, fileName: "cuoc-hop-" + segment, buffer, meeting: true });
+        if (text.trim()) texts.push(text);
+      }
+      if (!texts.length) {
+        await Recording.updateOne(match, { $set: { status: "failed", error: "Không phát hiện lời nói." } });
+        return true;
       }
       transcript = texts.join("\n");
-      await Recording.updateOne(match, { $set: { transcript } });
+      const saved = await Recording.updateOne(match, { $set: { transcript } });
+      if (!saved.matchedCount) return true;
       await saveMeetingTranscript({ ...owner, id: row._id, createdAt: row.createdAt, text: transcript })
         .catch(() => console.warn("[meeting] Không lưu được bản sao bản chép lời vào iGen Drive."));
     }
@@ -168,8 +187,10 @@ export async function processDueMeeting(now = new Date()) {
         return { reply: text };
       }));
     await Recording.updateOne(match, { $set: { status: "completed", summary, error: "" } });
-  } catch {
-    await Recording.updateOne(match, { $set: { status: "failed", error: "Chưa tạo được biên bản. Bạn có thể tải bản ghi hoặc thử lại." } });
+  } catch (cause) {
+    const error = cause instanceof Error && cause.message === unclearMeetingSpeech
+      ? unclearMeetingSpeech : "Chưa tạo được biên bản. Vui lòng thử lại.";
+    await Recording.updateOne(match, { $set: { status: "failed", error } });
   } finally { clearInterval(renew); }
   return true;
 }

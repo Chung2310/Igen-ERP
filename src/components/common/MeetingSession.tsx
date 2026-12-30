@@ -1,5 +1,6 @@
 import { maxRecordingSeconds, recordingLimitLabel, recordingSizeLabel, meetingAudioLimit, recordingStopReason, recordingStopBytes, recordingWarningBytes, recordingWarningSeconds } from "../../shared/meeting-audio-limits";
 import { createMeetingMinutes } from "../../shared/meeting-minutes";
+import { unclearMeetingSpeech } from "../../shared/meeting-transcript";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
 import { MeetingRelay, pendingMeeting, type LiveMeeting, type MeetingResult } from "../../services/meetingRecording";
 import { meetingAudioBackup } from "../../services/meetingAudioBackup";
@@ -70,7 +71,9 @@ function useSession(account?: string) {
   const [busy, setBusy] = useState(Boolean(scope));
   const [summarizing, setSummarizing] = useState(false);
   const [error, setError] = useState("");
+  const [pendingUploads, setPendingUploads] = useState(0);
   const [selected, setSelected] = useState<Meeting | null>(null);
+  const [processing, setProcessing] = useState<{ id: string; entry?: Meeting } | null>(null);
   const [notice, setNotice] = useState(false);
   const [bytes, setBytes] = useState(0);
   const stopReason = recordingStopReason(seconds, bytes);
@@ -84,6 +87,8 @@ function useSession(account?: string) {
   const active = Boolean(starting || recording || remote || busy || summarizing || failedAudio);
 
   function applyState(state: LiveMeeting) {
+    setProcessing(null);
+    setPendingUploads(state.pendingUploads ?? 0);
     setScope(state.scope);
     setSeconds(state.seconds);
     setPaused(state.paused);
@@ -99,6 +104,7 @@ function useSession(account?: string) {
   useEffect(() => {
     alive.current = true;
     if (account) relay.current = new MeetingRelay(account, {
+      pendingUploads: setPendingUploads,
       take: async state => {
         applyState(state);
         setRemote(false);
@@ -114,8 +120,10 @@ function useSession(account?: string) {
           relay.current?.broadcast(draft.current);
         } else finish(action === "cancel");
       },
-      cancel: () => { setRemote(false); setStarting(false); setBusy(false); setNotice(false); setError(""); },
-      waiting: owner => {
+      cancel: () => { setProcessing(null); setPendingUploads(0); setRemote(false); setStarting(false); setBusy(false); setNotice(false); setError(""); },
+      waiting: (owner, id) => {
+        setProcessing({ id });
+        setPendingUploads(0);
         setRemote(false);
         setStarting(false);
         setBusy(true);
@@ -124,7 +132,9 @@ function useSession(account?: string) {
         setNotice(true);
         setError("");
       },
+      progress: result => setProcessing({ id: result.id, entry: meetingFromResult(result) }),
       result: (owner, result) => {
+        setProcessing(null);
         setScope(owner);
         setBusy(false);
         setNotice(true);
@@ -176,8 +186,9 @@ function useSession(account?: string) {
       const { assistantAgentService } = await import("../../services/assistantAgentService");
       const summary = await createMeetingMinutes(entry.transcript, entry.notes, assistantAgentService.chat);
       if (alive.current) save(owner, { ...entry, summary });
-    } catch {
-      setError("Chưa tạo được biên bản tự động. Bạn có thể thử lại từ bản chép lời.");
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message === unclearMeetingSpeech
+        ? unclearMeetingSpeech : "Chưa tạo được biên bản tự động. Bạn có thể thử lại từ bản chép lời.");
     } finally {
       setSummarizing(false);
       setNotice(true);
@@ -193,7 +204,7 @@ function useSession(account?: string) {
     setSelected(null);
     try {
       const { assistantService } = await import("../../services/assistantService");
-      const result = await assistantService.transcribeStudioAudio(audio);
+      const result = await assistantService.transcribeStudioAudio(audio, "meeting");
       if (!alive.current) return;
       const entry = { id: result.id, title: meetingTitle.trim() || audio.name.replace(/\.[^.]+$/, ""), notes: meetingNotes, transcript: result.text, fileName: audio.name, createdAt: result.createdAt };
       save(owner, entry);
@@ -380,8 +391,8 @@ function useSession(account?: string) {
   }
 
   return {
-    account, serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio,
-    start, finish, togglePause, transcribe, summarize, reset, setNotice, setError, setSelected,
+    account, serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio, pendingUploads,
+    start, finish, togglePause, transcribe, summarize, reset, setNotice, setError, setSelected, processing,
     title, notes,
     setTitle(value: string) { draft.current.title = value; setTitle(value); if (remote) relay.current?.command("edit", { title: value }); else relay.current?.broadcast({ title: value }); },
     setNotes(value: string) { draft.current.notes = value; setNotes(value); if (remote) relay.current?.command("edit", { notes: value }); else relay.current?.broadcast({ notes: value }); },
@@ -421,8 +432,9 @@ export function MeetingBar() {
   if (!session || (!session.active && !session.notice)) return null;
   const { recording, seconds, bytes, paused, stopReason, starting, busy, summarizing, error } = session;
   const warning = bytes >= recordingWarningBytes || seconds >= recordingWarningSeconds;
-  const message = starting ? "Đang chờ quyền micro" : busy ? "Đang tạo biên bản cuộc họp…" :
-    summarizing ? "AI đang tạo biên bản…" : error || "Biên bản cuộc họp đã sẵn sàng.";
+  const processing = busy || summarizing;
+  if (processing && !recording && !session.remote && !stopReason) return null;
+  const message = starting ? "Đang chờ quyền micro" : processing ? "" : error || "Biên bản cuộc họp đã sẵn sàng.";
   const button = cn("inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low", focus);
   const pauseLabel = paused ? "Tiếp tục ghi âm" : "Tạm dừng ghi âm";
   const assistantPath = tabToPath("TRỢ LÝ AI");
@@ -442,14 +454,17 @@ export function MeetingBar() {
         </button>
       </div>
       {warning && <p role="alert" className="text-pretty text-center font-medium text-error">Sắp đến giới hạn ghi âm. Hệ thống sẽ tự dừng và tóm tắt khi ghi đủ {recordingLimitLabel} hoặc khi bản ghi gần đạt {recordingSizeLabel}.</p>}
+      {session.pendingUploads > 0 && <p role="status" className="text-pretty text-center text-on-surface-variant">
+        Còn <span className="tabular-nums">{session.pendingUploads}</span> đoạn âm thanh chờ đồng bộ. Hệ thống sẽ tự thử lại.
+      </p>}
       {error && <p role="alert" className="text-pretty text-error">{error}</p>}
     </> : <>
-      <p role={error ? "alert" : "status"} className={cn("min-w-0 text-pretty break-words", error && "text-error")}>
+      <p role={error && !processing ? "alert" : "status"} className={cn("min-w-0 text-pretty break-words", error && !processing && "text-error")}>
         {stopReason && stopReason + " "}{message}
       </p>
-      {session.failedAudio && <button type="button" onClick={session.retry} className={cn("min-h-9 rounded-lg px-3 font-medium underline hover:bg-surface-container-low", focus)}>Thử lại</button>}
+      {session.failedAudio && <button type="button" onClick={session.retry} className={cn("min-h-9 rounded-lg px-3 font-medium no-underline hover:bg-surface-container-low", focus)}>Thử lại</button>}
       {session.selected && !session.active && !session.scope.includes(":quotation:") && window.location.pathname !== assistantPath &&
-        <a href={assistantPath} onClick={followMeetingLink} className={cn("inline-flex min-h-9 items-center rounded-lg px-3 font-medium underline hover:bg-surface-container-low", focus)}>Xem biên bản</a>}
+        <a href={assistantPath} onClick={followMeetingLink} className={cn("inline-flex min-h-9 items-center rounded-lg px-3 font-medium no-underline hover:bg-surface-container-low", focus)}>Xem biên bản</a>}
       {!session.active && <button type="button" aria-label="Đóng thông báo cuộc họp" className={button} onClick={() => session.setNotice(false)}><X className="size-4" aria-hidden="true" /></button>}
     </>}
   </section>;

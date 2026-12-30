@@ -1,3 +1,4 @@
+import { cn } from "../../../student-management/lib/utils";
 import { socketService } from "../../../../services/socketService";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../../../components/common/ConfirmDialog";
@@ -124,6 +125,7 @@ function PurchaseCard({
               return (
                 <button
                   key={preset}
+                  aria-pressed={active}
                   type="button"
                   onClick={() => { setValue(String(preset)); setRequestId(""); }}
                   className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition-colors ${active
@@ -219,7 +221,7 @@ function PurchaseCard({
           title={"Nạp " + label}
           isOpen={open}
           description={company + " · " + fmt(quantity) + " " + unit(kind) + " · " + fmt(amount) + " đ. Hiệu lực " + topUpTerm(offer) + " từ khi thanh toán thành công." + (kind === "storage" ? "" : " Credit chưa dùng hết sẽ hết hạn và không hoàn lại.")}
-          confirmLabel="Nạp credit"
+          confirmLabel={kind === "storage" ? "Nạp dung lượng" : "Nạp Credit"}
           isSubmitting={busy}
           error={error}
           onClose={() => setOpen(false)}
@@ -230,7 +232,7 @@ function PurchaseCard({
   );
 }
 
-export function ErpTopUpPage({ company }: { company: string }) {
+export function ErpTopUpPage({ company, category }: { company: string; category: "credit" | "storage" }) {
   const [data, setData] = useState<TopUpSummary>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
@@ -258,20 +260,23 @@ export function ErpTopUpPage({ company }: { company: string }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [version, returned, cancelled]);
 
-  const order = data?.orders.find(o => o.orderCode === returned);
+  const storage = category === "storage";
+  const balanceKinds: TopUpLedgerKind[] = storage ? ["storage"] : ["assistant", "credit", "video-gift"];
+  const orders = data?.orders.filter(o => balanceKinds.includes(o.kind)) ?? [];
+  const order = orders.find(o => o.orderCode === returned);
   const purchasableKinds = data
-    ? topUpKinds.filter(kind => data.offers.some(item => item.kind === kind))
+    ? topUpKinds.filter(kind => balanceKinds.includes(kind) && data.offers.some(item => item.kind === kind))
     : [];
-  const hasAnnualCreditOffer = Boolean(data?.offers.some(item => item.kind !== "storage" && item.months === 12));
+  const hasAnnualCreditOffer = !storage && Boolean(data?.offers.some(item => item.kind !== "storage" && item.months === 12));
 
   return (
-    <section className="mx-auto max-w-5xl space-y-6 text-sm text-on-surface" aria-labelledby="top-up-heading">
+    <section className={cn("mx-auto space-y-6 text-sm text-on-surface", storage ? "max-w-xl" : "max-w-5xl")} aria-labelledby="top-up-heading">
       <header className="relative flex flex-col items-center gap-2 text-center">
-        <div className="sm:absolute sm:top-0 sm:right-0">
+        <div className={cn(!storage && "lg:absolute lg:top-0 lg:right-0")}>
           <ErpRefreshButton onClick={() => setVersion(n => n + 1)}>Kiểm tra giao dịch</ErpRefreshButton>
         </div>
         <h2 id="top-up-heading" className="text-balance !text-3xl !leading-tight font-bold text-primary">
-          Nạp thêm ngoài gói
+          {storage ? "Gói dung lượng" : "Gói Credit"}
         </h2>
         <p className="max-w-xl text-pretty text-sm text-on-surface-variant">
           {company} · Giá chưa bao gồm VAT. Quyền lợi mua thêm có thời hạn riêng và giữ nguyên gói ERP hiện tại.
@@ -330,8 +335,8 @@ export function ErpTopUpPage({ company }: { company: string }) {
           )}
 
           {/* Dải số dư gọn gàng, đều chiều cao */}
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {(["assistant", "credit", "storage", "video-gift"] as const).map(kind => (
+          <dl className={cn("grid gap-3", !storage && "sm:grid-cols-3")}>
+            {balanceKinds.map(kind => (
               <div
                 key={kind}
                 className="rounded-2xl border border-outline-variant/80 bg-surface px-4 py-3.5"
@@ -350,9 +355,12 @@ export function ErpTopUpPage({ company }: { company: string }) {
             ))}
           </dl>
 
-          {/* Chỉ hiển thị các gói có thể nạp thành lưới cân đối, không còn thẻ trống */}
-          {purchasableKinds.length > 0 && (
-            <div className={`grid gap-5 ${purchasableKinds.length >= 3 ? "md:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2"}`}>
+          {purchasableKinds.length === 0 ? (
+            <p role="status" className="text-pretty text-center text-on-surface-variant">
+              Hiện chưa có gói {storage ? "dung lượng" : "Credit"} để nạp. Hãy chọn “Kiểm tra giao dịch” để tải lại.
+            </p>
+          ) : (
+            <div className={cn("grid gap-5", purchasableKinds.length === 2 ? "lg:grid-cols-2" : "mx-auto max-w-xl")}>
               {purchasableKinds.map(kind => (
                 <PurchaseCard
                   key={kind}
@@ -368,11 +376,11 @@ export function ErpTopUpPage({ company }: { company: string }) {
 
           <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-5">
             <h3 className="text-base font-semibold text-on-surface">Lịch sử nạp thêm</h3>
-            {!data.orders.length ? (
+            {!orders.length ? (
               <p className="mt-2.5 text-sm text-on-surface-variant">Chưa có đơn nạp thêm.</p>
             ) : (
               <ul className="mt-3 divide-y divide-outline-variant/70">
-                {data.orders.map(o => (
+                {orders.map(o => (
                   <li key={o.orderCode} className="flex flex-wrap items-center justify-between gap-3 py-3.5 tabular-nums">
                     <div className="min-w-0 space-y-0.5">
                       <p className="font-semibold text-on-surface">

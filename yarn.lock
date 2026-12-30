@@ -976,6 +976,11 @@
     "@otplib/plugin-crypto" "^12.0.1"
     "@otplib/plugin-thirty-two" "^12.0.1"
 
+"@ozymandiasthegreat/vad@2.0.7":
+  version "2.0.7"
+  resolved "https://registry.npmjs.org/@ozymandiasthegreat/vad/-/vad-2.0.7.tgz"
+  integrity sha512-a7MCJ/8ohhyjDFBAktVJsEA9tUwB7Le2+SpKrZp0sFhKyvdFyxZDI6G0PZHCxlFChHvyH+yK7PpKEdov7wEH8g==
+
 "@payos/node@^2.0.5":
   version "2.0.5"
   resolved "https://registry.npmjs.org/@payos/node/-/node-2.0.5.tgz"

@@ -137,8 +137,9 @@ export const assistantService = {
     if (!response.ok || !result.success) throw new Error(assistantErrorMessage(result.message, "Không thể đọc tệp tài liệu."));
     return result.data as { fileName: string; text: string };
   },
-  transcribeStudioAudio: async (file: File): Promise<AssistantStudioTranscript> => {
+  transcribeStudioAudio: async (file: File, purpose?: "meeting"): Promise<AssistantStudioTranscript> => {
     const form = new FormData();
+    if (purpose) form.append("purpose", purpose);
     form.append("audio", file);
     const token = localStorage.getItem("accessToken");
     const response = await fetch("/api/v1/chatbot/assistant/studio/transcriptions", {

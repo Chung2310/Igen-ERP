@@ -35,7 +35,7 @@ it("loads batch contents and requires a note and a separate confirmation", async
   expect(await screen.findByText("123/QH")).toBeTruthy();
   const button = screen.getByRole("button", { name: /Duyệt hàng loạt · 1/ });
   expect((button as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByRole("textbox"), {
+  fireEvent.change(screen.getByRole("textbox", { name: /Căn cứ/ }), {
     target: { value: "Đã đối chiếu" },
   });
   fireEvent.click(button);
@@ -59,4 +59,20 @@ it("can retry a failed read", async () => {
   expect(await screen.findByRole("alert")).toBeTruthy();
   fireEvent.click(btn);
   expect(await screen.findByText("Phân loại kho")).toBeTruthy();
+});
+it("submits targeted official checks without a publication request", async () => {
+  request
+    .mockResolvedValueOnce(data)
+    .mockResolvedValueOnce({ id: "run" })
+    .mockResolvedValueOnce(data);
+  render(<LegalBulk input="" onChange={() => {}} />);
+  fireEvent.click(screen.getByText("Thống kê và rà soát hàng loạt"));
+  fireEvent.change(await screen.findByLabelText(/Số hiệu cần tra riêng/), {
+    target: { value: "78/2015/QH13 | 70817" },
+  });
+  fireEvent.click(screen.getByText("Tra theo số hiệu"));
+  expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({
+    mode: "official",
+    lookup: "78/2015/QH13 | 70817",
+  });
 });

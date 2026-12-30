@@ -143,7 +143,7 @@ function reviewFailure(res: import("express").Response, error: unknown) {
 }
 superAdminRouter.get("/legal-library/bulk",async(req,res)=>{
  res.setHeader("Cache-Control","no-store");
- try{return res.json(req.query.batch?await previewBatch(String(req.query.batch)):req.query.template==="1"?await template(String(req.query.after||"")):await bulkStatus())}
+ try{return res.json(req.query.batch?await previewBatch(String(req.query.batch)):req.query.template==="1"?await template(String(req.query.after||""),req.query.matched==="1"):await bulkStatus())}
  catch(error){return reviewFailure(res,error)}
 });
 superAdminRouter.post("/legal-library/bulk",async(req:any,res)=>{

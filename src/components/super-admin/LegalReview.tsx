@@ -23,6 +23,7 @@ type Item = {
   id: string;
   partial?: boolean;
   reason?: string;
+  sourceCheck?: { reason: string; at: string };
   group?: string;
   articles?: string[];
   title: string;
@@ -333,6 +334,10 @@ export function LegalReview() {
               { value: "ready", label: "Đủ điều kiện" },
               { value: "check", label: "Cần xác minh" },
               { value: "blocked", label: "Cách ly" },
+              { value: "source", label: "Khớp nguồn, cần kiểm tra" },
+              { value: "unmatched", label: "Chưa khớp nguồn" },
+              { value: "inactive", label: "Ngoài thời gian hiệu lực" },
+              { value: "verified", label: "Đã đối chiếu tự động" },
             ]}
             value={group}
             disabled={busy}
@@ -442,6 +447,15 @@ export function LegalReview() {
             {doc.issuingAuthority} · {dateText(doc.issueDate)} ·{" "}
             {labels[doc.status]}
           </p>
+          {doc.sourceCheck && (
+            <p>
+              Đối chiếu ngày{" "}
+              {new Date(doc.sourceCheck.at).toLocaleString("vi-VN", {
+                timeZone: "Asia/Ho_Chi_Minh",
+              })}{" "}
+              · {doc.sourceCheck.reason}
+            </p>
+          )}
           {doc.sourceUrl && (
             <a
               className="text-primary underline"

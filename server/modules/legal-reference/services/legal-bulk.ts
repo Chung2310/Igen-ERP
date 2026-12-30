@@ -18,7 +18,8 @@ import {
 } from "./legal-seed";
 import { identity } from "./legal-supplement";
 
-type Mode = "scan" | "verify" | "publish" | "withdraw";
+import { central, SourceUnavailable, verifySource } from "./legal-official";
+type Mode = "official" | "scan" | "verify" | "publish" | "withdraw";
 type Item = { id: string; revision: number; [key: string]: unknown };
 type Task = {
   _id: string;
@@ -31,6 +32,8 @@ type Task = {
   total: number;
   next: number;
   skipped: number;
+  matched?: number;
+  verified?: number;
   items: Item[];
   owner?: string;
   until?: Date;
@@ -123,7 +126,7 @@ export async function previewBatch(batch: string) {
     .limit(200)
     .toArray();
 }
-export async function template(after = "") {
+export async function template(after = "", matched = false) {
   check(!after || /^legacy:\d{1,18}$/.test(after), "Vị trí không hợp lệ.");
   const rows = await reviewRecords()
     .find(
@@ -131,6 +134,7 @@ export async function template(after = "") {
         status: "review",
         group: "check",
         _id: { $gt: after, $lt: "partial:" },
+        ...(matched && { "sourceCheck.outcome": "source" }),
       },
       { projection: { history: 0 } },
     )
@@ -147,11 +151,11 @@ export async function template(after = "") {
       issuingAuthority: r.issuingAuthority,
       textHash: r.textHash,
       revision: r.revision ?? 0,
-      sourceUrl: "",
-      effectiveDate: "",
-      expiryDate: null,
-      jurisdiction: "",
-      field: "",
+      sourceUrl: r.sourceCheck?.url ?? "",
+      effectiveDate: r.effectiveDate ?? "",
+      expiryDate: r.expiryDate ?? null,
+      jurisdiction: r.jurisdiction ?? "",
+      field: r.field ?? "",
       fullTextVerified: false,
     })),
   };
@@ -173,20 +177,104 @@ export async function queueBulk(input: Record<string, unknown>, actor: string) {
     return parent;
   }
   check(
-    mode === "scan" ||
+    mode === "official" ||
+      mode === "scan" ||
       mode === "verify" ||
       mode === "publish" ||
       mode === "withdraw",
     "Tác vụ không hợp lệ.",
   );
-  const note = typeof input.note === "string" ? input.note.trim() : "";
+  const note =
+    mode === "official"
+      ? "Đối chiếu tự động với nguồn chính thức"
+      : typeof input.note === "string"
+        ? input.note.trim()
+        : "";
   let items: Item[] = [];
-  if (mode !== "scan")
+  if (mode !== "scan" && mode !== "official")
     check(
       input.confirmed === true && note && note.length <= 1000,
       "Cần xác nhận và ghi căn cứ.",
     );
-  if (mode === "verify") {
+  if (mode === "official") {
+    const scope = input.scope ?? "central";
+    check(
+      input.confirmed === true &&
+        typeof scope === "string" &&
+        ["central", "partial", "all"].includes(scope) &&
+        typeof input.lookup === "string" &&
+        input.lookup.length <= 23000,
+      "Phạm vi không hợp lệ.",
+    );
+    const lookup = new Map<string, string>();
+    for (const line of input.lookup.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const [symbol, id = "", ...extra] = line.split("|").map((s) => s.trim());
+      check(
+        symbol &&
+          symbol.length <= 100 &&
+          !extra.length &&
+          (!id || /^\d{1,12}$/.test(id)) &&
+          !lookup.has(symbol) &&
+          lookup.size < 200,
+        "Mỗi dòng ghi một số hiệu khác nhau, có thể kèm | và mã VBPL dạng số. Tối đa 200 dòng.",
+      );
+      lookup.set(symbol, id);
+    }
+    const rows = await reviewRecords()
+      .find(
+        {
+          status: "review",
+          group: "check",
+          ...(lookup.size
+            ? { symbol: { $in: [...lookup.keys()] } }
+            : {
+                "sourceCheck.outcome": null,
+                ...(scope === "partial"
+                  ? { partial: true }
+                  : {
+                      _id: { $lt: "partial:" },
+                      ...(scope === "central"
+                        ? { issuingAuthority: { $in: central } }
+                        : {}),
+                    }),
+              }),
+        },
+        {
+          projection: { _id: 1, revision: 1, symbol: 1, partial: 1 },
+          maxTimeMS: 8000,
+        },
+      )
+      .sort({ _id: 1 })
+      .limit(lookup.size ? 201 : 200)
+      .toArray();
+    check(
+      rows.length,
+      "Không còn văn bản phù hợp trong nhóm cần xác minh. Hãy chọn phạm vi khác hoặc nhập số hiệu.",
+    );
+    check(
+      rows.length <= 200,
+      "Tìm được hơn 200 bản. Hãy thu hẹp danh sách số hiệu.",
+    );
+    for (const [symbol, id] of lookup) {
+      const candidates = rows.filter((r) => r.symbol === symbol);
+      check(
+        candidates.length,
+        "Không tìm thấy trong nhóm cần xác minh · " + symbol,
+      );
+      check(
+        !id ||
+          (candidates.length === 1 &&
+            (!candidates[0].partial || candidates[0]._id === "partial:" + id)),
+        "Số hiệu trùng nhiều bản hoặc sai mã VBPL · " + symbol,
+      );
+    }
+    items = rows.map((r) => ({
+      id: r._id,
+      revision: r.revision ?? 0,
+      officialId: lookup.get(r.symbol) || undefined,
+    }));
+  } else if (mode === "verify") {
     check(
       Array.isArray(input.items) &&
         input.items.length > 0 &&
@@ -210,7 +298,7 @@ export async function queueBulk(input: Record<string, unknown>, actor: string) {
     check(typeof parent === "string", "Chọn đợt cần xử lý.");
     const prev = await tasks().findOne({
       _id: parent,
-      mode: mode === "publish" ? "verify" : "publish",
+      mode: mode === "publish" ? { $in: ["verify", "official"] } : "publish",
     });
     check(prev && prev.status !== "running", "Đợt chưa sẵn sàng.");
     const rows = await reviewRecords()
@@ -368,7 +456,10 @@ async function classify(cursor: string, known: Set<string>) {
           update: {
             $set: {
               group,
-              reason: reason || "Cần nguồn chính thức và xác minh hiệu lực.",
+              reason:
+                reason ||
+                r.sourceCheck?.reason ||
+                "Cần nguồn chính thức và xác minh hiệu lực.",
             },
           },
         },
@@ -380,16 +471,112 @@ async function classify(cursor: string, known: Set<string>) {
 
 async function processItem(job: Task, item: Item) {
   const row = await reviewRecords().findOne({ _id: item.id });
-  if (row?.batch === job._id) return;
+  if (row?.batch === job._id || row?.sourceCheck?.batch === job._id)
+    return row?.sourceCheck?.outcome;
   check(
     (row && row.revision === item.revision) ||
       (row && row.revision === undefined && item.revision === 0),
     "Phiên bản đã thay đổi.",
   );
   const { mode, parent } = job;
-  if (mode === "verify" || mode === "publish") {
+  let evidence: Awaited<ReturnType<typeof verifySource>> | undefined;
+  let sourceCheck: ReviewRecord["sourceCheck"];
+  if (
+    mode === "official" ||
+    (mode === "publish" &&
+      row.sourceCheck?.outcome === "verified" &&
+      row.sourceCheck.batch === parent)
+  ) {
     check(
-      row.group === (mode === "verify" ? "check" : "ready") && !row.partial,
+      row.status === "review" &&
+        row.group === (mode === "official" ? "check" : "ready"),
+      "Trạng thái đã thay đổi.",
+    );
+    const officialId =
+      mode === "official"
+        ? (item.officialId as string | undefined) || row.sourceCheck?.officialId
+        : row.sourceCheck?.officialId;
+    evidence = await verifySource(row, officialId);
+    const {
+      reason,
+      outcome,
+      sourceUrl,
+      effectiveDate,
+      expiryDate,
+      field,
+      jurisdiction,
+    } = evidence;
+    sourceCheck = {
+      reason,
+      outcome,
+      at: new Date(),
+      batch: job._id,
+      officialId,
+      url: sourceUrl,
+    };
+    if (
+      outcome !== "verified" ||
+      (mode === "publish" &&
+        (row.sourceUrl !== sourceUrl ||
+          row.effectiveDate !== effectiveDate ||
+          row.expiryDate !== expiryDate ||
+          row.field !== field ||
+          row.jurisdiction !== jurisdiction))
+    ) {
+      if (
+        mode === "official" &&
+        outcome === "unmatched" &&
+        row.sourceCheck?.url
+      )
+        throw new ReviewError(
+          "Nguồn mới không khớp, giữ kết quả cũ để rà soát.",
+        );
+      const message =
+        outcome === "verified"
+          ? "Thông tin hiệu lực đã thay đổi. Cần đối chiếu lại."
+          : reason;
+      if (outcome === "verified") {
+        sourceCheck.outcome = "source";
+        sourceCheck.reason = message;
+      }
+      const saved = await reviewRecords().updateOne(
+        {
+          _id: row._id,
+          status: "review",
+          revision: row.revision ?? { $exists: false },
+        },
+        {
+          $set: {
+            reason: message,
+            sourceCheck,
+            group: "check",
+            batch: "",
+            ...(sourceUrl && { sourceUrl }),
+            ...(effectiveDate && { effectiveDate }),
+            ...(expiryDate !== undefined && { expiryDate }),
+            ...(field && { field }),
+            ...(jurisdiction && { jurisdiction }),
+          },
+          $inc: { revision: 1 },
+          $push: {
+            history: {
+              actor: job.actor,
+              status: "review",
+              at: new Date(),
+              note: message,
+              sourceUrl,
+            },
+          },
+        },
+      );
+      check(saved.modifiedCount, "Trạng thái đã thay đổi.");
+      check(mode === "official", message);
+      return outcome;
+    }
+  }
+  if (mode === "official" || mode === "verify" || mode === "publish") {
+    check(
+      row.group === (mode === "publish" ? "ready" : "check") && !row.partial,
       "Văn bản chưa được phân loại hoặc bị cách ly.",
     );
     if (mode === "verify")
@@ -407,16 +594,23 @@ async function processItem(job: Task, item: Item) {
     check(!other, "Trùng định danh.");
   }
   const data =
-    mode === "verify"
-      ? item
-      : {
-          sourceUrl: row.sourceUrl,
-          field: row.field,
-          jurisdiction: row.jurisdiction,
-          effectiveDate: row.effectiveDate,
-          expiryDate: row.expiryDate,
-          verifiedBy: parent,
-        };
+    mode === "official"
+      ? {
+          ...evidence,
+          symbol: row.symbol,
+          textHash: row.textHash,
+          fullTextVerified: true,
+        }
+      : mode === "verify"
+        ? item
+        : {
+            sourceUrl: row.sourceUrl,
+            field: row.field,
+            jurisdiction: row.jurisdiction,
+            effectiveDate: row.effectiveDate,
+            expiryDate: row.expiryDate,
+            verifiedBy: parent,
+          };
   await decideReview(
     item.id,
     {
@@ -428,8 +622,13 @@ async function processItem(job: Task, item: Item) {
       note: job.note,
     },
     job.actor,
-    { id: job._id, mode: mode === "scan" ? "verify" : mode },
+    {
+      id: job._id,
+      sourceCheck,
+      mode: mode === "scan" || mode === "official" ? "verify" : mode,
+    },
   );
+  return evidence?.outcome;
 }
 
 export async function runBulk() {
@@ -483,7 +682,11 @@ export async function runBulk() {
         if (job.next >= job.items.length) break;
         const item = job.items[job.next];
         try {
-          await processItem(job, item);
+          const outcome = await processItem(job, item);
+          if (job.mode === "official" && outcome) {
+            if (outcome !== "unmatched") job.matched = (job.matched ?? 0) + 1;
+            if (outcome === "verified") job.verified = (job.verified ?? 0) + 1;
+          }
         } catch (e) {
           if (
             !(e instanceof ReviewError) &&
@@ -516,11 +719,15 @@ export async function runBulk() {
           cursor: job.cursor,
           skipped: job.skipped,
           failures: job.failures,
+          matched: job.matched ?? 0,
+          verified: job.verified ?? 0,
           until: lease(),
         },
       });
       if (!saved.matchedCount) return;
-      await sleep(150);
+      await sleep(
+        job.mode === "official" || job.mode === "publish" ? 1000 : 150,
+      );
     }
     await tasks().updateOne(lock, {
       $set: { status: "done", total: job.next },
@@ -533,7 +740,7 @@ export async function runBulk() {
       $set: {
         status: "failed",
         error:
-          e instanceof ReviewError
+          e instanceof ReviewError || e instanceof SourceUnavailable
             ? e.message
             : "Tác vụ gián đoạn. Kiểm tra kho gốc và kết nối rồi tiếp tục.",
       },

@@ -91,6 +91,10 @@ it("requires exact amount and link, retries safely, uses multiple purchases and 
 it("combines storage only while valid and leaves the underlying subscription and files intact", async () => {
   const item = { name: "test", companyCode: "EXTRA", section: "local", type: "file", size: 6e9 } as const;
   const order = await make("storage", 1, 15000);
+  expect(provider.paymentRequests.create).toHaveBeenLastCalledWith(expect.objectContaining({
+    returnUrl: expect.stringContaining("sub=goi-dung-luong"),
+    cancelUrl: expect.stringContaining("sub=goi-dung-luong"),
+  }));
   await expect(ResourceItemModel.create(item)).rejects.toMatchObject({ code: "ERP_LIMIT" });
   await recordTopUp(payment(order.orderCode, 15000));
   await ResourceItemModel.create(item);

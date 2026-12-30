@@ -7,6 +7,7 @@ import { model, Schema } from "mongoose";
 import { resolveMediaBinary } from "../modules/marketing-suite/shared/service/media-binary.service";
 import { billAiCall, withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { AssistantError } from "./policy";
+import { meetingSpeechMp3 } from "./meeting-vad";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 import { saveGeneratedFileBufferToIgenDrive } from "../service/igen-drive-generated.service";
 
@@ -195,11 +196,25 @@ async function fetchLegacyVbeeSttResult(
   return { status: "processing" };
 }
 
+async function prepareMeetingAudio(input: AudioInput) {
+  if (!hasSupportedAudioSignature(input.buffer)) throw new AssistantError("Tệp âm thanh không hợp lệ.", 422);
+  const path = join(tmpdir(), `igen-meeting-${randomUUID()}.audio`);
+  try {
+    await writeFile(path, input.buffer, { mode: 0o600 });
+    const audio = await meetingSpeechMp3(path, maxProviderBytes);
+    return audio ? { audio, format: "mp3" } : null;
+  } finally {
+    await unlink(path).catch(() => undefined);
+  }
+}
+
 async function transcribeWithOpenRouter(
   input: AudioInput,
   key: string,
 ): Promise<string> {
-  const { audio, format } = await prepareStudioAudioForProvider(input.buffer, input.fileName);
+  const prepared = input.meeting ? await prepareMeetingAudio(input) : await prepareStudioAudioForProvider(input.buffer, input.fileName);
+  if (!prepared) return "";
+  const { audio, format } = prepared;
   return withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () => billAiCall("speech", modelName, async () => {
     const response = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
       method: "POST",
@@ -214,7 +229,7 @@ async function transcribeWithOpenRouter(
   }));
 }
 
-type AudioInput = { buffer: Buffer; fileName: string; companyCode: string; userId: string };
+type AudioInput = { buffer: Buffer; fileName: string; companyCode: string; userId: string; meeting?: boolean };
 
 function openRouterKey(): string {
   const key = process.env.OPENROUTER_API_KEY?.trim();
@@ -238,6 +253,7 @@ export async function transcribeStudioAudio(input: AudioInput): Promise<StudioTr
   const _id = saved._id;
   void transcribeWithOpenRouter(input, key)
     .then(async text => {
+      if (!text) throw new AssistantError("Không phát hiện lời nói trong tệp âm thanh. Hãy kiểm tra lại bản ghi.", 422);
       await Transcript.updateOne({ _id }, { $set: { text, status: "completed", error: "" } });
       await saveTranscriptToIgenDrive({ _id, companyCode, userId, fileName, text })
         .catch(() => console.warn("[assistant stt] Không lưu được bản sao bản chép lời vào iGen Drive."));

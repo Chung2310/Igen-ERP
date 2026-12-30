@@ -21,6 +21,14 @@ export type ReviewRecord = {
   verifiedBy?: string;
   articles?: string[];
   checked?: string;
+  sourceCheck?: {
+    outcome: "source" | "unmatched" | "inactive" | "partial" | "verified";
+    at: Date;
+    batch: string;
+    officialId?: string;
+    reason: string;
+    url?: string;
+  };
   partial?: boolean;
   sourceUrl?: string;
   effectiveDate?: string;
@@ -57,6 +65,8 @@ export function prepareReview() {
       { key: { status: 1, group: 1, _id: 1 } },
       { key: { status: 1, partial: 1, _id: 1 } },
       { key: { batch: 1, status: 1 } },
+      { key: { status: 1, group: 1, "sourceCheck.outcome": 1, _id: 1 } },
+      { key: { status: 1, "sourceCheck.outcome": 1, _id: 1 } },
       { key: { status: 1, symbol: 1, _id: 1 } },
       {
         key: { identity: 1 },

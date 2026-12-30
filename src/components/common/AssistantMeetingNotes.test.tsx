@@ -71,15 +71,22 @@ afterEach(() => {
 });
 
 describe("AssistantMeetingNotes", () => {
-  async function openMinutes(summary = "## Tóm tắt\n- **Chốt lịch** thứ hai.") {
+  async function openMinutes(summary = "## Tóm tắt\n- **Chốt lịch** thứ hai.", transcript = "Bản chép lời riêng") {
     const key = "igen_erp_meeting_minutes:company:user:branch";
     localStorage.setItem(key, JSON.stringify([{
-      id: "m1", title: "Nhóm A/B", notes: "", transcript: "Bản chép lời riêng",
+      id: "m1", title: "Nhóm A/B", notes: "", transcript,
       summary, fileName: "hop.webm", createdAt: new Date().toISOString(),
     }]));
     sessionStorage.setItem(key + ":current", "m1");
     await act(async () => { render(workspace()); });
   }
+
+  it("flags suspect speech without changing the raw transcript", async () => {
+    const raw = "Chốt họp thứ hai. Xin chào tạm biệt. Chào tạm biệt.";
+    await openMinutes("Họp thứ hai.", raw);
+    expect(screen.getByText("Cần kiểm tra lại lời nhận dạng")).toBeTruthy();
+    expect(screen.getByText(raw)).toBeTruthy();
+  });
 
   it("exports the summary separately from the transcript without generating speech", async () => {
     await openMinutes();
@@ -250,7 +257,10 @@ describe("AssistantMeetingNotes", () => {
     let complete!: (response: Response) => void;
     const response = new Promise<Response>(resolve => { complete = resolve; });
     vi.stubGlobal("fetch", vi.fn(() => response));
-    const view = render(<MeetingProvider account={account}><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+    const view = render(<MeetingProvider account={account}><MeetingBar /></MeetingProvider>);
+    expect(screen.queryByRole("region", { name: "Điều khiển cuộc họp" })).toBeNull();
+    expect(screen.queryByText(/Đang tạo biên bản/)).toBeNull();
+    view.rerender(<MeetingProvider account={account}><MeetingBar /><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
     expect(screen.getByRole("status").textContent).toContain("Đang tạo biên bản");
     expect(screen.queryByText("Tải âm thanh")).toBeNull();
     await act(async () => {
@@ -288,12 +298,108 @@ describe("AssistantMeetingNotes", () => {
     expect(screen.getByText("Họp cũ")).toBeTruthy();
     fireEvent.click(screen.getByText("Thử lại"));
     fireEvent.click(await screen.findByText("Họp mới"));
-    expect(await screen.findByText("Tải ghi âm gốc")).toBeTruthy();
+    expect(await screen.findByText("Chưa tạo được biên bản từ bản ghi.")).toBeTruthy();
+    expect(screen.queryByText(/Tải ghi âm gốc/)).toBeNull();
     expect(request.mock.calls[2][0]).toBe("/api/v1/chatbot/assistant/meetings/new");
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
   });
 
-  it("downloads local audio in history even when the server is offline", async () => {
+  it("replaces the retry notice with a single in-page progress status when polling resumes", async () => {
+    vi.useFakeTimers();
+    try {
+      const account = "company:user", scope = account + ":branch";
+      const id = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2210";
+      localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
+      vi.stubGlobal("fetch", vi.fn()
+        .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "10" } }))
+        .mockResolvedValueOnce(Response.json({ success: true, data: {
+          id, status: "processing", createdAt: new Date().toISOString(), segments: [], title: "Giao ban", notes: "",
+        } })));
+      render(<MeetingProvider account={account}><MeetingBar /><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByRole("status").textContent).toContain("sẽ tự thử lại");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(screen.getByRole("status").textContent).toContain("Đang tạo biên bản");
+      expect(screen.queryByText(/sẽ tự thử lại/)).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("refreshes history automatically after the server cooldown", async () => {
+    vi.useFakeTimers();
+    try {
+      const network = vi.fn()
+        .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "10" } }))
+        .mockResolvedValueOnce(Response.json({ success: true, data: [{
+          id: "test", title: "Cuộc họp chiều", createdAt: new Date().toISOString(), bytes: 500, status: "completed",
+        }] }));
+      vi.stubGlobal("fetch", network);
+      render(<MeetingProvider account="company:user"><AssistantMeetingNotes storageScope="company:user:branch" /></MeetingProvider>);
+      await act(async () => { fireEvent.click(screen.getByText("Lịch sử")); });
+      expect(screen.getByText(/Đang chờ máy chủ/)).toBeTruthy();
+      window.dispatchEvent(new Event("online"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
+      expect(network).toHaveBeenCalledOnce();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByText("Cuộc họp chiều")).toBeTruthy();
+      expect(screen.queryByText(/Đang chờ máy chủ/)).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("shows pending results and cached minutes without reading local audio during a 429", async () => {
+    const account = "company:user", scope = account + ":branch";
+    const id = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2210";
+    const createdAt = new Date().toISOString();
+    localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
+    localStorage.setItem("igen_erp_meeting_minutes:" + scope, JSON.stringify([{
+      id: "old", title: "Họp cũ", notes: "", fileName: "hop.webm", transcript: "Nội dung trước", summary: "Đã chốt lịch.", createdAt,
+    }]));
+    const segments = ["1798604770221.webm", "1798606570221.webm"];
+    vi.spyOn(meetingAudioBackup, "list").mockResolvedValue([{ id, segments, createdAt }]);
+    const read = vi.spyOn(meetingAudioBackup, "audio");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("busy", { status: 429 })));
+    render(<MeetingProvider account={account}><MeetingBar /><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+    fireEvent.click(screen.getByText("Lịch sử"));
+    fireEvent.click(await screen.findByText("Đang xử lý · Xem kết quả"));
+    expect(screen.queryByText(/Bản ghi trên máy|Tải bản lưu trên máy|Tải ghi âm gốc/)).toBeNull();
+    expect(screen.getByText("Tóm tắt AI")).toBeTruthy();
+    expect(screen.getByText("Chưa có bản chép lời.")).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+    expect(document.querySelector("audio")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Đang tạo biên bản/)).toBeNull();
+    fireEvent.click(screen.getByText("Họp cũ"));
+    expect(screen.getByText("Đã chốt lịch.")).toBeTruthy();
+    expect(screen.getByText("Nội dung trước")).toBeTruthy();
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("shows the transcript while processing and adds the AI summary without reopening history", async () => {
+    const account = "company:user", scope = account + ":branch";
+    const id = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2210";
+    const createdAt = new Date().toISOString();
+    localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
+    const row = { id, createdAt, title: "Họp chiều", notes: "", status: "processing", bytes: 12, segments: ["1798604770221.webm"] };
+    vi.spyOn(meetingAudioBackup, "list").mockResolvedValue([row]);
+    let finished = false;
+    const fetcher = vi.fn(async (url: string) => Response.json({ success: true, data: url.endsWith("/meetings")
+      ? [row] : { ...row, transcript: "Chốt lịch thứ hai.", ...(finished ? { status: "completed", summary: "Họp đầu tuần." } : {}) } }));
+    vi.stubGlobal("fetch", fetcher);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    render(<MeetingProvider account={account}><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+    await act(async () => { fireEvent.click(screen.getByText("Lịch sử")); });
+    fireEvent.click(screen.getByText("Họp chiều"));
+    expect(screen.getByText("Chốt lịch thứ hai.")).toBeTruthy();
+    expect(screen.getByText("Đang chờ bản tóm tắt AI.")).toBeTruthy();
+    expect(fetcher.mock.calls.filter(([url]) => url.endsWith(id))).toHaveLength(1);
+    finished = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    expect(screen.getByText("Họp đầu tuần.")).toBeTruthy();
+    expect(screen.getByText("Chốt lịch thứ hai.")).toBeTruthy();
+    expect(document.querySelector("audio")).toBeNull();
+  });
+
+  it("keeps local audio backups out of offline history", async () => {
     const segment = "1798604770221.webm";
     vi.spyOn(meetingAudioBackup, "list").mockResolvedValue([{ id: "local", segments: [segment], createdAt: new Date().toISOString() }]);
     const audio = new Blob(["recording"]);
@@ -301,9 +407,9 @@ describe("AssistantMeetingNotes", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     render(<MeetingProvider account="company:user"><AssistantMeetingNotes storageScope="company:user:branch" /></MeetingProvider>);
     fireEvent.click(screen.getByText("Lịch sử"));
-    fireEvent.click(await screen.findByText("Tải bản lưu trên máy"));
-    await vi.waitFor(() => expect(downloadSavedBlob).toHaveBeenCalledWith(audio, "cuoc-hop-" + segment));
-    expect(read).toHaveBeenCalledWith("company:user", "local", segment);
+    expect(await screen.findByText(/Chưa tải được lịch sử/)).toBeTruthy();
+    expect(screen.queryByText(/Bản ghi trên máy|Tải bản lưu trên máy/)).toBeNull();
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("validates audio uploads and shows an empty history in the popup", () => {

@@ -52,6 +52,10 @@ function summary(row: ReviewRecord) {
     id: _id,
     group: row.group,
     reason: row.reason,
+    sourceCheck: row.sourceCheck && {
+      at: row.sourceCheck.at,
+      reason: row.sourceCheck.reason,
+    },
     partial: row.partial,
     symbol,
     title,
@@ -72,7 +76,17 @@ export async function reviewList(
     ["review", "published", "rejected", "withdrawn"].includes(status) &&
       typeof symbol === "string" &&
       symbol.length <= 200 &&
-      ["", "partial", "ready", "check", "blocked"].includes(group),
+      [
+        "",
+        "partial",
+        "ready",
+        "check",
+        "blocked",
+        "source",
+        "unmatched",
+        "inactive",
+        "verified",
+      ].includes(group),
     "Bộ lọc không hợp lệ.",
   );
   if (after) validId(after);
@@ -81,11 +95,17 @@ export async function reviewList(
     .find(
       {
         status: status as Decision,
-        ...(group === "partial"
-          ? { partial: true }
-          : group
-            ? { group: group as ReviewRecord["group"] }
-            : {}),
+        ...(["source", "unmatched", "inactive", "verified"].includes(group)
+          ? {
+              "sourceCheck.outcome": group as NonNullable<
+                ReviewRecord["sourceCheck"]
+              >["outcome"],
+            }
+          : group === "partial"
+            ? { partial: true }
+            : group
+              ? { group: group as ReviewRecord["group"] }
+              : {}),
         ...(after && { _id: { $gt: after } }),
         ...(symbol.trim() && { symbol: symbol.trim() }),
       },
@@ -113,7 +133,7 @@ type Snippet = {
   clause?: string;
   point?: string;
 };
-async function original(row: ReviewRecord): Promise<Snippet[]> {
+export async function original(row: ReviewRecord): Promise<Snippet[]> {
   const page = await mongoose.connection
     .db!.collection<{ _id: string; bytes: Buffer; added?: number }>(
       row.partial ? "legal_partial_pages" : "legal_review_pages",
@@ -230,7 +250,11 @@ export async function decideReview(
   id: string,
   input: Record<string, unknown>,
   actor: string,
-  batch?: { id: string; mode: "verify" | "publish" | "withdraw" },
+  batch?: {
+    id: string;
+    sourceCheck?: ReviewRecord["sourceCheck"];
+    mode: "verify" | "publish" | "withdraw";
+  },
 ) {
   requireValue(
     typeof actor === "string" && actor && input && input.confirmed === true,
@@ -274,8 +298,12 @@ export async function decideReview(
     );
   if (status === "published") {
     requireValue(
-      row.group !== "blocked",
-      "Cần xử lý nguyên nhân cách ly và phân loại lại.",
+      row.group !== "blocked" &&
+        row.sourceCheck?.outcome !== "inactive" &&
+        (row.partial || row.sourceCheck?.outcome !== "partial"),
+      row.group === "blocked"
+        ? "Cần xử lý nguyên nhân cách ly và phân loại lại."
+        : "Nguồn chưa xác nhận hiệu lực toàn bộ. Hãy kiểm tra lại trước khi duyệt.",
     );
     const { sourceUrl, effectiveDate, expiryDate, jurisdiction, field } = input;
     requireValue(
@@ -345,6 +373,10 @@ export async function decideReview(
       fields.verifiedBy = batch.id;
       fields.group = "ready";
       fields.checked = note;
+      if (batch.sourceCheck) {
+        fields.sourceCheck = batch.sourceCheck;
+        fields.reason = batch.sourceCheck.reason;
+      }
     } else await stage(row, parts);
   }
   // Only this compare-and-set makes staged chunks eligible. Concurrent

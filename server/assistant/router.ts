@@ -117,7 +117,7 @@ assistantRouter.post("/meetings/:id/chunks", validateRequest({ params: meetingPa
   return appendMeeting(meetingOwner(req), req.params.id, req.body.segment, Number(req.body.seq), req.file.buffer, req.query.recover === "1");
 }));
 assistantRouter.post("/meetings/:id", validateRequest({ params: meetingParams, body: Joi.object({
-  action: Joi.string().valid("heartbeat", "leave", "finish", "retry", "cancel").required(),
+  action: Joi.string().valid("heartbeat", "resume", "leave", "finish", "retry", "cancel").required(),
   signalAt: Joi.number().integer().positive(),
   title: Joi.string().allow("").max(300).default(""), notes: Joi.string().allow("").max(10000).default(""),
 }) }), wrap(req => updateMeeting(meetingOwner(req), req.params.id, req.body.action, req.body.title, req.body.notes, req.body.signalAt)));
@@ -244,7 +244,7 @@ assistantRouter.post("/speech/document", expensiveApiRateLimiter, (req, res, nex
 assistantRouter.post("/studio/transcriptions", expensiveApiRateLimiter, (req, res, next) => studioAudioUpload.single("audio")(req, res, (error) => error ? res.status(413).json({ success: false, message: "Tệp âm thanh vượt giới hạn 50 MB hoặc không hợp lệ." }) : next()), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu bản chép lời.", 403);
   if (!req.file) throw new AssistantError("Chọn tệp MP3, WAV, M4A, OGG, FLAC hoặc WEBM.", 400);
-  return transcribeStudioAudio({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname).slice(0, 255), companyCode: req.user.companyCode, userId: req.user.id });
+  return transcribeStudioAudio({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname).slice(0, 255), companyCode: req.user.companyCode, userId: req.user.id, meeting: req.body?.purpose === "meeting" });
 }));
 assistantRouter.get("/studio/transcriptions", wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem bản chép lời.", 403);
