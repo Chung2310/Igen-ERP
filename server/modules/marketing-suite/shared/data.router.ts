@@ -1,3 +1,4 @@
+import { randomUUID as newFacebookRevision } from "node:crypto";
 import { sheetConfigKeys } from "./conversation-sales";
 import { hasAdvancedFeatures } from "../../../service/erp-features";
 import { hasFieldData, requireCustomFields } from "../../../service/erp-custom-fields";
@@ -46,7 +47,7 @@ function publicRecord(value: unknown, integration: boolean, hideSheets = false, 
   if (integration) for (const field of secretFields) { record[`has${field[0].toUpperCase()}${field.slice(1)}`] = Boolean(record[field]); delete record[field]; }
   if (integration && hideBot) delete record.aiAutoReplyConfig;
   if (integration && hideSheets) for (const key of sheetConfigKeys) delete record[key];
-  if (integration) { delete record.zaloConnectionVersion; delete record.zaloTokenAppId; }
+  if (integration) { delete record.facebookUserToken; delete record.facebookRevision; delete record.zaloConnectionVersion; delete record.zaloTokenAppId; }
   return record;
 }
 function payload(value: unknown) {
@@ -54,7 +55,7 @@ function payload(value: unknown) {
   const result: Record<string, unknown> = {};
   for (const [key, data] of Object.entries(value)) {
     if (key.startsWith("$") || key.includes(".") || ["__proto__", "prototype", "constructor"].includes(key)) throw Object.assign(new Error("Trường dữ liệu không hợp lệ."), { statusCode: 400 });
-    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId", "tiktokDeliveries", "facebookPublishHealth", "facebookCheckedAt", "connectedAt"].includes(key)) result[key] = data;
+    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId", "facebookUserToken", "facebookUserExpiresAt", "facebookRevision", "facebookReconnectRequired", "tiktokDeliveries", "facebookPublishHealth", "facebookCheckedAt", "connectedAt"].includes(key)) result[key] = data;
   }
   return result;
 }
@@ -840,7 +841,10 @@ for (const [path, rawModel] of [
       await assertMarketingAccountOwnership(req.user!.companyCode!, String(platform), String(data.username || existing.username));
       const credentialsChanged = ["platform", "username", "fbAppId", "appSecret", "accessToken"]
         .some(key => key in data && data[key] !== existing[key]);
-      if (existing.platform === "Facebook" && credentialsChanged) data.facebookUserId = "";
+      if (existing.platform === "Facebook" && (credentialsChanged || data.isConnected === false)) {
+        if (credentialsChanged) data.facebookUserId = "";
+        Object.assign(data, { facebookUserToken: "", facebookUserExpiresAt: null, facebookRevision: newFacebookRevision(), facebookReconnectRequired: false });
+      }
       const isConnected = "isConnected" in data ? data.isConnected : existing.isConnected;
       if (isConnected !== false) additions.push({ platform: String(platform), username: String(username || "") });
       if (platform === "Facebook" && isConnected !== false && (existing.isConnected !== true || credentialsChanged)) {

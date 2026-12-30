@@ -63,7 +63,7 @@ function runIntegrationWrite(method: "post" | "patch", body: Record<string, unkn
 function mockFacebookLogin() {
   const request = vi.fn()
     .mockResolvedValueOnce(Response.json({ access_token: "short" }))
-    .mockResolvedValueOnce(Response.json({ access_token: "long" }))
+    .mockResolvedValueOnce(Response.json({ access_token: "long", expires_in: 3600 }))
     .mockResolvedValueOnce(Response.json({ id: "sender-1" }));
   vi.stubGlobal("fetch", request);
   return request;
@@ -79,6 +79,10 @@ it("connects Pages across all Facebook batches once, including after an empty ba
   expect(send.mock.calls[0][0]).toContain("2/2 Fanpage đã kết nối");
   expect(SocialIntegrationModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
   expect(request.mock.calls.slice(3, 6).map(([url]) => new URL(url).searchParams.get("after"))).toEqual([null, "A", "B"]);
+  expect(vi.mocked(SocialIntegrationModel.findOneAndUpdate).mock.calls[0][1]).toMatchObject({
+    $set: { facebookUserToken: "long", facebookUserExpiresAt: expect.any(Date), facebookReconnectRequired: false },
+  });
+  expect(send.mock.calls[0][0]).not.toContain("facebookUserToken");
   expect(request.mock.calls[5][1].headers.Authorization).toBe("Bearer long");
 });
 

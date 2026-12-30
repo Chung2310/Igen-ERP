@@ -94,3 +94,19 @@ it("does not alert on a network error or stale result", async () => {
   }
   expect(db.notify).not.toHaveBeenCalled();
 });
+
+it("recovers a rejected Page during preflight and verifies its new posting permissions", async () => {
+  const existing = { ...page, facebookRevision: "first", facebookUserId: "owner" };
+  db.findOne.mockReturnValueOnce({ lean: async () => existing })
+    .mockReturnValueOnce({ select: () => ({ lean: async () => ({ ...existing, facebookUserToken: "private" }) }) })
+    .mockReturnValueOnce({ lean: async () => ({ ...existing, accessToken: "new", facebookRevision: "next" }) });
+  db.updateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+  const fetch = graph().mockResolvedValueOnce(reply({ error: { code: 190 } }, 400))
+    .mockResolvedValueOnce(reply({ id: "42", access_token: "new" }))
+    .mockResolvedValueOnce(reply({ id: "42" }))
+    .mockResolvedValueOnce(reply({ id: "42" }))
+    .mockResolvedValueOnce(reply({ data }));
+  await expect(requireFacebookPage("A", "42", "token")).resolves.toBe("new");
+  expect(fetch.mock.calls[4][0]).toContain("debug_token?input_token=new");
+  expect(db.notify).not.toHaveBeenCalled();
+});
