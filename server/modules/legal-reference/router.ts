@@ -511,6 +511,10 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       (sources.some(s=>s.status === "partially_effective") ? "\nCó văn bản hết hiệu lực một phần. Chỉ các điều đã được rà soát được dùng để đối chiếu." : "") +
       (sources.length && overviewData.missing.length ? "\nChưa đủ nguồn cho " + overviewData.missing.map(([label,day])=>label+" ("+formatAssistantTemporalValue(day)+")").join(", ")+ "." : "") : "";
     if (!sources.length) response.locals.legalOutcome = "empty";
+    if (plan && !sources.length && overviewData?.foundCandidates) {
+      return response.json({query,asOf:asOf.toISOString(),sources:[],
+        answer:"Mình đã tìm thấy văn bản nhưng chưa xác minh được đoạn nào trả lời trực tiếp câu hỏi này." + scopeNote});
+    }
     if (plan && !sources.length) {
       const { rows } = await sharedCatalog();
       if (!rows.length) return response.json({query, asOf: asOf.toISOString(), sources: [],
