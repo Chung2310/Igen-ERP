@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-type Entry = { text: string; citations: string[]; expires: number };
+type Entry = { changeVerified?: boolean; text: string; citations: string[]; expires: number };
 const entries = new Map<string, Entry>();
 const ttl = 180_000;
 
@@ -42,11 +42,12 @@ export function rememberVerifiedAnswer(
   key: string,
   text: string,
   citations: string[],
+  changeVerified?: boolean,
 ) {
   if (text.length > 16000 || !citations.length) return;
   if (entries.size >= 128) entries.delete(entries.keys().next().value!);
   const expires = Date.now() + ttl;
-  entries.set(key, { text, citations, expires });
+  entries.set(key, { text, citations, expires, changeVerified });
   setTimeout(() => {
     if (entries.get(key)?.expires === expires) entries.delete(key);
   }, ttl).unref();

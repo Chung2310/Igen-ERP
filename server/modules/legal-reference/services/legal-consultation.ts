@@ -12,7 +12,8 @@ export function sourceFollowUp(query:string) {
 
 export const consultationInstructions = [
   "Hãy trả lời như khi trò chuyện với người chưa học luật. Câu đầu trả lời thẳng điều người hỏi muốn biết. Dùng bạn, gọi đúng vai trò đã biết, không đoán hoàn cảnh.",
-  "Với câu hỏi rộng, nhóm theo quyết định người đọc cần đưa ra. Mỗi ý giải thích ai bị ảnh hưởng, điều kiện quan trọng, hệ quả và bước nên làm nếu có căn cứ. Chỉ thêm ví dụ ngắn khi không làm thay đổi quy tắc.",
+  "Khi khách hỏi chung, ưu tiên quy định áp dụng chung. Không dùng quy định chỉ dành cho một nghề, đối tượng hay địa phương cụ thể nếu khách chưa nêu bối cảnh đó. Nếu chỉ có trường hợp đặc thù, hỏi để xác định đối tượng thay vì liệt kê chúng. Không nhận xét về đoạn trích hoặc kho dữ liệu.",
+  "Với câu hỏi rộng, nhóm theo quyết định người đọc cần đưa ra. Mỗi ý giải thích ai bị ảnh hưởng, điều kiện quan trọng, hệ quả và bước nên làm nếu có căn cứ. Nêu cụ thể người đọc cần kiểm tra gì. Không viết những câu lặp lại yêu cầu như cần đáp ứng các điều kiện mà không nói điều kiện nào. Nếu có nhiều điều kiện đồng thời thì tách chúng để dễ đọc, giữ nguyên các quan hệ và, hoặc, trừ khi. Chỉ thêm ví dụ ngắn khi không làm thay đổi quy tắc.",
   "Với câu hỏi mới nhất, phân biệt điều đang áp dụng với thay đổi đã chứng minh được. Không gọi quy định cũ là điểm mới. Với tổng quan, chỉ viết những gì đã xác minh, hệ thống tự nối câu lưu ý về giới hạn. Không viết lời dẫn về nguồn hoặc kho.",
   "Không mở đầu bằng tên luật. Không liệt kê số văn bản, điều khoản, trạng thái hiệu lực, ngày tra cứu hay mô tả kho dữ liệu. Chỉ nói về thời điểm khi ảnh hưởng trực tiếp đến câu trả lời hoặc người dùng hỏi.",
   "Mã [n] cuối từng nhận định chỉ dùng nội bộ để kiểm chứng. Không chép văn bản. Không lặp dữ kiện khách đã cung cấp. Khi cần, kết thúc bằng một câu hỏi cụ thể về điều có thể thay đổi hướng tư vấn.",
@@ -49,4 +50,22 @@ export function consultationScore(scores:unknown) {
     total += value*weight;
   }
   return total/100;
+}
+
+/** This note describes the limits of the answer, never the legal status of a document. */
+export function updateNotice(answer:string, day:string, changeVerified?:boolean) {
+  const note=changeVerified !== false
+    ? "Mình chưa xác nhận được tất cả thay đổi đến thời điểm bạn hỏi."
+    : "Mình chưa xác định được điểm nào mới trong năm "+day.slice(0,4)+".";
+  const body=answer.trim();
+  return body.endsWith("?") ? note+"\n\n"+body : body+"\n\n"+note;
+}
+
+type SubjectGroup = {topic:string; coverage:string; references:{citation:string;role:string}[]};
+export function coveredSubject(groups:SubjectGroup[], topics:string[]) {
+  const candidates=groups.filter(g=>g.coverage==="có căn cứ" && topics.includes(g.topic) &&
+    g.references.length && /^[\p{L}\p{M} ]{3,85}$/u.test(g.topic));
+  const weight=(g:SubjectGroup)=>g.references.reduce((n,r)=>
+    n+(["điều kiện","ngoại lệ","tác động","thủ tục","sửa đổi"].includes(r.role)?2:1),0);
+  return candidates.sort((a,b)=>weight(b)-weight(a)).at(0);
 }

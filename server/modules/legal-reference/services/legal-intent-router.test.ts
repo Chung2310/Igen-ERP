@@ -394,6 +394,34 @@ it("searches the chosen topic directly and keeps the original year without anoth
   expect(model).toHaveBeenCalledTimes(3);
 });
 
+it("rechecks a natural question even when it was not a literal choice",async()=>{
+  lookup.mockResolvedValue([{...temp,symbol:"45/2019/QH14",article:"Điều 105",title:"Bộ luật Lao động",text:"Thời giờ làm việc bình thường"}]);
+  model.mockResolvedValueOnce({text:"Theo các đoạn trích này, quy tắc chung [1]."})
+    .mockResolvedValueOnce({text:"Thời giờ làm việc bình thường [1]."})
+    .mockResolvedValueOnce(review(["supported"]));
+  const data=await answer("luật cho người lao động về giờ làm việc");
+  expect(data.customerAnswer).toBe("Thời giờ làm việc bình thường [1].");
+  expect(model).toHaveBeenCalledTimes(3);
+});
+
+it("rechecks a narrower answer on a supported subject when the overview fails",async()=>{
+  lookup.mockResolvedValue([temp]);
+  const ok=JSON.parse(qualityReview(true,true,[]).text);
+  ok.quality.changeVerified=false;
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Bản nháp tổng quan [1]."})
+    .mockResolvedValueOnce(qualityReview(false,false,[]))
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce({text:JSON.stringify(ok)});
+  const data=await answer("Luật cư trú mới nhất 2026");
+  expect(data.customerAnswer).toContain("một phần về cư trú");
+  expect(data.customerAnswer).toContain("Đăng ký tạm trú");
+  expect(data.customerAnswer).not.toContain("Bản nháp");
+  expect(data.customerAnswer).toContain("điểm nào mới trong năm 2026");
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("Chỉ giải thích một phần");
+});
+
 it("does not repeat the topic picker when the selected subject has no evidence",async()=>{
   lookup.mockResolvedValue([]);
   const data=await answer("Câu hỏi trước: luật lao động mới nhất 2026\nChủ đề đã chọn: hợp đồng lao động");
