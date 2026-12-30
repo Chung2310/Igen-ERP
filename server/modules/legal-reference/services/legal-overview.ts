@@ -202,6 +202,52 @@ export async function research<T extends Row>(
     }
   }
   const missing = groups.filter(g=>g.incomplete && g.topic !== direct && g.topic !== related).map(g=>[clean(g.topic.label) ? g.topic.label : "chủ đề được hỏi",g.day]);
+  // Reuse the original query, effective dates, access filters and evidence checks.
+  // The reviewer can propose keywords only, never source IDs or legal claims.
+  const extend = async (requests: {topic:number;phrase:string}[]) => {
+    const tried = new Set(searches.flatMap(t=>[t.search,t.alternative]).map(normalizeLegal));
+    const extra: Group<T>[] = [];
+    for (const {topic,phrase} of requests.slice(0,2)) {
+      const original = topics[topic];
+      if (!original || !clean(phrase) || tried.has(normalizeLegal(phrase))) continue;
+      tried.add(normalizeLegal(phrase));
+      for (const day of request.dates) extra.push({day,topic:{...original,search:phrase},rows:[],incomplete:true});
+    }
+    if (!extra.length) return false;
+    report("supplementing");
+    await parallel(extra,async g=>{
+      g.rows = (await find(g,g.topic.search)).filter(row=>{
+        const index = seen.get(evidenceKey(row));
+        return index === undefined || !evidence[index].researchDates.includes(g.day);
+      });
+    });
+    if (!extra.some(g=>g.rows.length)) return false;
+    report("assessing");
+    await assess(query,request.mode,extra);
+    let changed = false;
+    for (const g of extra) {
+      let added = false;
+      for (const row of g.rows.slice(0,2)) {
+        const key = evidenceKey(row);
+        const index = seen.get(key);
+        if (index !== undefined) {
+          if (evidence[index].researchDates.includes(g.day)) continue;
+          evidence[index].researchDates.push(g.day);
+        } else {
+          if (evidence.length >= 20) continue;
+          seen.set(key,evidence.length);
+          evidence.push({...row,researchDates:[g.day]});
+        }
+        added = true;
+        changed = true;
+      }
+      if (added && !g.incomplete) {
+        const index = missing.findIndex(([label,day])=>label === g.topic.label && day === g.day);
+        if (index !== -1) missing.splice(index,1);
+      }
+    }
+    return changed;
+  };
   const tasks=[
     "Mốc đối chiếu " + request.dates.join(", ") + ". Chế độ " + ({issued:"ban hành trong năm",effective:"bắt đầu hiệu lực trong năm",asOf:"áp dụng tại mốc tra cứu"})[request.mode] + ".",
     "Nghiên cứu theo các ý định " + intents.join(", ") + ". Chỉ kết luận trong phạm vi các nguồn đã kiểm tra. Không khẳng định đã tra đủ hay mới nhất toàn quốc.",
@@ -213,5 +259,5 @@ export async function research<T extends Row>(
     "Mỗi ý một câu ngắn có mã trích dẫn ngay trước dấu chấm. Không viết lại mốc tra cứu hay tên kho. Hệ thống tự nêu giới hạn tra cứu.",
   ];
   const primaryUrls = new Set(groups.filter(g=>g.topic === direct).flatMap(g=>g.rows.map(row=>row.sourceUrl)));
-  return {foundCandidates,primaryUrls,evidence,topics:topics.map(t=>t.label),tasks,missing,intents};
+  return {extend,foundCandidates,primaryUrls,evidence,topics:topics.map(t=>t.label),tasks,missing,intents};
 }
