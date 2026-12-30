@@ -1,3 +1,4 @@
+import { formatAssistantTemporalValue } from "../../../../src/shared/assistant-date";
 import { durationUnknown, analysisIssues, hasLegalException, reviewInstructions, type LegalAnalysis } from "./legal-analysis";
 import { ERP_LLM_MODEL, LEGAL_PRIMARY_CHAT } from "../../../../shared/llm-model";
 import { openrouterChat } from "../../../service/openrouter.service";
@@ -103,6 +104,12 @@ export function readingGuide<T extends Evidence>(rows:T[]) {
       item.article === row.article && item.clause === clause && !item.point);
     if (!other) continue;
     const date = /có hiệu lực thi hành từ ngày/iu.test(text);
+    const specific = date && other.text.trim().match(/^(.{1,250}) có hiệu lực thi hành từ ngày (\d{1,2}) tháng (\d{1,2}) năm (\d{4})\.$/iu);
+    if (specific && /^(?:cac )?(?:khoan|dieu) [0-9]/.test(normalizeLegal(specific[1])) && !/\b(?:tru|khong|ngoai|neu|chi khi)\b/.test(normalizeLegal(specific[1]))) {
+      const [,provisions,day,month,year] = specific;
+      lines.push("Riêng " + provisions + " có hiệu lực từ " + formatAssistantTemporalValue(year + "-" + month.padStart(2,"0") + "-" + day.padStart(2,"0")) + " " + row.citation + other.citation + ".");
+      break;
+    }
     lines.push((date ? "Ngày hiệu lực chung có ngoại lệ. Để biết mốc nào áp dụng, bạn cần xem thêm khoản "
       : "Quy định này có ngoại lệ. Bạn cần xem thêm khoản ") + clause + " " + row.article + " " + row.citation + other.citation + ".");
     break;

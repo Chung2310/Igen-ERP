@@ -2,7 +2,7 @@ import { expandLegal, subjectScope } from "./legal-research";
 import type { LegalTarget } from "./legal-seed";
 
 type Document = {
-  id: string; symbol?: string; title: string; effectiveDate: string; expiryDate?: string | null; jurisdiction: string;
+  id: string; symbol?: string; title: string; issueDate?: string; effectiveDate: string; expiryDate?: string | null; jurisdiction: string;
   issuingAuthority: string; field: string; status: string;
 };
 type Filters = { jurisdiction?: string; field?: string; authority?: string };
