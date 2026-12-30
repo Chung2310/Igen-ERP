@@ -382,3 +382,21 @@ it("rechecks a supported but low-scoring overview before displaying it",async()=
   expect(result.answer).toContain("Đăng ký tạm trú [1]");
   expect(result.answer).not.toContain("Bản thiếu thực tế");
 });
+
+it("searches the chosen topic directly and keeps the original year without another broad plan",async()=>{
+  lookup.mockResolvedValue([temp]);
+  model.mockResolvedValueOnce({text:"Theo đoạn trích, đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."}).mockResolvedValueOnce(review(["supported"]));
+  const data=await answer("Câu hỏi trước: Luật cư trú mới nhất 2025\nChủ đề đã chọn: đăng ký tạm trú");
+  expect(lookup.mock.calls[0].slice(0,2)).toEqual(["đăng ký tạm trú",new Date("2025-12-31")]);
+  expect(data.customerAnswer).toBe("Đăng ký tạm trú [1].");
+  expect(model.mock.calls.at(-1)?.[0]).toMatchObject({maxTokens:2600,lengthRetryMaxTokens:4200});
+  expect(model).toHaveBeenCalledTimes(3);
+});
+
+it("does not repeat the topic picker when the selected subject has no evidence",async()=>{
+  lookup.mockResolvedValue([]);
+  const data=await answer("Câu hỏi trước: luật lao động mới nhất 2026\nChủ đề đã chọn: hợp đồng lao động");
+  expect(data.customerAnswer).toContain("hợp đồng lao động");
+  expect(data.customerAnswer).not.toMatch(/mới nhất|tìm hiểu kỹ hơn/);
+});

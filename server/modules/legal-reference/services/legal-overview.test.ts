@@ -119,3 +119,12 @@ it("reassesses additional portal matches and maps roles to final citations", asy
   expect(result.brief().at(-1)?.references).toEqual([{citation:"[2]",role:"điều kiện"}]);
   expect(result.options).toHaveLength(2);
 });
+
+it("grounds planning in the accessible subjects of partially reviewed documents",async()=>{
+  const lookup=vi.fn(async()=>[{...sample,status:"partially_effective",text:"Nội dung đã kiểm tra"}]);
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:topics.slice(0,1)})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  await research(query,{...request,dates:["2026-10-08"]},async()=>[],vi.fn(),{name:sample.title,lookup});
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(model.mock.calls[0][0].messages[1].content)).reviewedSubjects).toEqual(["Nội dung đã kiểm tra"]);
+});
