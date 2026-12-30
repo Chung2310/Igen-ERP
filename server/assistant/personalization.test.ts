@@ -66,6 +66,14 @@ it("does not load saved workflow overrides or user memories on Basic", async () 
   await expect(saveAssistantMemory(request, "Tôi thích câu trả lời ngắn")).rejects.toThrow(/Nâng cao/);
 });
 
+it("uses Ngọc Huyền even when a saved preference or old client selects another voice", async () => {
+  tenant("advanced");
+  state.config = { ...defaultAssistantSettings, speechVoice: "hue_female_huonggiang_full_48k-fhg" };
+  const settings = await getSettings(req());
+  expect(settings.speechVoice).toBe("hn_female_ngochuyen_full_48k-fhg");
+  expect((await saveSettings(req(), { ...settings, speechVoice: "bella" })).speechVoice).toBe(settings.speechVoice);
+});
+
 it("preserves stored memory preferences through downgrade, unrelated saves and reactivation", async () => {
   const sub = tenant("advanced");
   state.config = { ...defaultAssistantSettings, memoryEnabled: true, autoMemoryEnabled: true };

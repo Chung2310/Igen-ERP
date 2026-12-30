@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AssistantMeetingNotes } from "./AssistantMeetingNotes";
+import { meetingAudioBackup } from "../../services/meetingAudioBackup";
 import { downloadGeneratedBlob } from "../../services/generatedFileExport";
 import { MeetingBar, MeetingProvider, followMeetingLink, restoredMeeting } from "./MeetingSession";
 
@@ -290,6 +291,19 @@ describe("AssistantMeetingNotes", () => {
     expect(await screen.findByText("Tải ghi âm gốc")).toBeTruthy();
     expect(request.mock.calls[2][0]).toBe("/api/v1/chatbot/assistant/meetings/new");
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("downloads local audio in history even when the server is offline", async () => {
+    const segment = "1798604770221.webm";
+    vi.spyOn(meetingAudioBackup, "list").mockResolvedValue([{ id: "local", segments: [segment], createdAt: new Date().toISOString() }]);
+    const audio = new Blob(["recording"]);
+    const read = vi.spyOn(meetingAudioBackup, "audio").mockResolvedValue(audio);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    render(<MeetingProvider account="company:user"><AssistantMeetingNotes storageScope="company:user:branch" /></MeetingProvider>);
+    fireEvent.click(screen.getByText("Lịch sử"));
+    fireEvent.click(await screen.findByText("Tải bản lưu trên máy"));
+    await vi.waitFor(() => expect(downloadSavedBlob).toHaveBeenCalledWith(audio, "cuoc-hop-" + segment));
+    expect(read).toHaveBeenCalledWith("company:user", "local", segment);
   });
 
   it("validates audio uploads and shows an empty history in the popup", () => {

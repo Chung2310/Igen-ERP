@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { HrEmptyIllustration } from "../hr/HrEmptyIllustration";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
 
@@ -14,8 +14,8 @@ export function HistoryEmpty({ message = "Chưa có lịch sử", compact = fals
   </div>;
 }
 
-export function HistoryRow({ title, date, detail, disabled, onOpen }: {
-  title: string; date: string; detail: string; disabled?: boolean; onOpen: () => void;
+export function HistoryRow({ title, date, detail, disabled, onOpen, children }: {
+  title: string; date: string; detail: string; disabled?: boolean; onOpen: () => void; children?: ReactNode;
 }) {
   return <li>
     <button type="button" disabled={disabled} onClick={onOpen}
@@ -26,6 +26,7 @@ export function HistoryRow({ title, date, detail, disabled, onOpen }: {
       </span>
       <span className="mt-1 line-clamp-2 break-words text-pretty text-sm text-on-surface-variant">{detail}</span>
     </button>
+    {children}
   </li>;
 }
 
