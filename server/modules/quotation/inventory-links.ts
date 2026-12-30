@@ -1,3 +1,4 @@
+import { ObjectId } from "mongodb";
 import { requiresLinkedQuotationSelection } from "../inventory/product-catalog/catalog-policy";
 import mongoose, { type ClientSession } from "mongoose";
 import { requiresInventoryCatalog, sellableVariants, type SellableVariant } from "../inventory/product-catalog/company-catalog";
@@ -65,6 +66,42 @@ export async function availableInventoryFilter() {
     alternatives.push({ _id: { $in: allowed.map(row => row._id) } });
   }
   return alternatives.length ? { $or: alternatives } : { inventoryVariantId: { $in: [] } };
+}
+
+// A stock SKU is selectable without copying it into a second price book.
+// An explicit quotation row reserves its SKU, even when expired or withdrawn.
+export async function activeCatalogItems(ids?: readonly ObjectId[], limit?: number): Promise<CatalogItem[]> {
+  if (ids && !ids.length) return [];
+  const ctx = quotationContext();
+  const { companyCode, branchId } = ctx;
+  const today = new Date().toISOString().slice(0, 10);
+  const collection = mongoose.connection.db!.collection<CatalogItem>(quotationCollectionName("catalogItems"));
+  const scope = { companyCode, branchId };
+  const [rows, stock] = await Promise.all([
+    collection.find({
+      ...scope, active: true, deletedAt: null, ...(ids ? { _id: { $in: [...ids] } } : {}),
+      $and: [
+        await availableInventoryFilter(),
+        { $or: [{ effectiveFrom: null }, { effectiveFrom: { $lte: today } }] },
+        { $or: [{ effectiveTo: null }, { effectiveTo: { $gte: today } }] },
+      ],
+    }).toArray(),
+    sellableVariants(ctx, { variantIds: ids?.map(String), includeProductName: true }),
+  ]);
+  if (stock.length) {
+    const reserved = new Set(await collection.distinct("sku", { ...scope, sku: { $in: stock.map(v => v.sku) } }));
+    for (const v of stock) {
+      if (reserved.has(v.sku) || !ObjectId.isValid(v.variantId)) continue;
+      const id = new ObjectId(v.variantId);
+      rows.push({
+        _id: id, companyId: ctx.scopeId, inventoryProductId: v.productId, inventoryVariantId: v.variantId,
+        sku: v.sku, name: v.name, unit: v.unit, description: v.description, price: v.price,
+        currency: "VND", active: true, createdAt: id.getTimestamp(), updatedAt: v.updatedAt ?? id.getTimestamp(),
+      });
+    }
+  }
+  rows.sort((a, b) => a.sku.localeCompare(b.sku, "vi"));
+  return limit === undefined ? rows : rows.slice(0, limit);
 }
 
 export async function inventoryReview(page: number) {

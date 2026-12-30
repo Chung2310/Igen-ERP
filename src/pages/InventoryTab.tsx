@@ -11,8 +11,9 @@ import { ConfirmDialog } from "../components/inventory/InventoryConfirmDialog";
 import { SummaryCard } from "../components/inventory/SummaryCard";
 import "./inventory-workspace.css";
 import { isModuleEnabled } from "../config/modules";
+import { ErpModal } from "../components/common/ErpModal";
 import { useEntityLabel } from "../modules/student-management/hooks/useEntityLabel";
-import { canReadStudentArea, canManageStudentArea } from "../utils/studentPermissionPolicy";
+import { canReadStudentArea } from "../utils/studentPermissionPolicy";
 import { useAuth } from "../context/AuthContext";
 import { ForecastOptions, ServiceForecastPanel } from "../components/inventory/ServiceForecastPanel";
 import { useBranch } from "../context/BranchContext";
@@ -72,7 +73,7 @@ function getStockLogItems(log: StockLog) {
   return [{ sku: log.sku, productName: log.productName, quantity: log.quantity }];
 }
 
-const InventoryPriceBook = lazy(() => import("../modules/quotation/InventoryPriceBook"));
+const catalogToolClass = "inline-flex min-h-9 items-center rounded-xl border border-outline-variant px-3 py-2 text-xs font-medium text-on-surface hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary";
 const LegacyServices = lazy(() => import("../modules/student-management/pages/Courses/CoursesPage").then(m => ({ default: m.CoursesPage })));
 const MedicalSupplies = lazy(() => import("../modules/healthcare/logistics/SupplyWorkspace"));
 
@@ -93,22 +94,16 @@ function InventoryWorkspace() {
   const showStock = Boolean(workspace && workspace.mode !== "services");
   const canViewSupplies = isModuleEnabled(userProfile?.enabledModules, "healthcare")
     && (hasPermission("healthcare:read") || hasPermission("healthcare:manage"));
-  const canViewPrices = isModuleEnabled(userProfile?.enabledModules, "quotation") && userProfile?.canUseAdvancedFeatures
-    && (hasPermission("quotation-price-book:read") || hasPermission("quotation-price-book:manage"));
   const entity = useEntityLabel(false);
   const permissions = userProfile?.permissions ?? [];
   const serviceAccess = isModuleEnabled(userProfile?.enabledModules, "student") && canReadStudentArea(permissions, "course");
   const canViewLegacy = serviceAccess && !entity.loading && entity.preset === "customer";
-  const legacyTab = subTab === "DỊCH VỤ CŨ";
+  const [tool, setTool] = useState<"lots" | "history" | null>(null);
   const centerId = userProfile && "centerId" in userProfile && typeof userProfile.centerId === "string" ? userProfile.centerId : undefined;
-  const priceTab = subTab === "BẢNG GIÁ";
-  const medicalTab = subTab === "VẬT TƯ Y TẾ";
-  const dedicatedTab = medicalTab || priceTab || legacyTab;
-  const isHiddenStockTab = legacyTab ? !canViewLegacy && !(serviceAccess && entity.loading && !entity.error)
-    : priceTab ? !canViewPrices : medicalTab ? !canViewSupplies : Boolean(workspace && ((workspace.mode === "services" && subTab !== "DỰ BÁO")
+  const isHiddenStockTab = Boolean(workspace && ((workspace.mode === "services" && subTab !== "DỰ BÁO")
     || (subTab === "IMEI / SERIAL" && !workspace.hasSerial)));
-  const isCatalogTab = subTab === "SẢN PHẨM" || isHiddenStockTab || (!dedicatedTab && !workspace && workspaceError);
-  const catalogLabel = workspace?.mode === "services" ? "Dịch vụ" : workspace?.mode === "mixed" ? "Sản phẩm & dịch vụ" : "Hàng hóa";
+  const isCatalogTab = subTab === "SẢN PHẨM" || isHiddenStockTab || (!workspace && workspaceError);
+  useEffect(() => { setTool(null); }, [subTab, activeBranchId]);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [stockLogs, setStockLogs] = useState<StockLog[]>([]);
@@ -733,7 +728,7 @@ function InventoryWorkspace() {
         id="inventory_tabs_switch"
       >
         <ModuleNavigationButton active={isCatalogTab} icon={<Package />} onClick={() => setSubTab("SẢN PHẨM")}>
-          {catalogLabel}
+          Sản phẩm & dịch vụ
         </ModuleNavigationButton>
         {workspace && showStock && <>
           {[
@@ -757,42 +752,24 @@ function InventoryWorkspace() {
           );
           })}
         </>}
-        {canViewPrices && <ModuleNavigationButton active={priceTab} icon={<ClipboardList />} onClick={() => setSubTab("BẢNG GIÁ")}>
-          Bảng giá
-        </ModuleNavigationButton>}
-        {canViewLegacy && <ModuleNavigationButton active={legacyTab} icon={<ClipboardList />} onClick={() => setSubTab("DỊCH VỤ CŨ")}>
-          Dịch vụ cũ
-        </ModuleNavigationButton>}
-        {canViewSupplies && <ModuleNavigationButton active={medicalTab} icon={<ClipboardList />} onClick={() => setSubTab("VẬT TƯ Y TẾ")}>
-          Vật tư y tế
-        </ModuleNavigationButton>}
         {workspace && <ModuleNavigationButton active={subTab === "DỰ BÁO"} icon={<TrendingUp />} onClick={() => setSubTab("DỰ BÁO")}>
           Dự báo
         </ModuleNavigationButton>}
       </ModuleNavigation>
 
       <div className="inventory-workspace min-h-0 flex-1 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:p-4" id="inventory_tab_content">
-        {priceTab && canViewPrices && <Suspense fallback={<p role="status">Đang tải bảng giá…</p>}>
-          <InventoryPriceBook />
-        </Suspense>}
-        {legacyTab && entity.loading && <p role="status">Đang tải cấu hình dịch vụ…</p>}
-        {legacyTab && canViewLegacy && <Suspense fallback={<p role="status">Đang tải dịch vụ…</p>}>
-          <div className="min-w-0 flex-1 overflow-auto">
-            <p className="p-3 text-pretty text-sm text-on-surface-variant">Dịch vụ đã khai báo trước đây. Thêm dịch vụ mới trong danh mục chung của Kho &amp; Sản phẩm.</p>
-            <LegacyServices selectedCenter={userProfile?.role === "superadmin" ? "all" : centerId || userProfile?.companyCode || "all"} canManage={canManageStudentArea(permissions, "course")} />
-          </div>
-        </Suspense>}
-        {medicalTab && canViewSupplies && activeBranchId && <Suspense fallback={<p role="status">Đang tải vật tư…</p>}>
-          <MedicalSupplies key={activeBranchId} branchId={activeBranchId} hasPermission={hasPermission} />
-        </Suspense>}
-        {!dedicatedTab && !workspace && !workspaceError && <p role="status" className="p-4 text-sm text-on-surface-variant">Đang tải danh mục…</p>}
-        {!dedicatedTab && workspaceError && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-on-surface-variant">
+        {!workspace && !workspaceError && <p role="status" className="p-4 text-sm text-on-surface-variant">Đang tải danh mục…</p>}
+        {workspaceError && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-on-surface-variant">
           Chưa tải được thiết lập danh mục.
           <button type="button" className="font-medium text-primary underline" onClick={() => void refreshWorkspace()}>Thử lại</button>
         </div>}
         {(workspace || workspaceError) && isCatalogTab && (
           <div className="space-y-6" id="product_catalog_menu">
             <ProductCatalogV2Section
+              extraActions={<>
+                {canViewSupplies && activeBranchId && showStock && <button type="button" aria-haspopup="dialog" className={catalogToolClass} onClick={() => setTool("lots")}>Quản lý lô</button>}
+                {canViewLegacy && <button type="button" aria-haspopup="dialog" className={catalogToolClass} onClick={() => setTool("history")}>Tra cứu dữ liệu cũ</button>}
+              </>}
               workspace={workspace ?? { mode: "mixed", configured: false, hasSerial: false }}
               branchId={activeBranchId}
               branchName={activeBranch?.name}
@@ -802,6 +779,20 @@ function InventoryWorkspace() {
               onWorkspaceSaved={applySavedWorkspace}
               onCatalogChanged={refreshWorkspace}
             />
+            {tool === "lots" && canViewSupplies && activeBranchId && showStock && (
+              <ErpModal native title="Quản lý lô và cấp phát" maxWidth="max-w-7xl" onClose={() => setTool(null)}>
+                <Suspense fallback={<TabLoader label="Đang tải dữ liệu lô…" />}>
+                  <MedicalSupplies key={activeBranchId} branchId={activeBranchId} hasPermission={hasPermission} />
+                </Suspense>
+              </ErpModal>
+            )}
+            {tool === "history" && canViewLegacy && (
+              <ErpModal native title="Tra cứu dịch vụ đã khai báo trước đây" maxWidth="max-w-6xl" onClose={() => setTool(null)}>
+                <Suspense fallback={<TabLoader label="Đang tải dịch vụ…" />}>
+                  <LegacyServices selectedCenter={userProfile?.role === "superadmin" ? "all" : centerId || userProfile?.companyCode || "all"} canManage={false} />
+                </Suspense>
+              </ErpModal>
+            )}
           </div>
         )}
 

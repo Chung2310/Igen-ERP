@@ -81,7 +81,7 @@ it("opens equipment via healthcare navigation without loading patient data", asy
 });
 it("keeps lot operations in inventory without a separate warehouse directory", async () => {
   stub();
-  window.history.replaceState(null, "", "/kho-san-pham?sub=vat-tu-y-te");
+  window.history.replaceState(null, "", "/kho-san-pham?sub=san-pham");
   render(<SupplyWorkspace branchId="branch" hasPermission={() => true} />);
   const menu = within(screen.getByRole("navigation", { name: "Điều hướng quản lý vật tư" }));
   expect(menu.queryByRole("button", { name: "Kho lưu trữ" })).toBeNull();
@@ -98,13 +98,11 @@ it("keeps lot operations in inventory without a separate warehouse directory", a
     "Đơn vị quy đổi",
   ])
     expect(menu.getByRole("button", { name: label })).toBeTruthy();
-  expect(
-    await screen.findByRole("button", { name: "+ Khai báo danh mục mới" }),
-  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "+ Khai báo danh mục mới" })).toBeNull();
   expect(
     screen.getByRole("button", { name: "+ Nhập kho theo lô" }),
   ).toBeTruthy();
-  expect(window.location.search).toContain("vat-tu-y-te");
+  expect(window.location.search).toContain("san-pham");
 });
 it("keeps creation and editing hidden for a reader", async () => {
   stub([row]);
@@ -230,7 +228,7 @@ it("uses the inventory SKU and locks the medical name and unit", async () => {
 it("routes healthcare staff with inventory access to one workspace", async () => {
   window.history.replaceState(null, "", "/quan-ly-y-te?sub=vat-tu");
   render(<HealthcareWorkspace branchId="a" hasPermission={() => true} useInventory />);
-  expect(screen.getByRole("link", { name: "Mở vật tư y tế" }).getAttribute("href")).toBe("/kho-san-pham?sub=vat-tu-y-te");
+  expect(screen.getByRole("link", { name: "Mở danh mục chung" }).getAttribute("href")).toBe("/kho-san-pham?sub=san-pham");
   expect(screen.queryByRole("navigation", { name: "Điều hướng quản lý vật tư" })).toBeNull();
 });
 

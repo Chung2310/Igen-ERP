@@ -319,11 +319,8 @@ export function HealthcareWorkspace({ branchId, hasPermission, useInventory = fa
       {tabs.map(({ key, label }) => <ModuleNavigationButton key={key} active={tab === key} icon={<HealthcareSidebarIcon name={key} className="size-5" />} filledIcon={<HealthcareSidebarIcon name={key} className="size-5" />} preferProvidedIcon title={label} onClick={() => navigate(key)}>{label}</ModuleNavigationButton>)}
     </ModuleNavigation>
     {tab === "supplies" ? <div className={panelClass}>
-      <p className="text-pretty text-sm text-on-surface-variant">Quản lý vật tư, nhập kho và cấp phát theo lô tại Kho &amp; Sản phẩm.</p>
-      {useInventory ? <>
-      <a className={buttonClass} href="/kho-san-pham?sub=vat-tu-y-te">Mở vật tư y tế</a>
-      <a className={buttonClass} href="/kho-san-pham?sub=vat-tu-y-te&section=transactions">Cấp phát theo lô</a>
-      </> : <p role="status">Bạn cần quyền xem Kho &amp; Sản phẩm để mở vật tư y tế.</p>}
+      <p className="text-pretty text-sm text-on-surface-variant">Quản lý vật tư, nhập kho và cấp phát theo lô tại Kho &amp; Sản phẩm → Sản phẩm &amp; dịch vụ → Quản lý lô.</p>
+      {useInventory ? <a className={buttonClass} href="/kho-san-pham?sub=san-pham">Mở danh mục chung</a> : <p role="status">Bạn cần quyền xem Kho &amp; Sản phẩm để mở vật tư y tế.</p>}
     </div> : <LogisticsPage key={`${branchId}:${tab}`} kind={tab} branchId={branchId} hasPermission={hasPermission} />}
   </div>;
   const pageTitle = tab === "settings" ? "Danh mục y tế" : sections.find(section => section.key === tab)?.label;

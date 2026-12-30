@@ -212,17 +212,16 @@ export default function SupplyCatalog({
           >
             − Xuất kho theo lô
           </button>
-          <button
+          {references.inventoryItems && <button
             type="button"
             className={secondaryActionClass}
-            disabled={!refs.data}
             onClick={() => {
               remember();
               setEditor({});
             }}
           >
-            + Khai báo danh mục mới
-          </button>
+            Liên kết SKU theo lô
+          </button>}
           <button
             type="button"
             className={cn(primaryCreateButtonClass, "min-h-9")}
@@ -429,7 +428,7 @@ export default function SupplyCatalog({
         {list.data && (
           <>
             <div className="space-y-3 md:hidden">
-              {!list.data.items.length && <p className="rounded-lg border border-outline-variant p-4 text-sm text-on-surface-variant">{archived ? "Không có vật tư đã ngừng sử dụng." : "Chưa có vật tư phù hợp. Chọn Khai báo danh mục mới để bắt đầu."}</p>}
+              {!list.data.items.length && <p className="rounded-lg border border-outline-variant p-4 text-sm text-on-surface-variant">{archived ? "Không có vật tư đã ngừng sử dụng." : "Chưa có vật tư phù hợp. Tạo sản phẩm theo lô trong danh mục chung."}</p>}
               {list.data.items.map((row) => <article key={row._id} className="space-y-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0"><h3 className="truncate text-balance text-sm font-semibold text-on-surface">{row.name}</h3><p className="text-xs text-on-surface-variant">{row.code} · {row.category || "Chưa phân loại"}</p></div>
@@ -454,7 +453,7 @@ export default function SupplyCatalog({
                 !list.data.items.length
                   ? archived
                     ? "Không có vật tư đã ngừng sử dụng."
-                    : "Chưa có vật tư phù hợp. Chọn Khai báo danh mục mới để bắt đầu."
+                    : "Chưa có vật tư phù hợp. Tạo sản phẩm theo lô trong danh mục chung."
                   : undefined
               }
             >

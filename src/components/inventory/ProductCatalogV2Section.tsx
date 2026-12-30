@@ -44,6 +44,7 @@ import type { CatalogKind, CatalogWorkspaceSettings, InventoryWorkspaceMode } fr
 import type { BranchRecord } from "../../services/branchService";
 
 type Props = {
+  extraActions?: React.ReactNode;
   workspace?: CatalogWorkspaceSettings;
   branchId?: string;
   branchName?: string;
@@ -62,7 +63,7 @@ const workspaceOptions: { value: InventoryWorkspaceMode; label: string }[] = [
 const rowActionClass = "inline-flex size-8 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
 const amount = new Intl.NumberFormat("vi-VN");
 
-export function ProductCatalogV2Section({ workspace, branchId, branchName, branches = [], canManage = true, canConfigureWorkspace, onWorkspaceSaved, onCatalogChanged }: Props = {}) {
+export function ProductCatalogV2Section({ extraActions, workspace, branchId, branchName, branches = [], canManage = true, canConfigureWorkspace, onWorkspaceSaved, onCatalogChanged }: Props = {}) {
   const handledDeepLink = useRef("");
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [resources, setResources] = useState<Resources>({ categories: [], brands: [], attributes: [] });
@@ -288,6 +289,7 @@ export function ProductCatalogV2Section({ workspace, branchId, branchName, branc
         onResetFilters={resetFilter}
         actions={
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {extraActions}
             {(canManage || canConfigureWorkspace) && <button type="button" onClick={() => {
               setWorkspaceDraft(mode);
               setWorkspaceSaveError("");

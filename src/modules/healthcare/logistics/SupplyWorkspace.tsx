@@ -25,18 +25,9 @@ export default function SupplyWorkspace({
   hasPermission: (code: string) => boolean;
 }) {
   const api = useMemo(() => healthcareApi(branchId), [branchId]);
-  const [active, setActive] = useState(() => {
-    const value = new URLSearchParams(location.search).get("section");
-    return tabs.some(([key]) => key === value) ? value! : "supplies";
-  });
+  const [active, setActive] = useState("supplies");
   const [version, setVersion] = useState(0);
   const canManage = hasPermission("healthcare:manage");
-  function navigate(value: string) {
-    setActive(value);
-    const url = new URL(location.href);
-    url.searchParams.set("section", value);
-    history.replaceState(history.state, "", url);
-  }
   return (
     <div className="healthcare-logistics flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-2 pb-0 pt-0 lg:px-0">
       <section
@@ -60,7 +51,7 @@ export default function SupplyWorkspace({
                     ? "border-primary font-semibold text-primary"
                     : "border-transparent font-medium text-on-surface-variant hover:border-outline-variant hover:text-on-surface",
                 )}
-                onClick={() => navigate(key)}
+                onClick={() => setActive(key)}
               >
                 {label}
               </button>

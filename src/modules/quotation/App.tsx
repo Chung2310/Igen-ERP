@@ -248,7 +248,7 @@ useEffect(() => { setUser(quotationClientUser()); setCheckingSession(false); }, 
   useEffect(() => {
     const sub = new URLSearchParams(window.location.search).get("sub");
     if (sub === "bang-gia") {
-      window.location.replace("/kho-san-pham?sub=bang-gia");
+      window.location.replace("/kho-san-pham?sub=san-pham");
       return;
     }
     if (!sub || sub === "tong-quan") window.history.replaceState(null, "", sectionPaths.quotes);

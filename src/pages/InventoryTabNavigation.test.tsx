@@ -12,9 +12,8 @@ const legacy = vi.hoisted(() => ({ enabled: false, allowed: false }));
 vi.mock("../modules/student-management/hooks/useEntityLabel", () => ({ useEntityLabel: () => ({ preset: "customer", loading: false }) }));
 vi.mock("../modules/student-management/pages/Courses/CoursesPage", () => ({ CoursesPage: ({canManage}: {canManage: boolean}) => <p>{canManage ? "Chỉnh sửa" : "Tra cứu dịch vụ"}</p> }));
 const prices = vi.hoisted(() => ({ enabled: false }));
-vi.mock("../modules/quotation/InventoryPriceBook", () => ({ default: () => <div>Quản lý đơn giá theo SKU</div> }));
 vi.mock("../context/AuthContext", () => ({
-  useAuth: () => ({ user: { uid: "admin-1" }, userProfile: { role: "admin", permissions: legacy.allowed ? ["people:read"] : [], enabledModules: legacy.enabled ? ["inventory", "student"] : prices.enabled ? ["inventory", "quotation"] : ["inventory"], canUseAdvancedFeatures: prices.enabled }, hasPermission: () => true }),
+  useAuth: () => ({ user: { uid: "admin-1" }, userProfile: { role: "admin", permissions: legacy.allowed ? ["people:read"] : [], enabledModules: legacy.enabled ? ["inventory", "student"] : prices.enabled ? ["inventory", "quotation", "healthcare"] : ["inventory"], canUseAdvancedFeatures: prices.enabled }, hasPermission: () => true }),
 }));
 
 vi.mock("../context/BranchContext", () => ({
@@ -66,22 +65,24 @@ describe("InventoryTab navigation standardization", () => {
     window.history.replaceState(null, "", "/kho-san-pham?sub=dich-vu-cu");
     vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "services", configured: true, hasSerial: false });
     render(<InventoryTab />);
-    if (allowed) expect(await screen.findByText("Tra cứu dịch vụ")).toBeTruthy();
-    else {
-      await waitFor(() => expect(window.location.search).not.toContain("dich-vu-cu"));
-      expect(screen.queryByRole("button", {name: "Dịch vụ cũ"})).toBeNull();
-      expect(screen.queryByText("Tra cứu dịch vụ")).toBeNull();
-    }
+    await waitFor(() => expect(window.location.search).toContain("sub=san-pham"));
+    expect(screen.queryByRole("button", {name: "Dịch vụ cũ"})).toBeNull();
+    if (allowed) {
+      fireEvent.click(await screen.findByRole("button", { name: "Tra cứu dữ liệu cũ" }));
+      expect(await screen.findByText("Tra cứu dịch vụ")).toBeTruthy();
+    } else expect(screen.queryByRole("button", { name: "Tra cứu dữ liệu cũ" })).toBeNull();
   });
 
-  it("opens the price book in Inventory even for service businesses", async () => {
+  it.each(["bang-gia", "vat-tu-y-te", "dich-vu-cu"])("routes %s to one shared catalog", async slug => {
     prices.enabled = true;
-    window.history.replaceState(null, "", "/kho-san-pham?sub=bang-gia");
-    vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "services", configured: true, hasSerial: false });
+    window.history.replaceState(null, "", "/kho-san-pham?sub=" + slug);
+    vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "mixed", configured: true, hasSerial: false });
     render(<InventoryTab />);
-    expect(await screen.findByText("Quản lý đơn giá theo SKU")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Bảng giá" })).toBeTruthy();
-    expect(window.location.search).toContain("sub=bang-gia");
+    const nav = within(screen.getByRole("navigation", { name: "Mục Kho & Sản phẩm" }));
+    expect(await screen.findByLabelText("Tìm trong danh mục")).toBeTruthy();
+    expect(nav.getByRole("button", {name: "Sản phẩm & dịch vụ"}).getAttribute("aria-current")).toBe("page");
+    expect(nav.queryByRole("button", {name: /Bảng giá|Vật tư y tế|Dịch vụ cũ/})).toBeNull();
+    expect(window.location.search).toContain("sub=san-pham");
   });
 
   it("shows warehouse operations and Serial for companies using them", async () => {
@@ -95,7 +96,7 @@ describe("InventoryTab navigation standardization", () => {
     expect(screen.queryByRole("button", { name: "Vật tư y tế" })).toBeNull();
 
     const expectedTabs = [
-      "Hàng hóa",
+      "Sản phẩm & dịch vụ",
       "Kho hàng",
       "Nhập hàng",
       "IMEI / Serial",
@@ -111,7 +112,7 @@ describe("InventoryTab navigation standardization", () => {
     }
 
     // Check active tab has aria-current="page"
-    const activeTabButton = within(nav).getByRole("button", { name: "Hàng hóa" });
+    const activeTabButton = within(nav).getByRole("button", { name: "Sản phẩm & dịch vụ" });
     expect(activeTabButton.getAttribute("aria-current")).toBe("page");
   });
 
@@ -119,7 +120,7 @@ describe("InventoryTab navigation standardization", () => {
     vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "services", configured: true, hasSerial: true });
     render(<InventoryTab />);
     const nav = screen.getByRole("navigation", { name: "Mục Kho & Sản phẩm" });
-    expect(await within(nav).findByRole("button", { name: "Dịch vụ" })).toBeTruthy();
+    expect(await within(nav).findByRole("button", { name: "Sản phẩm & dịch vụ" })).toBeTruthy();
     expect(within(nav).queryByRole("button", { name: "Nhập hàng" })).toBeNull();
     expect(within(nav).queryByRole("button", { name: "IMEI / Serial" })).toBeNull();
     expect(await screen.findByRole("button", { name: "Thêm dịch vụ" })).toBeTruthy();

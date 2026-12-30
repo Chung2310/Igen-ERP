@@ -1,5 +1,5 @@
 import { requiresInventoryCatalog } from "../inventory/product-catalog/company-catalog";
-import { availableInventoryFilter, bindInventory } from "./inventory-links";
+import { activeCatalogItems, bindInventory } from "./inventory-links";
 import { createHash } from "node:crypto";
 import mongoose, { type ClientSession } from "mongoose";
 import { ObjectId, type Document, type AnyBulkWriteOperation } from "mongodb";
@@ -84,11 +84,23 @@ export async function listCatalog(query: Record<string, unknown>) {
     const pattern = new RegExp(query.q.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     filter.$or = [{ sku: pattern }, { name: pattern }, { description: pattern }];
   }
-  if (query.status === "active") filter.$and.push(await availableInventoryFilter());
   const paged = query.page !== undefined;
   const page = Number(query.page || 1), pageSize = Number(query.pageSize || 100);
   if (!Number.isSafeInteger(page) || page < 1 || page > 100000 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 1000) throw error(400, "Phân trang không hợp lệ.");
   const sorts: Record<string, Record<string, 1 | -1>> = { name_asc: { name: 1, _id: 1 }, name_desc: { name: -1, _id: 1 }, price_asc: { price: 1, _id: 1 }, price_desc: { price: -1, _id: 1 } };
+  if (query.status === "active") {
+    const pattern: RegExp | undefined = filter.$or?.[0]?.sku;
+    const rows = (await activeCatalogItems()).filter(row =>
+      !pattern || [row.sku, row.name, row.description].some(value => pattern.test(value || "")));
+    const sort = String(query.sort);
+    const direction = sort.endsWith("_desc") ? -1 : 1;
+    if (sorts[sort]) rows.sort((a, b) => direction * (sort.startsWith("price") ? a.price - b.price : a.name.localeCompare(b.name, "vi")));
+    const offset = paged ? (page - 1) * pageSize : 0;
+    const total = rows.length;
+    return { inventoryRequired: true, items: rows.slice(offset, offset + (paged ? pageSize : 5000)), total,
+      page, pageSize: paged ? pageSize : 5000, nextPage: paged && offset + pageSize < total ? page + 1 : null,
+      truncated: !paged && total > 5000, currency: "VND" };
+  }
   const [items, total] = await Promise.all([catalog().find(filter).sort(sorts[String(query.sort)] || { sku: 1, _id: 1 }).skip(paged ? (page - 1) * pageSize : 0).limit(paged ? pageSize : 5000).toArray(), catalog().countDocuments(filter)]);
   return { inventoryRequired: requiresInventoryCatalog(scope()), items: items.map(row => ({ ...row, updatedAt: revision(row) })), total, page, pageSize: paged ? pageSize : 5000, nextPage: paged && page * pageSize < total ? page + 1 : null, truncated: !paged && total > 5000, currency: "VND" };
 }

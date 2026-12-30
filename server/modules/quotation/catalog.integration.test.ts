@@ -2,7 +2,7 @@ import { auditCompanyCatalog } from "../../../tools/audit-company-catalog";
 import { ProductCatalogModel } from "../../model/product-catalog.model";
 import { ProductVariantModel } from "../../model/product-variant.model";
 import { ProductPriceModel } from "../../model/product-price.model";
-import { inventoryChoices, inventoryReview } from "./inventory-links";
+import { activeCatalogItems, inventoryChoices, inventoryReview } from "./inventory-links";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
@@ -39,7 +39,19 @@ describe("quotation product management", () => {
     await ProductPriceModel.collection.insertMany([branch, "outside"].map(branchId => ({
       companyCode, branchId, productId: String(productId), variantId: String(variantId), sku, sellingPrice: 788, costPrice: 555, status: "active"
     })));
+    const direct = await run(() => listCatalog({ status: "active", q: sku }), ctx);
+    expect(direct.total).toBe(1);
+    expect(direct.items[0]).toMatchObject({ _id: variantId, sku, price: 788, name: product.name });
+    expect(direct.items[0]).not.toHaveProperty("costPrice");
+    expect(await run(() => activeCatalogItems([variantId]), context(companyCode, "outside"))).toEqual([]);
+    expect(await run(() => activeCatalogItems([variantId]), context("ANOTHER"))).toEqual([]);
+    expect(await run(() => activeCatalogItems([variantId]), ctx)).toHaveLength(1);
+    const changed = new Date(Date.now() + 1000);
+    await ProductPriceModel.collection.updateOne({ companyCode, branchId: branch, sku }, { $set: { updatedAt: changed, sellingPrice: 800 } });
+    expect((await run(() => activeCatalogItems([variantId]), ctx))[0]).toMatchObject({ updatedAt: changed, price: 800 });
+    await ProductPriceModel.collection.updateOne({ companyCode, branchId: branch, sku }, { $set: { sellingPrice: 788 } });
     const legacy = await run(() => createCatalogProduct(product, randomUUID()), ctx);
+    expect(await run(() => activeCatalogItems([variantId]), ctx)).toEqual([]);
     expect((await run(() => inventoryReview(1), ctx)).items[0].state).toBe("candidate");
     expect((await run(() => inventoryChoices("987654"), ctx)).items[0]).toMatchObject({ sku, price: 788 });
     expect((await run(() => inventoryChoices("WARE"), ctx)).items[0]).not.toHaveProperty("costPrice");
