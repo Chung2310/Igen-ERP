@@ -2528,7 +2528,7 @@ export async function assistantTurnStatus(req: AuthenticatedRequest, requestId: 
 
   return Date.now() - new Date(turn.updatedAt).getTime() > ASSISTANT_TURN_RECOVERY_WINDOW_MS
     ? uncertainReply()
-    : processingReply();
+    : { ...processingReply(), ...(turn.legalStage ? { legalStage: turn.legalStage as AssistantReply["legalStage"] } : {}) };
 }
 
 export interface TurnExecutionControl { background?: boolean; cancelled?: () => Promise<boolean>; signal?: AbortSignal; readV2?: import("./read-v2-contract").ClientReadTurnV2; }

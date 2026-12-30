@@ -171,6 +171,7 @@ export interface EstimateRevision {
   }>;
 }
 export interface AssistantReply {
+  legalStage?: import("./legal-stage").LegalStage;
   acceptsQuotationProducts?: boolean;
   reply: string;
   filePending?: boolean;

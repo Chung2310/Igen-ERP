@@ -44,7 +44,7 @@ const projectFileSchema = new Schema({
 projectFileSchema.index({ companyCode: 1, userId: 1, branchId: 1, projectId: 1, fileId: 1 }, { unique: true });
 projectFileSchema.index({ companyCode: 1, userId: 1, branchId: 1, projectId: 1, updatedAt: -1 });
 export const AssistantProjectFileModel = model("AssistantProjectFile", projectFileSchema);
-const turnSchema = new Schema({ ...scope, branchId: { type: String, default: "" }, requestId: { type: String, required: true }, conversationId: { type: String, required: true }, digest: { type: String, required: true }, status: { type: String, enum: ["processing", "executing", "completed", "uncertain"], default: "processing" }, actionId: String, workflowVersion: Number, payload: Schema.Types.Mixed, result: Schema.Types.Mixed }, { timestamps: true });
+const turnSchema = new Schema({ ...scope, legalStage: String, branchId: { type: String, default: "" }, requestId: { type: String, required: true }, conversationId: { type: String, required: true }, digest: { type: String, required: true }, status: { type: String, enum: ["processing", "executing", "completed", "uncertain"], default: "processing" }, actionId: String, workflowVersion: Number, payload: Schema.Types.Mixed, result: Schema.Types.Mixed }, { timestamps: true });
 turnSchema.add({ steps: { type: [Schema.Types.Mixed], default: [] }, businessCallJournal: { type: Schema.Types.Mixed, default: undefined }, readV2: { type: Schema.Types.Mixed, default: undefined } });
 turnSchema.index({ companyCode: 1, userId: 1, branchId: 1, requestId: 1 }, { unique: true });
 turnSchema.index({ companyCode: 1, userId: 1, conversationId: 1, createdAt: -1 });

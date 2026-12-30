@@ -1,3 +1,4 @@
+import { LegalResearchStatus } from "./LegalResearchStatus";
 import { HistoryEmpty, type RecentSource } from "./AssistantHistoryList";
 import { restoredMeeting, useMeetingResumeScope } from "./MeetingSession";
 import { AssistantQuotationRevision } from "./AssistantQuotationRevision";
@@ -2673,9 +2674,15 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       </div>}
                     </section>}
                     {showReplyDetails && lastReply?.link && <a href={lastReply.link} className={cn("inline-block rounded px-2 py-1 text-sm text-primary underline", focusClass)}>{["failed", "unsupported", "uncertain"].includes(lastReply.status) ? "Mở phân hệ để kiểm tra" : "Xem kết quả"}</a>}
-                    {isLoading && isOpen && !(retryRef.current?.regenerate && !isViewingHistory && assistantRegenerationIndex(displayMessages, retryRef.current.regenerate) >= 0) && <div role="status" aria-label={retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : retryRef.current ? "Đang soạn câu trả lời" : "Đang tải cuộc trò chuyện"} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
-                      <span className="assistant-thinking-dots" aria-hidden="true"><span /><span /><span /></span>
-                    </div>}
+                    {isLoading && isOpen && !(retryRef.current?.regenerate && !isViewingHistory && assistantRegenerationIndex(displayMessages, retryRef.current.regenerate) >= 0) && (
+                      retryRef.current?.legalMode && !isViewingHistory ? (
+                        <LegalResearchStatus key={retryRef.current.requestId} requestId={retryRef.current.requestId} branchId={branchId} onReveal={followReplyReveal} />
+                      ) : (
+                        <div role="status" aria-label={retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : retryRef.current ? "Đang soạn câu trả lời" : "Đang tải cuộc trò chuyện"} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
+                          <span className="assistant-thinking-dots" aria-hidden="true"><span /><span /><span /></span>
+                        </div>
+                      )
+                    )}
                   </div>
                 </div>
                 <footer className={cn("relative shrink-0 bg-surface-container-lowest px-3 py-2", (!headerPanel || fullscreen) && "sm:px-6")}>
