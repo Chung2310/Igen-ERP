@@ -75,11 +75,14 @@ it("indexes published shared versions, follows changes and respects pending stat
   expect(await directoryTarget(q, "2026-12-29", {})).toMatchObject({ ids: [targetId], articles: ["Điều 1"] });
   expect(await directoryTarget(q, "2022-12-29", {})).toBeUndefined();
   expect(await directoryTarget(q, "2026-12-29", { jurisdiction: "local" })).toBeUndefined();
+  expect(await directoryChanges(targetId)).toMatchObject([{id:"200",action:"amends"}]);
+  expect(await directoryChanges(targetId,"")).toEqual([]);
   expect(await directoryChanges(targetId, "Điều 1")).toMatchObject([{ id: "200", action: "amends", targetClause: "2" }]);
   await mongoose.connection
     .db!.collection<{ _id: string; pending: boolean }>("legal_daily_queue")
     .insertOne({ _id: "200", pending: true });
   expect(await directoryChanges(targetId, "Điều 1")).toEqual([]);
+  expect(await directoryChanges(targetId)).toEqual([]);
   await pauseDirectory();
   expect((await directoryStatus())?.status).toBe("completed");
 });

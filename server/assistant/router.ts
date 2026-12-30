@@ -1,3 +1,4 @@
+import { legalTurnResponse } from "./legal-turn-response";
 import { meetingAudioLimit } from "../../src/shared/meeting-audio-limits";
 import { hasCompleteFeatures } from "../service/erp-features";
 import { Router, type Response } from "express";
@@ -573,7 +574,12 @@ assistantRouter.post("/turns", parseConversationFileUpload, validateAssistantTur
     if ((req.body.text || req.body.decision) && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);
     await assertNoActiveAssistantJob(req, req.body.conversationId);
   }
-  return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));
+  return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => {
+    const work = processTurn(req, req.body, { signal });
+    return req.body.legalMode === true && req.body.mode === "qa"
+      ? legalTurnResponse(work, () => assistantTurnStatus(req, req.body.requestId))
+      : work;
+  }));
 }));
 assistantRouter.post("/jobs", (req: any, res: any, next: any) => Object.prototype.hasOwnProperty.call(req.body || {}, "schemaVersion")
   ? res.status(400).json({ success: false, message: "V2 hiện chỉ hỗ trợ đường trực tiếp, chưa hỗ trợ tác vụ nền." }) : next(),
