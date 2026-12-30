@@ -123,6 +123,8 @@ export interface OpenRouterChatParams {
   jsonMode?: boolean;
   /** Bound the requested output size for calls with predictable response lengths. */
   maxTokens?: number;
+  /** Optional total token ceiling for a retry after a length-limited JSON response. */
+  lengthRetryMaxTokens?: number;
   /** Optional JSON schema — injected into system prompt as instruction */
   responseSchema?: object;
   /** Let the model perform bounded, multi-step web searches and return source citations. */
@@ -183,7 +185,7 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
 
   const allowFallback = params.allowFallback !== false;
   const run = (model: string, retries: number, timeoutMs: number, failoverOnUnavailable: boolean) => {
-    const action = () => chatWithRetries(OPENROUTER_BASE_URL, apiKey, model, messages, temperature, jsonRequested, retries, params.webSearch, params.webSearchMode, maxTokens, timeoutMs, failoverOnUnavailable);
+    const action = () => chatWithRetries(OPENROUTER_BASE_URL, apiKey, model, messages, temperature, jsonRequested, retries, params.webSearch, params.webSearchMode, maxTokens, timeoutMs, failoverOnUnavailable, params.lengthRetryMaxTokens);
     return context ? billAiCall("text", model, action) : action();
   };
   try {
@@ -210,6 +212,7 @@ async function chatWithRetries(
   maxTokens?: number,
   timeoutMs = 40_000,
   failoverOnUnavailable = false,
+  lengthRetryMaxTokens?: number,
 ): Promise<{ text: string; citations?: OpenRouterCitation[] }> {
   const body: Record<string, any> = {
     model,
@@ -270,9 +273,24 @@ async function chatWithRetries(
         return (await response.json()) as any;
       }));
       observeModelUsage(data?.usage?.cost);
-      const message = data.choices?.[0]?.message;
-      const text: string = typeof message?.content === "string" ? message.content : "";
-      if (!text.trim()) throw Object.assign(new Error('OpenRouter returned an empty completion.'), { status: 502 });
+      const choice = data?.choices?.[0];
+      const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
+      const truncated = choice?.finish_reason === "length";
+      // Only callers explicitly budgeting for structured retries can raise the limit.
+      // A truncated JSON prefix must never be counted as a successful assessment.
+      if (!text.trim() || (jsonMode && truncated && lengthRetryMaxTokens !== undefined)) {
+        const limit = body.max_tokens;
+        const finish = ["length","stop","error","content_filter","tool_calls"].includes(choice?.finish_reason)
+          ? choice.finish_reason : "unknown";
+        const count = (n:unknown) => Number.isSafeInteger(n) ? n : "unknown";
+        const reason = text.trim() ? "truncated JSON" : "an empty completion";
+        const detail = `finish=${finish} max_tokens=${count(limit)} completion_tokens=${count(data?.usage?.completion_tokens)} attempt=${attempt}`;
+        if (truncated && jsonMode && limit && lengthRetryMaxTokens !== undefined && Number.isSafeInteger(lengthRetryMaxTokens) &&
+            lengthRetryMaxTokens > limit && attempt < maxRetries) body.max_tokens = lengthRetryMaxTokens;
+        const error = Object.assign(new Error(`OpenRouter returned ${reason}. ${detail}`), {status:502});
+        if (attempt >= maxRetries || failoverOnUnavailable) console.warn("[OpenRouter]",error.message);
+        throw error;
+      }
       const parseCitation = (citation: any): OpenRouterCitation | null => {
         const rawUrl = typeof citation === "string" ? citation : citation?.url;
         if (typeof rawUrl !== "string") return null;
@@ -286,7 +304,7 @@ async function chatWithRetries(
           url: safeUrl.slice(0, 2048),
         };
       };
-      const annotationSources = (Array.isArray(message?.annotations) ? message.annotations : [])
+      const annotationSources = (Array.isArray(choice?.message?.annotations) ? choice.message.annotations : [])
         .map((annotation: any) => parseCitation(annotation?.url_citation || annotation))
         .filter((source: OpenRouterCitation | null): source is OpenRouterCitation => source !== null);
       const topLevelSources = (Array.isArray(data.citations) ? data.citations : [])
