@@ -9,7 +9,6 @@ import { findLeadForIntake, upsertLeadFromIntake } from "../../lead-intake.servi
 vi.mock("../../../../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => true }));
 vi.mock("../../../model/page-chat-flow.model", () => ({ PageChatFlowModel: { findOne: vi.fn() }, PageChatFlowStateModel: { findOne: vi.fn(), updateOne: vi.fn() } }));
 vi.mock("../../../model/lead-intake-profile.model", () => ({ LeadIntakeProfileModel: { find: vi.fn(), exists: vi.fn() } }));
-vi.mock("../../../../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => true }));
 vi.mock("../../ai-reply-provider", () => ({ generateReplyCompletion: vi.fn() }));
 vi.mock("../../page-customer.service", () => ({ PAGE_CUSTOMER_NOTES_KEY: "__customer_notes", savePageCustomer: vi.fn() }));
 vi.mock("../../lead-intake.service", () => ({ findLeadForIntake: vi.fn(), upsertLeadFromIntake: vi.fn() }));
