@@ -426,6 +426,45 @@ export function legalAnswerMessages(query: string, context: string, overview = f
   ];
 }
 
+// When synthesis fails, identify the law and explain only scope and explicit
+// cross-references. A sample provision cannot establish what changed this year.
+export function namedOverviewFallback<T extends LegalMatch & {citation:string}>(
+  sources:T[], urls:Set<string>, day:string,
+) {
+  const primary = sources.filter(row=>urls.has(row.sourceUrl));
+  if (!primary.length) return;
+  const scope = primary.find(row=>readingGuide([row]));
+  const rule = primary.find(row=>exceptionClause(row.text) && /có hiệu lực/iu.test(row.text));
+  const exception = rule && primary.find(row=>row.symbol === rule.symbol && row.versionNumber === rule.versionNumber &&
+    row.article === rule.article && row.clause === exceptionClause(rule.text) && !row.point);
+  const law = scope ?? rule ?? primary[0];
+  const selected = new Set<T>([law]);
+  if (rule && exception) { selected.add(rule); selected.add(exception); }
+  const related = new Map<string,T>();
+  for (const row of sources) {
+    if (!row.sourceUrl || urls.has(row.sourceUrl) || related.has(row.sourceUrl)) continue;
+    const title = " " + normalizeLegal(row.title) + " ";
+    if (!title.includes(" " + normalizeLegal(law.symbol) + " ") &&
+        !title.includes(" " + normalizeLegal(law.title).replace(/ (?:so )?\d+ \d{4} qh\d+$/, "") + " ")) continue;
+    if (/\b(?:sua doi|bo sung|thay the|bai bo|huong dan|thi hanh|quy dinh chi tiet)\b/.test(title)) related.set(row.sourceUrl,row);
+    if (related.size === 3) break;
+  }
+  const cited = [...selected,...related.values()].map((row,i)=>({...row,citation:"["+(i+1)+"]"}));
+  const title = law.title.includes(law.symbol) ? law.title : law.title + " (" + law.symbol + ")";
+  const lines = ["Mình tìm thấy " + title + (law.effectiveDate ? ", có ngày hiệu lực chung theo danh mục là " + formatAssistantTemporalValue(law.effectiveDate) : "") + " [1]."];
+  const guide = readingGuide(cited.slice(0,selected.size));
+  if (guide) lines.push(guide);
+  const partial = law.status === "partially_effective";
+  lines.push((partial ? "Văn bản này đã hết hiệu lực một phần [1]. " : "") +
+    "Mình chưa đủ căn cứ để xác nhận những nội dung đã thay đổi tính đến " + formatAssistantTemporalValue(day) + ".");
+  if (related.size) {
+    lines.push("Văn bản liên quan cần đối chiếu thêm");
+    for (const row of cited.slice(selected.size)) lines.push("• " + row.symbol + " " + row.citation);
+  }
+  if (!guide || partial) lines.push("Bạn muốn kiểm tra quy định nào? Bạn có thể kể ngắn gọn tình huống của mình.");
+  return {sources:cited,answer:lines.join("\n\n")};
+}
+
 async function overviewByTitle(name: string, day: string, filters: LegalSearchFilters) {
   const { rows } = await sharedCatalog();
   const candidates = overviewLaws(name, rows, day, filters);
@@ -638,34 +677,9 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         sources.every(row => row.sourceUrl === sources[0].sourceUrl && row.article === sources[0].article);
       // Keep excerpts from different application dates separate. Never
       // present the rejected draft as an interpretation of these fragments.
-      if (named && plan?.dates.length === 1 && plan.intents.includes("cập nhật") && overviewData?.primaryUrls.size === 1) {
-        const primary = sources.filter(row => overviewData.primaryUrls.has(row.sourceUrl));
-        if (primary.length) {
-          const law = primary[0];
-          const title = law.title.includes(law.symbol) ? law.title : law.title + " (" + law.symbol + ")";
-          const identity = law.effectiveDate
-            ? title + " có ngày hiệu lực theo danh mục là " + formatAssistantTemporalValue(law.effectiveDate)
-            : title;
-          const limit = "\nTính đến " + formatAssistantTemporalValue(plan.dates[0]) +
-            ", mình chưa xác minh được đầy đủ các sửa đổi." +
-            (sources.some(row=>row.status === "partially_effective") ? " Văn bản hết hiệu lực một phần. Mình chỉ dùng các điều đã rà soát." : "");
-          const quotes = articleExcerpts([law,...sources.filter(row=>row.sourceUrl !== law.sourceUrl),...primary.slice(1)], "", "Trích đoạn để đối chiếu");
-          if (quotes) {
-            const first = quotes.sources.find(row=>row.sourceUrl === law.sourceUrl) ?? law;
-            const cited = quotes.sources.includes(first) ? quotes.sources : [first,...quotes.sources];
-            const guide = readingGuide(cited.filter(row=>row.sourceUrl === law.sourceUrl));
-            const intro = identity + " " + first.citation + "." + (guide ? "\n" + guide : "");
-            return sendExcerpts({sources:cited,answer:intro + limit + "\n\n" + quotes.answer});
-          }
-          const outline = primary.slice(0,4).map(row=>{
-            const firstLine = row.text.trim().split(/\r?\n/)[0].trim();
-            const heading = firstLine.length <= 120 && /^[\p{L}][\p{L}\p{M} ,()-]+$/u.test(firstLine)
-              ? " – " + firstLine : "";
-            return row.article + heading + " " + row.citation;
-          });
-          return sendExcerpts({sources:primary.slice(0,4),answer:identity + " " + law.citation + "\n" + outline.join("\n") + limit +
-            "\nBạn muốn tìm hiểu vấn đề cụ thể nào? Bạn có thể kể ngắn gọn tình huống của mình."});
-        }
+      if (named && plan?.dates.length === 1 && overviewData?.primaryUrls.size === 1) {
+        const summary = namedOverviewFallback(sources, overviewData.primaryUrls, plan.dates[0]);
+        if (summary) return sendExcerpts(summary);
       }
       const excerpts = plan
         ? plan.dates.length === 1 && articleExcerpts(sources, "", "Chưa xác minh được bản tổng hợp. Bạn có thể đối chiếu các đoạn gốc dưới đây. Có thể còn điều kiện hoặc ngoại lệ khác." + scopeNote)
