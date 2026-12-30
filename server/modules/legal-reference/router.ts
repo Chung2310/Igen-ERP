@@ -1,7 +1,7 @@
 import { relatedClauses } from "./services/legal-related-clauses";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
-import { overviewSubject, research, researchRequest } from "./services/legal-overview";
+import { activityQuestion, overviewSubject, research, researchRequest } from "./services/legal-overview";
 import { stageReporter } from "./services/legal-progress";
 import { analyzeLegalSituation, isLegalSituation, unclearDismissal } from "./services/legal-narrative";
 import { titleRequest, lawPointers, verifiedHeading, lawSummary } from "./services/legal-law-title";
@@ -722,6 +722,8 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       ? "Mình chưa xác nhận được đầy đủ điều kiện về " + selected + ". Bạn định thực hiện việc này trong hoàn cảnh nào?"
       : selection
       ? "Mình chưa đủ căn cứ để trả lời chắc chắn về " + query + ". Bạn có thể kể ngắn gọn tình huống bạn đang gặp không?"
+      : activity && overviewData && overviewData.factors.length>=2
+      ? "Để biết quy định nào áp dụng, bạn có thể kiểm tra trước những thông tin sau.\n\n" + overviewData.factors.map(s=>"• "+s[0].toLocaleUpperCase("vi")+s.slice(1)).join("\n") + "\n\nMình chưa xác nhận được đầy đủ các điều kiện. Bạn đã có thông tin nào trong số này?"
       : incompleteConsultation(query, overviewData?.options.length ? overviewData.options : overviewData?.topics, !!activity);
     const researchEvidence = (rows:LegalMatch[])=>activityPool.length ? [...rows,...relatedClauses(rows,activityPool)] : rows;
     const matches = overviewData ? researchEvidence(overviewData.evidence) : await lookupLegalMatches(query, asOf, filters);
@@ -808,9 +810,10 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const activityAnswer = activity && plan?.mode === "asOf" && plan.dates.length===1 && !wantsReferences(query);
     let drafts=0;
     let firstDecision=activityAnswer && !selected && !plan?.intents.includes("cập nhật") ? overviewData?.firstDecision : undefined;
-    let firstStep=!!firstDecision;
-    const firstStepGoal="Chỉ giải thích việc đầu tiên người hỏi có thể tự kiểm tra trước khi bắt đầu. Nêu điều kiện chung, ý nghĩa thực tế và dữ kiện cần kiểm tra thêm. Nếu có ngoại lệ, giải thích khi nào cần đối chiếu thêm, không khẳng định người hỏi được hưởng ngoại lệ. Không liệt kê ví dụ ngoại lệ đặc thù. Không mở rộng sang giai đoạn khác.";
-    const draftQuery=()=>firstDecision?.question ?? (firstStep ? "Trước khi bắt đầu hoạt động trong câu hỏi dưới đây, điều kiện đầu tiên cần kiểm tra là gì và khi nào phải kiểm tra thêm?\n"+query : query);
+    const practicalQuestion=activityAnswer && !selected ? activityQuestion(query) : undefined;
+    let firstStep=!!(practicalQuestion || firstDecision);
+    const firstStepGoal="Chỉ giải thích việc đầu tiên người hỏi có thể tự kiểm tra trước khi bắt đầu. Nêu điều kiện chung, ý nghĩa thực tế và dữ kiện cần kiểm tra thêm. Nếu có ngoại lệ, nêu rõ quy tắc chung có ngoại lệ và cần đối chiếu thêm trước khi áp dụng. Không biến điều kiện có cụm theo quy định thành bắt buộc tuyệt đối. Không khẳng định người hỏi được hưởng ngoại lệ. Không liệt kê ví dụ ngoại lệ đặc thù. Không mở rộng sang giai đoạn khác.";
+    const draftQuery=()=>firstDecision?.question ?? practicalQuestion ?? (firstStep ? "Trước khi bắt đầu hoạt động trong câu hỏi dưới đây, điều kiện đầu tiên cần kiểm tra là gì và khi nào phải kiểm tra thêm?\n"+query : query);
     const generate = (retry?: {draft:string; hint:string}) => {
       drafts++;
       const context = legalAnswerContext(sources);
@@ -843,7 +846,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
           selected ? selectedGoal : firstStep ? firstStepGoal : overviewGoal(),
           selected ? "Bắt đầu bằng trường hợp cụ thể. Nêu đủ từng điều kiện cần đồng thời thỏa mãn và mọi giới hạn về đối tượng, địa điểm, ngưỡng. Không chuyển sang thủ tục khác." : "Ưu tiên việc cần kiểm tra đầu tiên và hệ quả thực tế. Nêu quy tắc chung kèm lưu ý có trường hợp ngoại lệ nếu có. Không liệt kê ví dụ đặc thù hay các trường hợp hiếm. Không cố giải thích chi tiết một ngoại lệ khi khách chưa hỏi về nó.",
           firstStep && "Giới hạn trong một việc, dùng tối đa ba câu. Bắt đầu với Nếu và nêu rõ đối tượng. Không mở rộng sang đối tượng khác, không lặp lại câu hỏi cũ. Chỉ hỏi thêm một câu ngắn về dữ kiện làm thay đổi kết quả.",
-          "Nếu cần thêm thông tin cá nhân, mở đầu quy tắc bằng Nếu rồi kết thúc bằng một câu hỏi ngắn về dữ kiện còn thiếu, không kèm số liệu hay kết luận trong câu hỏi. Khi có priority, giải thích trực tiếp quy tắc ở các mã đó, kiểm tra các đoạn còn lại để không bỏ sót ngoại lệ.",
+          "Không khẳng định thứ tự bắt buộc khi căn cứ không quy định thứ tự. Nếu cần thêm thông tin cá nhân, mở đầu quy tắc bằng Nếu rồi kết thúc bằng một câu hỏi ngắn về dữ kiện còn thiếu, không kèm số liệu hay kết luận trong câu hỏi. Không đặt mã nguồn ở câu hỏi. Mỗi nhận định chỉ nêu một ý. Khi có priority, giải thích trực tiếp quy tắc ở các mã đó, kiểm tra các đoạn còn lại để không bỏ sót ngoại lệ.",
           "Viết hai hoặc ba đoạn ngắn, không tiêu đề, không lặp ý. Mỗi câu khẳng định kết thúc bằng mã [n] trước dấu chấm. Khi dùng một điểm, dẫn cả lời dẫn của khoản nếu có, ví dụ [2][1]. Giữ nguyên số và đơn vị. Đừng kết luận khách đủ điều kiện. Chỉ hỏi thêm dữ kiện có ý nghĩa sau phần giải thích.",
           retry && "Viết mới từ căn cứ, loại toàn bộ chi tiết ngoài phạm vi. "+retry.hint,
         ].filter(Boolean).join(" ")},
