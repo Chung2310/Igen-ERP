@@ -37,10 +37,10 @@ beforeAll(async()=>{
 },90000);
 afterAll(async()=>{invalidateCatalog();await mongoose.disconnect();await mongo?.stop();});
 
-async function ask(authority=""){
+async function ask(authority="",assessment='{"missing":[]}'){
   vi.mocked(openrouterChat).mockReset()
     .mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Chủ đề mẫu",search:"cụm không liên quan",alternative:"cụm khác"}]})})
-    .mockResolvedValueOnce({text:'{"missing":[]}'})
+    .mockResolvedValueOnce({text:assessment})
     .mockResolvedValue({text:"Bản nháp chưa xác minh [99]."});
   const route=legalReferenceRouter.stack.find(l=>l.route?.path==="/answer")!.route!;
   const res={locals:{},json:vi.fn(),status:vi.fn().mockReturnThis()};
@@ -49,10 +49,58 @@ async function ask(authority=""){
   return res.json.mock.calls[0][0];
 }
 
+it("looks up changes and guidance independently of AI phrases and preserves valid extracts after a long article",async()=>{
+  const doc=(await reviewRecords().findOne({_id:id}))!;
+  const titles=["Sửa đổi Bộ luật Lao động","Hướng dẫn thi hành số 45/2019/QH14","Hướng dẫn thi hành Bộ luật Lao động"];
+  for (const [i,title] of titles.entries()) {
+    const key="legacy:test"+i;
+    await reviewRecords().insertOne({...doc,_id:key,title,symbol:"TEST"+i,identity:key,partial:false,
+      sourceUrl:sourceUrl+"/"+i,effectiveDate:i===2?"2027-01-01":"2025-01-01"});
+    await reviewChunks().insertOne({_id:key+":0",id:key,article:"Điều 1",position:0,
+      text:"Đoạn kiểm thử văn bản liên quan "+i+" trong bộ dữ liệu mẫu.",vector:Buffer.alloc(384)});
+  }
+  const chunk=(await reviewChunks().findOne({id,position:0}))!;
+  try {
+    await reviewChunks().updateOne({_id:chunk._id},{$set:{text:"Nội dung mẫu\n1. "+"đoạn dài ".repeat(150)}});
+    invalidateCatalog();
+    const data=await ask("",'{"keep":[0,1,2],"missing":[]}');
+    expect(data.sources.map((s:{symbol:string})=>s.symbol)).toEqual(["45/2019/QH14","TEST0","TEST1"]);
+    expect(data.answer).toContain("Đoạn kiểm thử văn bản liên quan 1");
+    expect(data.answer).not.toContain("chủ đề được hỏi");
+    expect(data.answer).not.toContain("[99]");
+    const single=await ask("",'{"keep":[0],"missing":[]}');
+    expect(single.answer).toContain("Điều 105 – Nội dung mẫu [1]");
+    expect(single.answer).not.toContain("đoạn dài");
+  } finally {
+    await reviewChunks().updateOne({_id:chunk._id},{$set:{text:chunk.text}});
+    await reviewRecords().updateMany({_id:{$in:titles.map((_,i)=>"legacy:test"+i)}},{$set:{status:"withdrawn"}});
+    invalidateCatalog();
+  }
+},60000);
+
+it("keeps a cited exception from the same article in the evidence used for explanation",async()=>{
+  const chunk=(await reviewChunks().findOne({id,position:0}))!;
+  const second={...chunk,_id:id+":2",position:2,clause:"2",text:"Nội dung ngoại lệ của điều khoản mẫu trong bản kiểm thử."};
+  await reviewChunks().insertOne(second);
+  try {
+    await reviewChunks().updateOne({_id:chunk._id},{$set:{clause:"1",text:"Luật này có hiệu lực theo ví dụ, trừ trường hợp quy định tại khoản 2 Điều này."}});
+    const response=await ask("",'{"keep":[0,1],"missing":[]}');
+    expect(response.answer).toContain(second.text);
+    expect(response.answer).toContain("Bạn cần xem thêm khoản 2 Điều 105 [1][2]");
+    const calls=vi.mocked(openrouterChat).mock.calls;
+    const draft=calls.find(([params])=>String(params.messages[1].content).includes("Đoạn nguồn đã lọc"));
+    expect(draft?.[0].messages[1].content).toContain(second.text);
+    expect(draft?.[0].messages[0].content).toContain("người chưa học luật");
+  } finally {
+    await reviewChunks().deleteOne({_id:second._id});
+    await reviewChunks().updateOne({_id:chunk._id},{$set:{text:chunk.text},$unset:{clause:""}});
+  }
+},60000);
+
 it("looks up the named code even when AI phrases miss, with only reviewed articles and live permissions",async()=>{
   const data=await ask();
   expect(data.sources).toMatchObject([{symbol:"45/2019/QH14",article:"Điều 105",sourceUrl,researchDates:["2026-12-30"]}]);
-  expect(data.answer).toContain("Bộ luật Lao động số 45/2019/QH14 [1]");
+  expect(data.answer).toContain("Bộ luật Lao động số 45/2019/QH14 có ngày hiệu lực theo danh mục là 01/01/2021 [1]");
   expect(data.answer).toContain("Đoạn kiểm thử Điều 105");
   expect(data.answer).not.toContain("2025");
   expect(data.answer).toContain("hết hiệu lực một phần");
