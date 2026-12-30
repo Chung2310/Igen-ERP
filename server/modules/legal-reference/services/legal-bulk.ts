@@ -21,12 +21,7 @@ import { identity } from "./legal-supplement";
 
 import { central, SourceUnavailable, verifySource } from "./legal-official";
 type Mode =
-  | "continuous"
-  | "official"
-  | "scan"
-  | "verify"
-  | "publish"
-  | "withdraw";
+  "continuous" | "official" | "scan" | "verify" | "publish" | "withdraw";
 type Item = { id: string; revision: number; [key: string]: unknown };
 type Task = {
   _id: string;
@@ -567,6 +562,7 @@ async function processItem(job: Task, item: Item) {
     "Phiên bản đã thay đổi.",
   );
   const { mode, parent } = job;
+  check(mode !== "continuous", "Chọn bước đối chiếu hoặc công bố.");
   let evidence: Awaited<ReturnType<typeof verifySource>> | undefined;
   let sourceCheck: ReviewRecord["sourceCheck"];
   if (
@@ -845,7 +841,8 @@ async function runContinuous(job: Task, owner: string) {
         if (outcome && outcome !== "unmatched")
           job.matched = (job.matched ?? 0) + 1;
       }
-    } catch (e) {
+    } catch (cause) {
+      let e = cause;
       if (
         e instanceof SourceUnavailable &&
         (e.retryMs > 0 || (job.retries ?? 0) < 3)

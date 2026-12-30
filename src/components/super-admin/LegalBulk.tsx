@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { superAdminRequest } from "../../services/superAdminRequest";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 import { ConfirmDialog } from "../common/ConfirmDialog";
@@ -83,24 +83,27 @@ export function LegalBulk({
     data?.recent.find((r) => r.status === "paused") ??
     data?.recent[0];
   const active = current?.status === "running";
-  async function run(fn: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await fn();
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Yêu cầu thất bại. Hãy thử lại.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function refresh() {
+  const run = useCallback(
+    async (fn: () => Promise<void>) => {
+      if (busy) return;
+      setBusy(true);
+      setError("");
+      try {
+        await fn();
+      } catch (e) {
+        setError(
+          e instanceof Error ? e.message : "Yêu cầu thất bại. Hãy thử lại.",
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy],
+  );
+  const refresh = useCallback(async () => {
     const state: State = await superAdminRequest(base, quiet);
     setData(state);
-  }
+  }, []);
   useEffect(() => {
     if (!active || busy) return;
     const timer = setTimeout(
@@ -111,7 +114,7 @@ export function LegalBulk({
       current?.mode === "continuous" ? 30000 : 8000,
     );
     return () => clearTimeout(timer);
-  }, [active, busy, current?.mode]);
+  }, [active, busy, current?.mode, run, refresh]);
   async function start(c: Choice) {
     await run(async () => {
       await superAdminRequest(base, {
