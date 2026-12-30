@@ -74,6 +74,22 @@ export const expensiveApiRateLimiter = redisLimiter({
   skip: isStudioVideoReadRequest,
 });
 
+// The widget reads progress every three seconds while a turn runs.
+// Reserve a short, separate window so reads cannot exhaust the AI budget.
+export const assistantProgressRateLimiter = redisLimiter({
+  prefix: "http:assistant-progress",
+  windowMs: 60_000,
+  limit: 90,
+  message: "Bạn đang kiểm tra tiến độ quá thường xuyên. Vui lòng chờ một chút rồi thử lại.",
+});
+
+export const assistantSessionRateLimiter = redisLimiter({
+  prefix: "http:assistant-session",
+  windowMs: 60_000,
+  limit: 60,
+  message: "Bạn đang tải thông tin trò chuyện quá thường xuyên. Vui lòng chờ một chút rồi thử lại.",
+});
+
 export const meetingSyncRateLimiter = redisLimiter({
   prefix: "http:meeting-sync",
   windowMs: 60_000,
