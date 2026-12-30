@@ -1,13 +1,12 @@
 import type { ChatOrderFlow, ChatOrderFlowInput, ChatOrderFlowReply } from "../core/types";
-import { PageChatFlowModel, PageChatFlowStateModel } from "../../../model/page-chat-flow.model";
-import { LeadIntakeProfileModel } from "../../../model/lead-intake-profile.model";
+import { PageChatFlowStateModel } from "../../../model/page-chat-flow.model";
 import { generateReplyCompletion } from "../../ai-reply-provider";
 import { PAGE_CUSTOMER_NOTES_KEY } from "../../page-customer.service";
 import { appendCustomerNotes } from "../../../../../customer-management/customer-notes";
 import { findLeadForIntake, upsertLeadFromIntake } from "../../lead-intake.service";
 import { getIntakeStandardField, normalizeIntakeText, normalizeIntakeValue } from "../../normalize-intake-fields";
 import { hasLeadContactEvidence, isLeadContactField, isLeadGreeting, isLeadName, leadMessageParts, readStandaloneContact, type LeadContactField } from "../../lead-intake-contact";
-import { readLeadIntakeProfiles } from "../../read-lead-intake-profiles";
+import { readChatLeadProfile } from "../../read-lead-intake-profiles";
 import type { LeadIntakeField, LeadNeed, LeadNeedGroup } from "../../../../../../../shared/marketing-suite/lead-intake";
 import { createHash } from "node:crypto";
 import { LEAD_INTAKE_BUSINESS_CONTEXT_LIMIT } from "../../chat-business-context";
@@ -56,8 +55,9 @@ async function extractValues(input: ChatOrderFlowInput, fields: Field[], known: 
       })), known,
         ...(businessContext ? { businessContext } : {}),
         history: input.history?.slice(-20), message: input.message,
+        localDate: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(input.messageAt || new Date()),
         ...(groups.length ? { groups, previousNeeds: previousNeeds.slice(-20) } : {}),
-        instruction: `Đọc hội thoại để hiểu khách đang trả lời câu hỏi nào. Chỉ lấy tên nguyên văn khi khách tự giới thiệu hoặc rõ ràng đang trả lời về tên. Lời chào như "Hi", lời xã giao, tên gói, tên người khác được nhắc đến và tên hiển thị của tài khoản không phải tên khách tự cung cấp. Chỉ ghi số điện thoại/email liên hệ do khách cung cấp, không lấy từ ví dụ, hotline, mã đơn hay lời bot. Dùng lịch sử để bổ sung trường còn thiếu, chỉ sửa giá trị đã có khi khách đính chính hoặc cung cấp thông tin mới ở lượt hiện tại. [Sticker] chỉ là nhãn đính kèm. Trả ${LEAD_INTENT_KEY}: true chỉ khi khách chủ động muốn đặt lịch, đăng ký, mua, nhận báo giá hoặc yêu cầu được liên hệ/tư vấn tiếp, hoặc cung cấp thông tin để được liên hệ. Lời chào, câu hỏi giá chung và các ý định do bot nói không đủ điều kiện.${groups.length ? " Trả thêm " + LEAD_NEEDS_KEY + " là mảng nhu cầu mới hoặc thay đổi trong lượt này, dạng {id?, groupKey, title, answers}. Dùng id cũ khi khách bổ sung cùng nhu cầu. Bỏ id khi là nhu cầu riêng, kể cả cùng nhóm. groupKey phải lấy từ groups hoặc unclassified. answers chỉ có cột thuộc nhóm. Chỉ áp dụng dữ kiện và quy tắc cho đúng nhu cầu đó. Giữ tên, điện thoại, email chung ở object ngoài." : ""}` }) }],
+        instruction: `Đọc hội thoại để hiểu khách đang trả lời câu hỏi nào. Dùng localDate làm ngày hiện tại tại Việt Nam để hiểu ngày tương đối. Chỉ dùng giá và lựa chọn trong businessContext khi khớp duy nhất với nhu cầu khách đã xác nhận. Chỉ lấy tên nguyên văn khi khách tự giới thiệu hoặc rõ ràng đang trả lời về tên. Lời chào như "Hi", lời xã giao, tên gói, tên người khác được nhắc đến và tên hiển thị của tài khoản không phải tên khách tự cung cấp. Chỉ ghi số điện thoại/email liên hệ do khách cung cấp, không lấy từ ví dụ, hotline, mã đơn hay lời bot. Dùng lịch sử để bổ sung trường còn thiếu, chỉ sửa giá trị đã có khi khách đính chính hoặc cung cấp thông tin mới ở lượt hiện tại. [Sticker] chỉ là nhãn đính kèm. Trả ${LEAD_INTENT_KEY}: true chỉ khi khách chủ động muốn đặt lịch, đăng ký, mua, nhận báo giá hoặc yêu cầu được liên hệ/tư vấn tiếp, hoặc cung cấp thông tin để được liên hệ. Lời chào, câu hỏi giá chung và các ý định do bot nói không đủ điều kiện.${groups.length ? " Trả thêm " + LEAD_NEEDS_KEY + " là mảng nhu cầu mới hoặc thay đổi trong lượt này, dạng {id?, groupKey, title, answers}. Dùng id cũ khi khách bổ sung cùng nhu cầu. Bỏ id khi là nhu cầu riêng, kể cả cùng nhóm. groupKey phải lấy từ groups hoặc unclassified. answers chỉ có cột thuộc nhóm. Chỉ áp dụng dữ kiện và quy tắc cho đúng nhu cầu đó. Giữ tên, điện thoại, email chung ở object ngoài." : ""}` }) }],
   });
   const parsed: Record<string, unknown> = JSON.parse(result.text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid Lead intake response.");
@@ -136,21 +136,13 @@ function intakeReply(
 }
 export const pageIntakeFlow: ChatOrderFlow = {
   key: "page-intake",
-  isEnabled: async (pageId, platform = "facebook", companyCode) => Boolean(
-    (companyCode && await LeadIntakeProfileModel.exists({ companyCode, platform, accountId: pageId, status: "active" }))
-    || (companyCode && await LeadIntakeProfileModel.exists({ companyCode, status: "active", platform: { $exists: false } }))
-    || await PageChatFlowModel.exists({ ...(companyCode ? { companyCode } : {}), pageId, status: "active",
-      ...(platform === "facebook" ? { $or: [{ platform }, { platform: { $exists: false } }] } : { platform }) })),
+  isEnabled: async (pageId, platform = "facebook", companyCode) =>
+    Boolean(companyCode && await readChatLeadProfile(companyCode, platform, pageId)),
   isActive: async () => false,
   prepareSession: async () => ({ sessionId: "page-intake", resetDraft: false }),
   process: async input => {
     const platform = input.platform || "facebook";
-    const { account, company } = input.intakeProfile ? { account: input.intakeProfile, company: undefined }
-      : await readLeadIntakeProfiles(input.companyCode, platform, input.pageId);
-    const selectedProfile = company?.applyToAllAccounts ? company : account;
-    const pageProfile = selectedProfile ? null : await PageChatFlowModel.findOne({ companyCode: input.companyCode, pageId: input.pageId, status: "active",
-      ...(platform === "facebook" ? { $or: [{ platform }, { platform: { $exists: false } }] } : { platform }) }).lean();
-    const flow = selectedProfile || pageProfile || company;
+    const flow = input.intakeProfile ?? await readChatLeadProfile(input.companyCode, platform, input.pageId);
     if (!flow) return undefined;
     const documentIdentity = input.contractIdentity || input.subscriberIdentity;
     const stateConversationId = input.contractIdentity
@@ -180,7 +172,7 @@ export const pageIntakeFlow: ChatOrderFlow = {
       findLeadForIntake(identity),
     ]);
     const profileId = String(flow._id || input.pageId);
-    const sameProfile = existing?.version === flow.version && (existing.profileId === profileId || (!existing.profileId && Boolean(pageProfile)));
+    const sameProfile = existing?.version === flow.version && (existing.profileId === profileId || (!existing.profileId && Boolean(flow.legacyPage)));
     const storedValues = existing?.values
       ? (existing.values instanceof Map ? Object.fromEntries(existing.values) : { ...existing.values }) as Record<string, string>
       : {};
