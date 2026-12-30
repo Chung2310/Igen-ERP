@@ -839,7 +839,7 @@ it("looks up legal text with the API jurisdiction and preserves dated source cit
     return original(url, init);
   });
   state.interpret.mockResolvedValueOnce({ actionId: "legal.document.answer", values: { query: "Điều kiện áp dụng", jurisdiction: "central", asOf: "2026-11-18" }, intentType: "workflow" });
-  const result = await turn({ text: "Tra điều kiện áp dụng văn bản trung ương ngày 18/11/2026" });
+  const result = await turn({ text: "Tra điều kiện áp dụng văn bản trung ương ngày 18/11/2026 kèm trích dẫn" });
   expect(result.status).toBe("completed");
   expect(parseAssistantResultTable(result.reply)).not.toBeNull();
   expect(result.reply).toContain("[1]");

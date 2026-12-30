@@ -1,3 +1,4 @@
+import { customerText, sourceFollowUp, wantsReferences } from "../modules/legal-reference/services/legal-consultation";
 import { isLegalSituation, isSituationQuestion } from "../modules/legal-reference/services/legal-narrative";
 
 import type { AssistantReply, AssistantValue } from "../../src/shared/assistant-workflow";
@@ -19,6 +20,10 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const task = text.replace(/^trong [^,]{1,100},\s*/, '');
   const repositoryStatus = /\b(?:xem|kiem tra|tra cuu|thong ke)\b.{0,50}\b(?:tinh trang|trang thai|suc khoe|so luong)\b.{0,40}\bkho van ban\b/.test(task);
   if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
+  if (lastLink === "/van-ban-phap-luat" && sourceFollowUp(question)) {
+    const prior = [...messages].reverse().find(m=>m.role==="user" && !sourceFollowUp(m.content));
+    if (prior) return legalQuestionValues(prior.content, messages.slice(0,messages.lastIndexOf(prior)), lastLink, false, true);
+  }
   const context: string[] = [];
   if (lastLink === "/van-ban-phap-luat" && !isLegalQuestion(text) && !/^(?:huy|bo qua|cau hoi khac|xem|liet ke|tim kiem|bao cao)\b/.test(task)) {
     for (let i = messages.length - 1; i > 0; i -= 2) {
@@ -33,9 +38,13 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   // A short answer can complete the previous fact pattern. Require the legal
   // conversation and an entire factual phrase, not just a pronoun or number.
   const factReply = /^(?:(?:em|minh|toi|nha em|nha toi) )?(?:(?:o|thue|lam|lam viec|dong|tham gia|duoc|da o|da lam|o duoc|o tam|dinh o|moi o|moi lam) )?(?:(?:tam|khoang|hon|gan|duoc) )?\d+(?:[.,]\d+)? (?:ngay|hom|tuan|thang|nam|tieng|gio|tuoi)(?: (?:roi|thoi|a|moi ngay|mot ngay|nay)){0,2}[.!]?$/;
-  const continuation = (value: string) => detail.test(value) || factReply.test(value)
+  const clarification = messages.at(-1);
+  const choseTopic = lastLink === "/van-ban-phap-luat" && clarification?.role === "assistant" &&
+    /Bạn muốn tìm hiểu kỹ hơn về .+\?$/u.test(clarification.content.trim()) &&
+    text.length >= 3 && text.length < 100 && normalize(clarification.content).includes(text.replace(/[.!?]+$/,""));
+  const continuation = (value: string) => choseTopic && value === text || detail.test(value) || factReply.test(value)
     || /^(?:(?:em|minh|toi) )?(?:chua|roi|chua co|co roi|chua lam|chua nop|chua dang ky|da dang ky|khong co|ko co|k co)(?: a)?[.!]?$/.test(value);
-  const followUp = context.length > 0 || dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"
+  const followUp = choseTopic || context.length > 0 || dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"
     && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
   let prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
@@ -61,12 +70,17 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   return values;
 }
 
-export function legalAnswerReply(result: unknown): AssistantReply {
+export function legalAnswerReply(result: unknown, question?:string): AssistantReply {
   const envelope = result && typeof result === "object" && !Array.isArray(result) ? result as Record<string, unknown> : {};
   const data = envelope.data && typeof envelope.data === "object" && !Array.isArray(envelope.data) ? envelope.data as Record<string, unknown> : envelope;
   // Keep numbered explanations from being mistaken for rows by the shared table parser.
   const answer = typeof data.answer === "string" ? data.answer.trim().replace(/^(\s*\d+)\.\s+/gm, "$1) ") : "";
   if (!answer) return { status: "failed", reply: "Chưa nhận được câu trả lời từ kho văn bản pháp luật. Bạn thử lại nhé." };
+  const query = question ?? (typeof data.query === "string" ? data.query : "");
+  if (!wantsReferences(query) && !sourceFollowUp(query)) {
+    const plain = typeof data.customerAnswer === "string" ? data.customerAnswer : answer;
+    return {status:"completed",reply:customerText(plain) || "Bạn muốn mình làm rõ vấn đề cụ thể nào?",link:"/van-ban-phap-luat"};
+  }
   const asOf = typeof data.asOf === "string" ? formatAssistantTemporalValue(data.asOf) : undefined;
   const datedAnswer = asOf ? `${answer}\nNgày tra cứu: ${asOf}` : answer;
   const records = (Array.isArray(data.sources) ? data.sources : []).filter(source => source && typeof source === "object").map(source => {

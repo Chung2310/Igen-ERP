@@ -55,7 +55,7 @@ beforeEach(() => {
   state.session = null;
   state.turns = [];
   fetcher = vi.fn(async () => new Response(JSON.stringify({
-    answer: "Nội dung được quy định tại Điều 1 [1].",
+    customerAnswer: "Bạn có thể kiểm tra hợp đồng [1].", answer: "Nội dung được quy định tại Điều 1 [1].",
     sources: [{ citation: "[1]", symbol: "VB-01", title: "Văn bản kiểm thử", article: "Điều 1", issuingAuthority: "Cơ quan ban hành", sourceUrl: "https://vbpl.vn/document", _id: "secret", versionNumber: 2 }],
   }), { headers: { "Content-Type": "application/json" } }));
   vi.stubGlobal("fetch", fetcher);
@@ -63,7 +63,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 it.each(["qa", "work"] as const)("answers legal questions through dispatch in %s and keeps a source table", async mode => {
-  const reply = await turn("Theo luật lao động, nghỉ phép được quy định thế nào?", mode);
+  const reply = await turn("Theo luật lao động, nghỉ phép được quy định thế nào? Kèm trích dẫn", mode);
   expect(reply.status, JSON.stringify(reply)).toBe("completed");
   expect(reply.reply).toContain("Điều 1 [1]");
   expect(reply.reply).not.toContain("secret");
@@ -128,7 +128,7 @@ it("validates calendar dates before calling the API", async () => {
 });
 
 it("keeps numbered explanations outside the source table and rejects unsafe links", () => {
-  const reply = legalAnswerReply({ answer: "1. Nội dung [1]\n2. Nội dung khác [1]", sources: [{ citation: "[1]", symbol: "VB-01", sourceUrl: "javascript:alert(1)" }] });
+  const reply = legalAnswerReply({ answer: "1. Nội dung [1]\n2. Nội dung khác [1]", sources: [{ citation: "[1]", symbol: "VB-01", sourceUrl: "javascript:alert(1)" }] }, "Xem nguồn");
   const table = parseAssistantResultTable(reply.reply);
   expect(table?.rows).toHaveLength(1);
   expect(table?.rows[0].values["Văn bản"]).toBe("VB-01");
@@ -150,10 +150,10 @@ it.each(["Nghỉ cưới mấy hôm?", "luật lao động mới nhất 2026", "
   expect(String(fetcher.mock.calls[0][0])).toContain("/legal-reference/answer");
   expect(JSON.parse(fetcher.mock.calls[0][1].body).query).toBe(text);
   expect(reply.link).toBe("/van-ban-phap-luat");
-  expect(reply.reply).toContain("Nội dung được quy định tại Điều 1 [1].");
-  expect(parseAssistantResultTable(reply.reply)?.rows[0].values["Văn bản"]).toContain("VB-01");
+  expect(reply.reply).toBe("Bạn có thể kiểm tra hợp đồng.");
+  expect(parseAssistantResultTable(reply.reply)).toBeFalsy();
   expect(reply.reply).not.toContain("Không có kết quả phù hợp.");
-  expect(reply.reply).toContain("VB-01");
+  expect(reply.reply).not.toContain("VB-01");
   expect(state.provider).not.toHaveBeenCalled();
 });
 
@@ -198,7 +198,7 @@ it("keeps informal answers to a clarification without carrying them into a new t
 
 it("labels the lookup date separately from the effective date in the answer", () => {
   const result = legalAnswerReply({ answer: "Có hiệu lực từ 01/01/2026 [1].", asOf: "2026-12-28T00:00:00.000Z",
-    sources: [{ citation: "[1]", symbol: "293/2025/NĐ-CP" }] });
+    sources: [{ citation: "[1]", symbol: "293/2025/NĐ-CP" }] }, "Xem nguồn");
   expect(result.reply).toContain("01/01/2026 [1]");
   expect(result.reply).toContain("Ngày tra cứu: 07:00, 28/12/2026");
   expect(result.reply).not.toContain("Ngày áp dụng:");
@@ -236,4 +236,16 @@ it("preserves the legal repository's explanation when no approved sources are av
     mode: "qa", legalMode: true, text: "luật lao động mới nhất 2026" });
   expect(reply.reply).toBe(answer);
   expect(state.provider).not.toHaveBeenCalled();
+});
+
+it("recovers the topic and original context when customers ask to see supporting sources",()=>{
+  const history=[
+    {role:"user",content:"Luật lao động mới nhất 2026"},
+    {role:"assistant",content:"Bạn muốn tìm hiểu kỹ hơn về hợp đồng hay tiền lương?"},
+  ];
+  const link="/van-ban-phap-luat";
+  const choice=legalQuestionValues("Hợp đồng",history,link,false,true);
+  expect(choice?.query).toContain("Luật lao động");
+  expect(choice?.query).toContain("Hợp đồng");
+  expect(legalQuestionValues("Cho tôi xem nguồn",[...history,{role:"user",content:"Hợp đồng"},{role:"assistant",content:"Trả lời"}],link,false,true)).toEqual(choice);
 });

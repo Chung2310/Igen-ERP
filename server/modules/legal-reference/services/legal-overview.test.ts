@@ -106,3 +106,16 @@ describe("legal overview",()=>{
     expect(update.mock.calls.map(c=>c[1].$set)).toEqual([{legalStage:"planning"},{legalStage:"verifying"}]);
   });
 });
+
+it("reassesses additional portal matches and maps roles to final citations", async()=>{
+  const extra={...sample,symbol:"B",sourceUrl:"https://example.org/b",issueDate:"2026-01-01",effectiveDate:"2026-02-01"};
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:topics.slice(0,1),options:["Hợp đồng","Tiền lương"]})})
+    .mockResolvedValueOnce({text:'{"keep":[0,1],"missing":[]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[],"roles":{"0":"điều kiện"}}'});
+  const official=vi.fn(async()=>[{...extra,effectiveDate:"2027-01-01",sourceUrl:"https://example.org/future"},extra]);
+  const result=await research(query,{...request,dates:["2026-10-08"]},async()=>[sample],vi.fn(),{name:sample.title,lookup:async()=>[sample],official});
+  expect(official).toHaveBeenCalledWith("2026-10-08");
+  expect(result.evidence.map(row=>row.symbol)).toEqual(["VB","B"]);
+  expect(result.brief().at(-1)?.references).toEqual([{citation:"[2]",role:"điều kiện"}]);
+  expect(result.options).toHaveLength(2);
+});

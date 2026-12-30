@@ -56,12 +56,12 @@ type Result = {
   jurisdiction?: string;
 };
 type Read = (url: string, form?: URLSearchParams) => Promise<string>;
-async function request(url: string, form?: URLSearchParams) {
+async function request(url: string, form?: URLSearchParams, signal?:AbortSignal) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(url, {
         redirect: "error",
-        signal: AbortSignal.timeout(12000),
+        signal: signal ?? AbortSignal.timeout(12000),
         ...(form ? { method: "POST", body: form } : {}),
       });
       if (!res.ok || !res.body) {
@@ -95,14 +95,14 @@ async function request(url: string, form?: URLSearchParams) {
       return Buffer.concat(parts).toString("utf8");
     } catch (e) {
       if (e instanceof SourceUnavailable) throw e;
-      if (attempt) throw unavailable();
+      if (attempt || signal) throw unavailable();
       await sleep(1500);
     }
   }
   throw unavailable();
 }
 const missing = (reason: string): Result => ({ outcome: "unmatched", reason });
-function searchForm(html: string, row: ReviewRecord) {
+function searchForm(html: string, row: Pick<ReviewRecord,"symbol"|"issueDate">) {
   const prefix = html.match(/name="([\w$]+\$)txtSearchKeyword"/)?.[1];
   if (!prefix) throw unavailable();
   const params = new URLSearchParams();
@@ -298,4 +298,25 @@ export async function verifySource(
     reason:
       "VBPL xác nhận còn hiệu lực. Khớp số hiệu, ngày, cơ quan và toàn bộ các đoạn điều khoản.",
   };
+}
+
+// The search keyword comes exclusively from a published catalogue title.
+// Search results are pointers, never proof of applicability or approval.
+export async function portalReferences(title:string, asOf:string, read?:Read) {
+  const name = title.replace(/\s+(?:số\s+)?\d+\/\d{4}\/QH\d+$/iu,"").trim();
+  if (!/^(?:Bộ )?Luật [\p{L}\p{M} ,()-]{3,110}$/iu.test(name) || !date(asOf)) return [];
+  const signal = AbortSignal.timeout(5500);
+  const lookup:Read = read ?? ((url,form)=>request(url,form,signal));
+  const form = searchForm(await lookup(portal), {symbol:name,issueDate:asOf});
+  const html = await lookup(portal,form);
+  const refs:{symbol:string;issueDate:string}[]=[];
+  for(const [,symbol,issued] of html.matchAll(
+    /href=['"]\/\?pageid=27160&(?:amp;)?docid=\d{1,15}['"][^>]*>\s*<span class="code">([^<]+)<\/span>\s*<span class="issue-v2">([^<]+)/gi,
+  )) {
+    const issueDate=day(issued);
+    if (issueDate && issueDate<=asOf && issueDate.slice(0,4)===asOf.slice(0,4) && clean(symbol).length<=100)
+      refs.push({symbol:clean(symbol),issueDate});
+    if (refs.length===15) break;
+  }
+  return refs;
 }

@@ -70,7 +70,7 @@ it.each(["Em có được không?", "Nhu vay co bi phat ko?"])("asks for the mis
 
 function review(statuses: string[], overrides = {}, missingFact = false) {
   return {text: JSON.stringify({
-    quality:{focused:true,plain:true,searches:[]},
+    quality:{scores:{relevance:90,accuracy:100,coverage:90,clarity:90,usefulness:90},focused:true,plain:true,searches:[]},
     assessment: { direct:true, complete:true, facts:true, scope:true, exceptions:true, ...overrides },
     missingFact, verdicts: statuses.map((status,index)=>({id:index+1,status})),
   })};
@@ -270,7 +270,7 @@ it("keeps primary evidence if supplementary lookups fail", async () => {
 const overviewPlan = {text:JSON.stringify({topics:[{label:"Cư trú",search:"đăng ký tạm trú",alternative:"nơi ở"}]})};
 function qualityReview(plain:boolean,focused:boolean,searches:unknown[]) {
   const raw=JSON.parse(review(["supported"]).text);
-  return {text:JSON.stringify({...raw,quality:{plain,focused,searches}})};
+  return {text:JSON.stringify({...raw,quality:{...raw.quality,plain,focused,searches}})};
 }
 
 it("researches a gap in a cited draft and verifies the rewrite against the new sources",async()=>{
@@ -365,4 +365,20 @@ it("offers dated excerpts but not an unverified draft for an overview",async()=>
   expect(result.answer).toContain("01/12/2026");
   expect(result.answer).not.toContain("[99]");
   expect(result.sources).toHaveLength(1);
+});
+
+it("rechecks a supported but low-scoring overview before displaying it",async()=>{
+  const low=JSON.parse(qualityReview(true,true,[]).text);
+  low.quality.scores={relevance:100,accuracy:100,coverage:100,clarity:50,usefulness:49};
+  lookup.mockResolvedValue([temp]);
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Bản thiếu thực tế [1]."})
+    .mockResolvedValueOnce({text:JSON.stringify(low)})
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce(qualityReview(true,true,[]));
+  const result=await answer("Tổng hợp luật cư trú năm 2026");
+  expect(model).toHaveBeenCalledTimes(6);
+  expect(result.answer).toContain("Đăng ký tạm trú [1]");
+  expect(result.answer).not.toContain("Bản thiếu thực tế");
 });
