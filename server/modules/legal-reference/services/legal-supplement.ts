@@ -1,0 +1,107 @@
+import { createHash } from "node:crypto";
+import { gunzip } from "node:zlib";
+import { promisify } from "node:util";
+import mongoose from "mongoose";
+import { sharedCatalog } from "./legal-seed";
+
+const partSize = 900 * 1024;
+const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+const inflate = promisify(gunzip);
+const db = () => mongoose.connection.db!;
+const pages = () => db().collection<{ _id: string; bytes: Buffer; count: number; added?: number }>("legal_review_pages");
+const pending = () => db().collection<{ _id: string; hash: string; index: number; total: number; bytes: Buffer; expires: Date }>("legal_review_uploads");
+const records = () => db().collection<{ _id: string; page: string; line: number; symbol: string; title: string;
+  issuingAuthority: string; issueDate: string; identity: string; textHash: string; status: "review" }>("legal_review_records");
+
+export class InvalidSupplement extends Error {}
+function check(ok: unknown): asserts ok {
+  if (!ok) throw new InvalidSupplement("Lô bổ sung không hợp lệ hoặc bị hỏng. Hãy kiểm tra lại tệp ZIP.");
+}
+const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g,"d").replace(/[^a-z0-9]/g,"");
+type Identity = { symbol: string; issueDate?: string | null; issuingAuthority: string };
+function identity(row: Identity) {
+  const symbol = normalize(row.symbol).replace(/^0+/, "");
+  const authority = normalize(row.issuingAuthority || "").replace(/^(uybannhandan|hoidongnhandan|ubnd|hdnd)/, "").replace(/^(thanhpho|tinh|tp)/, "");
+  return symbol && row.issueDate && authority ? sha([symbol,row.issueDate,authority].join("|")) : "";
+}
+
+export async function supplementPlan() {
+  await Promise.all([
+    pending().createIndex({ expires: 1 }, { expireAfterSeconds: 0 }),
+    records().createIndex({ page: 1 }),
+    records().createIndex({ identity: 1, textHash: 1 }, { unique: true }),
+  ]);
+  const complete = await pages().find({ added: { $exists: true } }).project<{_id: string; added: number; count: number}>({ _id: 1, added: 1, count: 1 }).toArray();
+  const partial = await pending().find({ expires: { $gt: new Date() } }).project({hash:1,index:1}).toArray();
+  return { complete, partial };
+}
+
+let cached: { rows: unknown; keys: Set<string> } | undefined;
+async function existingKeys() {
+  const { rows, health } = await sharedCatalog();
+  if (!health.seedDocuments) throw new InvalidSupplement("Hãy nhập xong kho gốc trước khi bổ sung.");
+  if (!cached || rows !== cached.rows) cached = { rows, keys: new Set(rows.map(identity).filter(Boolean)) };
+  return cached.keys;
+}
+
+async function readRows(bytes: Buffer, page: string, known: Set<string>) {
+  const data = await inflate(bytes,{ maxOutputLength: 96 * 1024 * 1024 }).catch(() => null);
+  check(data && data[data.length - 1] === 10);
+  const rows = [];
+  let count = 0;
+  for (let start = 0; start < data.length;) {
+    const end = data.indexOf(10, start);
+    check(end > start && ++count <= 1000);
+    let row;
+    try { row = JSON.parse(data.toString("utf8",start,end)); } catch { check(false); }
+    start = end + 1;
+    check(row && typeof row.id === "string" && /^legacy:\d{1,18}$/.test(row.id)
+      && row.status === "unknown" && Array.isArray(row.review) && row.review.includes("legacy_unverified")
+      && typeof row.textHash === "string" && /^[a-f0-9]{64}$/.test(row.textHash)
+      && [row.symbol,row.title,row.issuingAuthority ?? "",row.issueDate].every(v => typeof v === "string" && v.length <= 32000)
+      && Array.isArray(row.chunks) && row.chunks.length && row.chunks.every((c: {text: string; embedding: number[]}) =>
+        c && typeof c.text === "string" && Array.isArray(c.embedding) && c.embedding.length === 96 && c.embedding.every(Number.isFinite)));
+    const key = identity(row);
+    if (!known.has(key)) rows.push({ _id: String(row.id), page, line: count, identity: key || row.id,
+      title: String(row.title), symbol: String(row.symbol), issuingAuthority: String(row.issuingAuthority ?? ""),
+      issueDate: String(row.issueDate), textHash: String(row.textHash), status: "review" as const });
+    if (count % 20 === 0) await new Promise(resolve => setImmediate(resolve));
+  }
+  return { rows, count };
+}
+
+// Original gzip pages stay separate from the published corpus. Store line pointers
+// so review can recover the text and vectors without millions of chunk writes.
+export async function uploadSupplement(hash: string, index: number, total: number, bytes: Buffer) {
+  check(/^[a-f0-9]{64}$/.test(hash) && Number.isInteger(total) && total > 0 && total <= 12
+    && Number.isInteger(index) && index >= 0 && index < total && Buffer.isBuffer(bytes)
+    && bytes.length > 0 && bytes.length <= partSize && (index === total - 1 || bytes.length === partSize));
+  const done = await pages().findOne({ _id: hash, added: { $exists: true } }, { projection: { count: 1, added: 1 } });
+  if (done) return { count: done.count, added: done.added };
+  const known = await existingKeys();
+  await pending().updateOne({ _id: hash + ":" + index }, { $set: {
+    hash, index, total, bytes, expires: new Date(Date.now()+7*86400000)
+  } }, { upsert: true });
+  if (index < total - 1) return { pending: true };
+  const parts = await pending().find({ hash, total }, { promoteBuffers: true }).sort({ index: 1 }).toArray();
+  check(parts.length === total);
+  const packed = Buffer.concat(parts.map(p => p.bytes));
+  if (sha(packed) !== hash) {
+    await pending().deleteMany({ hash });
+    check(false);
+  }
+  const { rows, count } = await readRows(packed, hash, known);
+  await pages().updateOne({ _id: hash }, { $setOnInsert: { bytes: packed, count } }, { upsert: true });
+  // Retry partial writes safely, including concurrent uploads of the same page.
+  for (let i = 0; i < rows.length; i += 100) {
+    const ops = rows.slice(i,i+100).map(row => ({ updateOne: {
+      filter: { $or: [{ _id: row._id }, { identity: row.identity, textHash: row.textHash }] },
+      update: { $setOnInsert: row }, upsert: true,
+    } }));
+    await records().bulkWrite(ops, { ordered: true });
+  }
+  const added = await records().countDocuments({ page: hash });
+  await pages().updateOne({ _id: hash }, { $set: { added } });
+  await pending().deleteMany({ hash });
+  return { count, added };
+}

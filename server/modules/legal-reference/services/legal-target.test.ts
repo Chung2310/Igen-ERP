@@ -417,6 +417,9 @@ it("keeps all 11 short fragments of a targeted article while bounding broad or l
   const mixed = [...sources, { ...sample, citation: "[12]" }];
   expect(legalAnswerContext(mixed)).toBe(mixed.map(legalSourceContext).join("\n\n"));
   expect(sources[10].citation).toBe("[11]");
+  const related = [...matches, { ...matches[0], article: "Điều 3" }];
+  expect(legalAnswerSources("Cần đáp ứng điều kiện gì?", related)).toHaveLength(12);
+  expect(legalAnswerSources("Cần đáp ứng điều kiện gì?", [...related, sample])).toHaveLength(8);
   expect(legalAnswerSources("Đối tượng áp dụng?", matches)).toHaveLength(8);
   expect(legalAnswerSources(query, [...matches, sample])).toHaveLength(8);
   expect(legalAnswerSources(query, matches.map(m => ({ ...m, text: "x".repeat(3000) })))).toHaveLength(8);

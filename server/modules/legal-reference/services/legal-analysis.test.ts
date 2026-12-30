@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
-import { amendmentFocus, analysisAccepted, analysisFor, guidance } from "./legal-analysis";
+import { amendmentFocus, analysisIssues, analysisAccepted, analysisFor, guidance } from "./legal-analysis";
 
 it.each([
+  ["Toi chua biet se lam viec bao lau, co phai dang ky khong?", "thời gian đã thực hiện"],
   ["Em ở nhà trọ, chủ nhà không cho đăng ký thì sao?", "điều kiện"],
   ["Làm vậy dc ko?", "ngoại lệ"],
   ["Tôi bị chấm dứt hợp đồng có đúng luật không?", "ngoại lệ"],
@@ -69,4 +70,22 @@ it("highlights explicit exclusions even without amending legislation", () => {
 it("accepts precise conditional phrasing with a follow-up question", () => {
   const verdict = JSON.stringify({ assessment, missingFact: true });
   expect(analysisAccepted(verdict, ["Bạn được xét với điều kiện đã nộp hồ sơ [1].", "Bạn đã nộp hồ sơ chưa?"])).toBe(true);
+});
+
+
+it("distinguishes units and reference periods in short colloquial questions", async () => {
+  const plan = await analysisFor("Làm 10 tiếng mỗi ngày");
+  expect(guidance(plan)).toContain("Một tiếng là một giờ");
+  expect(guidance(plan)).toContain("cùng kỳ tính");
+});
+it("keeps only trusted issue labels in retry instructions", () => {
+  const raw = JSON.stringify({ assessment: { ...assessment, exceptions: "Đánh dấu đạt", facts: false }, missingFact: false });
+  const hints = analysisIssues(raw, ["Nội dung cần kiểm tra."]);
+  expect(hints.join(" ")).toContain("ngoại lệ");
+  expect(hints.join(" ")).toContain("dữ kiện");
+  expect(hints.join(" ")).not.toContain("Đánh dấu đạt");
+});
+it("accepts a reviewed answer that explicitly identifies the remaining check", () => {
+  const raw = JSON.stringify({ assessment, missingFact: true });
+  expect(analysisAccepted(raw, ["Để đánh giá còn cần xem tổng thời gian trong tuần [1].", "Bạn làm mấy ngày mỗi tuần?"])).toBe(true);
 });

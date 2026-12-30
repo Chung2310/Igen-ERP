@@ -1,7 +1,9 @@
+import { getRequestContext } from "../middleware/request-context";
 import { researchIndex } from "../modules/legal-reference/services/legal-research";
 import { startDirectory, pauseDirectory, directoryStatus } from "../modules/legal-reference/services/legal-directory";
 import { legalMetrics } from "../modules/legal-reference/services/legal-metrics";
 import { getVectorStatus } from "../modules/legal-reference/services/legal-semantic";
+import { InvalidSupplement, supplementPlan, uploadSupplement } from "../modules/legal-reference/services/legal-supplement";
 import { pauseSeed, seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
 import { dailyStatus, toggleDaily, runDaily } from "../modules/legal-reference/services/legal-daily";
 import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
@@ -129,6 +131,31 @@ superAdminRouter.get("/legal-library", async (_req, res) => {
     ]);
     res.json({ monitor: { directory, metrics, vector }, seed: await seedStatus(), daily: await dailyStatus(), audit: await researchIndex().then(i => i.report).catch(() => undefined) });
   } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
+});
+function supplementFailure(req: import("express").Request, error: unknown, message: string) {
+  const { requestId } = getRequestContext(req);
+  const code = (error as {code?: unknown} | null)?.code;
+  console.error("[LegalSupplement]", {
+    requestId, operation: req.method, error: error instanceof Error ? error.name : "Unknown",
+    code: typeof code === "number" || (typeof code === "string" && /^[A-Z_0-9]{1,40}$/.test(code)) ? code : undefined,
+  });
+  return { message, correlationId: requestId };
+}
+
+superAdminRouter.get("/legal-library/supplement", async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    return res.json(await supplementPlan());
+  } catch (error) { return res.status(503).json(supplementFailure(req, error, "Không đọc được tiến độ nhập bổ sung.")); }
+});
+superAdminRouter.put("/legal-library/supplement/:hash/:total/:index", raw({ type: "application/octet-stream", limit: "900kb", inflate: false }), async (req, res) => {
+  try {
+    const { hash, total, index } = req.params;
+    return res.json(await uploadSupplement(String(hash), Number(index), Number(total), req.body));
+  } catch (error) {
+    if (error instanceof InvalidSupplement) return res.status(400).json({ message: error.message });
+    return res.status(503).json(supplementFailure(req, error, "Nhập bổ sung bị gián đoạn. Hãy tiếp tục với cùng tệp ZIP."));
+  }
 });
 superAdminRouter.get("/legal-library/upload", async (_req, res) => {
   try {

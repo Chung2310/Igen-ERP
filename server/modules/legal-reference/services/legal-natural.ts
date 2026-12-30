@@ -32,7 +32,7 @@ export function eligible(row: Document, day: string, filters: Filters) {
 // because individual points often omit the subject of the heading.
 export function codeTopic(query: string) {
   const text = fold(query);
-  if (/\bgiao dich dan su\b/.test(text) && !/\b(?:nha o|dat dai|quyen su dung dat|hau qua|thoi hieu)\b/.test(text)) {
+  if (/\bgiao dich dan su\b/.test(text) && !/\b(?:nha o|dat dai|quyen su dung dat|hau qua|thoi hieu|vo hieu)\b/.test(text)) {
     const form = /\b(?:loi noi|bang mieng|hinh thuc)\b/.test(text);
     if (form || /\b(?:hieu luc|dieu kien|hop le)\b/.test(text)) {
       return { symbol: "91/2015/QH13", articles: [form ? "Điều 119" : "Điều 117"] };
@@ -40,7 +40,7 @@ export function codeTopic(query: string) {
   }
   if (/\b(?:quan doi|cong an|cong chuc|vien chuc|giao vien|chua thanh nien|thanh toan|tro cap|xu phat)\b/.test(text)) return;
   const symbol = "45/2019/QH14";
-  if (/\b(?:ket hon|dam cuoi|nghi cuoi|lay vo|lay chong)\b/.test(text) && /\b(?:nghi|huong luong)\b/.test(text)) {
+  if (/\b(?:ket hon|dam cuoi|nghi cuoi|lay vo|lay chong)\b/.test(text) && /\b(?:nghi|huong luong)\b/.test(text.replace(/\bde nghi (?=tra cuu|tim|cho biet|giai dap)/g, " "))) {
     return { symbol, articles: ["Điều 115"] };
   }
   if (/\b(?:phep nam|nghi thuong nien|nghi hang nam|nghi phep)\b/.test(text)) {
@@ -143,15 +143,22 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     if (terms.includes(words[i - 1]) && terms.includes(words[i])) pairs.add(" " + words[i - 1] + " " + words[i] + " ");
   }
   const phrases = [...pairs];
-  const scope=subjectScope(query);
+  const scope = subjectScope(query);
+  const national = !filters.jurisdiction && !filters.authority &&
+    !/\b(?:tinh|thanh pho|quan|huyen|dia phuong|ubnd|hdnd|ha noi|ho chi minh)\b/.test(text);
   const candidates: { id: string; score: number }[] = [];
   if (phrases.length) {
     for (const row of rows) {
       if (!eligible(row, day, filters)) continue;
       const title = titleOf(row);
-      if(scope && (!scope.test(title.trim()) || (row.jurisdiction==="local" && !filters.jurisdiction))) continue;
-      const score = phrases.reduce((sum, pair) => sum + Number(title.includes(pair)), 0);
-      if (score >= Math.ceil(phrases.length / 2)) candidates.push({ id: row.id, score });
+      if (scope && (!scope.test(title.trim()) || (row.jurisdiction === "local" && !filters.jurisdiction))) continue;
+      const matches = phrases.reduce((sum, pair) => sum + Number(title.includes(pair)), 0);
+      if (matches < Math.ceil(phrases.length / 2)) continue;
+      // Prefer the national instrument on equal phrase coverage. A local
+      // title remains eligible when the user selected an authority or region.
+      const statutory = /^(?:bo )?luat /.test(title.trim()) && !/\b(?:sua doi|bo sung)\b/.test(title);
+      const weight = !national ? 0 : row.jurisdiction === "local" ? -0.55 : statutory ? 0.4 : 0;
+      candidates.push({ id: row.id, score: matches + weight });
     }
   }
   candidates.sort((a, b) => b.score - a.score);

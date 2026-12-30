@@ -24,10 +24,10 @@ const filters = { authority: "Quốc hội", field: "Cư trú", jurisdiction: "n
 const asOf = "2026-12-01";
 const model = vi.mocked(openrouterChat);
 
-async function answer(question: string, jurisdiction = filters.jurisdiction) {
+async function answer(question: string, jurisdiction = filters.jurisdiction, id = "") {
   const route = legalReferenceRouter.stack.find(layer => layer.route?.path === "/answer")!.route!;
   const handle = route.stack[route.stack.length - 1].handle;
-  const req = { body: { query: question, asOf, ...filters, jurisdiction }, user: { companyCode: "ERP" } };
+  const req = { body: { query: question, asOf, ...filters, jurisdiction }, user: { companyCode: "ERP", id } };
   const res = { locals: {}, json: vi.fn(), status: vi.fn().mockReturnThis() };
   await handle(req as never, res as never, vi.fn());
   expect(res.status).not.toHaveBeenCalled();
@@ -41,6 +41,31 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetAllMocks();
+});
+
+it("reuses verified answers only after checking the same user's current evidence", async () => {
+  const ask = "Tôi có đủ điều kiện đăng ký tạm trú không?";
+  lookup.mockResolvedValue([temp]);
+  for (let i = 0; i < 3; i++) {
+    model.mockResolvedValueOnce({ text: "Nội dung đăng ký tạm trú [1]." })
+      .mockResolvedValueOnce(review(["supported"]));
+  }
+  const first = await answer(ask, "national", "one");
+  expect(first.answer).toContain("Nội dung");
+  expect(await answer(ask, "national", "one")).toEqual(first);
+  expect(model).toHaveBeenCalledTimes(2);
+  await answer(ask, "national", "two");
+  expect(model).toHaveBeenCalledTimes(4);
+  lookup.mockResolvedValue([{ ...temp, versionNumber: 2 }]);
+  await answer(ask, "national", "one");
+  expect(model).toHaveBeenCalledTimes(6);
+  expect(lookup).toHaveBeenCalledTimes(4);
+});
+
+it.each(["Em có được không?", "Nhu vay co bi phat ko?"])("asks for the missing action in %s", async question => {
+  expect((await answer(question)).answer).toContain("việc gì");
+  expect(lookup).not.toHaveBeenCalled();
+  expect(model).not.toHaveBeenCalled();
 });
 
 function review(statuses: string[], overrides = {}, missingFact = false) {
@@ -59,19 +84,39 @@ it("keeps a short conclusion attached to its cited exception and separates perso
   expect(JSON.parse(String(model.mock.calls[1][0].messages[1].content)).checks).toHaveLength(1);
 });
 
-it("uses Sol for the initial answer and verification, then the prior policy for regeneration", async () => {
+it("uses Luna for the initial answer and verification, then the prior policy for regeneration", async () => {
   lookup.mockResolvedValueOnce([temp]);
   model.mockResolvedValueOnce({text:"Nội dung đăng ký tạm trú [1]."})
     .mockResolvedValueOnce(review(["unsupported"]))
     .mockResolvedValueOnce({text:"Nội dung đăng ký tạm trú [1]."})
     .mockResolvedValueOnce(review(["supported"]));
   await answer("Tôi có đủ điều kiện đăng ký tạm trú không?");
+  expect(model.mock.calls[2][0].messages[1].content).toContain("banNhapChuaXacMinh");
   expect(model.mock.calls.map(([p]) => [p.model, p.modelPolicy, p.allowFallback])).toEqual([
-    ["openai/gpt-6-sol", "legal-reference", undefined],
-    ["openai/gpt-6-sol", "legal-reference", false],
+    ["openai/gpt-6-luna", "legal-reference", undefined],
+    ["openai/gpt-6-luna", "legal-reference", false],
     ["openai/gpt-6-luna", undefined, undefined],
     ["openai/gpt-6-luna", undefined, false],
   ]);
+});
+
+it("avoids another model round after a slow rejected answer", async () => {
+  const now = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(now);
+    lookup.mockResolvedValueOnce([temp]);
+    model.mockImplementationOnce(async () => {
+      vi.setSystemTime(now + 26000);
+      return { text: "Nội dung đăng ký tạm trú [1]." };
+    }).mockResolvedValueOnce(review(["unsupported"]));
+    const result = await answer("Tôi có đủ điều kiện đăng ký tạm trú không?");
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(result.answer).not.toContain("Nội dung đăng ký");
+    expect(result.sources.length).toBeGreaterThan(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("never treats a duration in the question as a legal threshold",async()=>{
@@ -116,6 +161,29 @@ it("returns cited excerpts instead of a rejected draft when regeneration fails",
   expect(result.answer).not.toContain("Kết luận không có căn cứ.");
   expect(result.sources[0].citation).toBe("[1]");
 });
+it("quotes one directly matching threshold with its exception and asks for missing time without a model", async () => {
+  const rule = { ...temp, text: "Người tham gia từ 30 ngày trở lên thì phải thực hiện đăng ký hoạt động." };
+  const exception = { ...temp, text: "Không áp dụng cho người đang học tập." };
+  lookup.mockResolvedValueOnce([rule, exception]);
+  const result = await answer("Em chưa biết sẽ tham gia bao lâu, cần đăng ký hoạt động ngay không?");
+  expect(result.answer).toContain("“từ 30 ngày trở lên” [1]");
+  expect(result.answer).toContain(exception.text);
+  expect(result.answer).toContain("được bao lâu?");
+  expect(model).not.toHaveBeenCalled();
+});
+
+it("asks for elapsed time and quotes the rule when the planned duration is unknown and review fails", async () => {
+  const text = "Người tham gia từ 30 ngày trở lên phải đáp ứng các điều kiện sau đây.";
+  lookup.mockResolvedValueOnce([{ ...temp, text }]);
+  model.mockResolvedValueOnce({ text: "Bạn phải đăng ký ngay [1]." })
+    .mockRejectedValueOnce(Object.assign(Error("unavailable"), { status: 502 }));
+  const result = await answer("Em chưa biết mình sẽ tham gia bao lâu, có phải đăng ký ngay không?");
+  expect(result.answer).toContain("được bao lâu?");
+  expect(result.answer).toContain(text);
+  expect(result.answer).not.toContain("Bạn phải đăng ký ngay");
+  expect(result.sources).toHaveLength(1);
+});
+
 it("does not release an unverified conclusion on reviewer failure",async()=>{
   lookup.mockResolvedValueOnce([temp]);
   model.mockResolvedValueOnce({text:"Bạn đủ điều kiện [1]."}).mockRejectedValueOnce(Error("timeout"));

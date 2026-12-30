@@ -13,6 +13,21 @@ vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() 
 
 // Targets come from the pinned headings. Check evidence selection, not LLM output.
 const cases: [string, string, number][] = [
+  ["Người bệnh từ chối điều trị và xin ra viện trái chỉ định phải đáp ứng yêu cầu gì về cam kết?","15/2023/QH15",13],
+  ["Quy định nào điều chỉnh vấn đề giao dịch dân sự vô hiệu do không tuân thủ quy định về hình thức?","91/2015/QH13",129],
+  ["Di sản một bên được thừa kế riêng trong thời kỳ hôn nhân có thuộc khối tài sản riêng không?","52/2014/QH13",43],
+  ["Bị đơn xuất trình thỏa thuận trọng tài, trong trường hợp nào Tòa án vẫn có thể thụ lý tranh chấp?","54/2010/QH12",6],
+  ["Thỏa thuận trọng tài xác lập qua trao đổi thư điện tử có đáp ứng yêu cầu về hình thức không?","54/2010/QH12",16],
+  ["Thỏa thuận trọng tài do người không có thẩm quyền xác lập thì có căn cứ tuyên vô hiệu không?","54/2010/QH12",18],
+  ["Đề nghị tra cứu quy định về trình tự khiếu nại?","02/2011/QH13",7],
+  ["Khi số hóa văn bản giấy, thông điệp dữ liệu chuyển đổi phải đáp ứng điều kiện nào?","20/2023/QH15",12],
+  ["Đề nghị tra cứu quy định về thẩm quyền đăng ký kết hôn và nội dung Giấy chứng nhận kết hôn?","60/2014/QH13",17],
+  ["Đăng ký nhận cha con cần chứng cứ gì và có bắt buộc các bên cùng có mặt không?","60/2014/QH13",25],
+  ["Đề nghị tra cứu quy định về gửi giữ di chúc và công bố di chúc được lưu giữ?","46/2024/QH15",61],
+  ["Những căn cứ nào cho phép cơ quan đăng ký đầu tư chấm dứt hoạt động của dự án đầu tư?","143/2025/QH15",36],
+  ["Người nộp thuế nợ tiền thuế quá hạn trong trường hợp nào bị cưỡng chế thi hành quyết định hành chính?","108/2025/QH15",48],
+  ["Căn cứ pháp lý về cấp học và độ tuổi của giáo dục phổ thông?","43/2019/QH14",28],
+  ["Quy định nào điều chỉnh vấn đề quyền của người học?","43/2019/QH14",83],
   ["Tôi đến ở nhà thuê tại một xã khác nơi thường trú để làm việc. Tôi có phải đăng ký tạm trú không?","68/2020/QH14",27],
   ["Tôi ở nhà thuê tại một xã khác nơi thường trú để làm việc trong 10 ngày. Theo Điều 27 Luật Cư trú, tôi có phải đăng ký tạm trú không?","68/2020/QH14",27],
   ["Theo Điều 16 của Luật Hộ tịch, thủ tục đăng ký khai sinh ra sao?","60/2014/QH13",16],
