@@ -1,3 +1,4 @@
+import { analyzeLegalSituation, isLegalSituation, unclearDismissal } from "./services/legal-narrative";
 import { titleRequest, lawPointers, verifiedHeading, lawSummary } from "./services/legal-law-title";
 import { sourceSummary } from "./services/legal-summary";
 import { supplementIntentEvidence } from "./services/legal-intent";
@@ -417,18 +418,31 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (Number.isNaN(asOf.getTime())) return response.status(400).json({ status: "error", message: "Ngày tra cứu không hợp lệ." });
     const clarification = clarificationFor(query);
     if (clarification) return response.json({query, asOf:asOf.toISOString(), sources:[], answer:clarification});
+    const narrative = normalizeLegal(query);
+    if (unclearDismissal.test(narrative)) {
+      const { question } = await analyzeLegalSituation(query);
+      if (question) return response.json({ query, sources: [], answer: question });
+    }
     const matches = await lookupLegalMatches(query, asOf, filters);
     if (matches === null) response.locals.legalOutcome = "ambiguous";
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
       answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm ngày ban hành, cơ quan hoặc địa phương cùng số hiệu. Bạn cũng có thể ghi tên văn bản trong dấu ngoặc kép hoặc gửi đường dẫn nguồn trong kho." });
     const overview = lawSummary(legalAnswerSources(query, matches));
     if (overview) return response.json({ query, asOf: asOf.toISOString(), ...overview });
-    const additional = !matches.some(row => row[pairedEvidence]) && !/^(local|ministry)$/.test(filters.jurisdiction)
+    let additional = !matches.some(row => row[pairedEvidence]) && !/^(local|ministry)$/.test(filters.jurisdiction)
       ? await supplementIntentEvidence(query, matches, async phrase => {
           const rows = await lookupLegalMatches(phrase, asOf, filters);
           return rows?.some(row => row[pairedEvidence]) ? null : rows;
         })
       : matches;
+    // Preserve pinned references and the existing evidence checks.
+    if (!additional.length && !filters.jurisdiction && !isLegalSituation(narrative) && query.length < 300
+      && /\b(?:toi|minh|em)\b/.test(narrative) && !/[0-9/:"]/.test(query)
+      && !/\b(?:luat|nghi dinh|thong tu|dieu|khoan|van ban)\b/.test(narrative)) {
+      const { question, search } = await analyzeLegalSituation(query);
+      if (question) return response.json({ query, sources: [], answer: question });
+      if (search !== query) additional = await lookupLegalMatches(search, asOf, filters) ?? additional;
+    }
     const evidence = await withAmendments(query, asOf, filters, additional).catch(() => additional);
     let sources = legalAnswerSources(query, evidence);
     if (!sources.length) response.locals.legalOutcome = "empty";

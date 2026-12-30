@@ -1,3 +1,4 @@
+import { narrativeTerms } from "./legal-narrative";
 import { articleMatch } from "./legal-article-match";
 import { spokenHeading, spokenTerms } from "./legal-spoken";
 import { semanticHeadings, fuseHeadings } from "./legal-semantic";
@@ -58,6 +59,8 @@ const aliases: [RegExp, string][] = [
   [/\btncn\b/g, "thu nhap ca nhan"],
 ];
 export function expandLegal(text: string) {
+  const terms = narrativeTerms(normalizeLegal(text));
+  if (terms) return normalizeLegal(text + " " + terms);
   const value=aliases.reduce((s, [pattern, value]) => s.replace(pattern, value), normalizeLegal(text));
   if (/\b(?:cho nha|cho can|meo cao|trau huc|bo huc|vat nuoi|suc vat)\b/.test(value)
     && /\b(?:can|cao|huc|gay hai|gay thuong tich|thiet hai)\b/.test(value)

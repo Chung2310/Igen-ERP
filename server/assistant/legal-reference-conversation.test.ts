@@ -204,3 +204,20 @@ it("keeps the original citation when clarifying issue date without setting asOf"
   expect(legalQuestionValues("Ngày ban hành 05/09/2009", history, "/van-ban-phap-luat"))
     .toEqual({ query: "Câu hỏi trước: " + history[0].content + "\nCâu hỏi tiếp: Ngày ban hành 05/09/2009" });
 });
+
+it("connects a short clarification to an everyday situation", async () => {
+  fetcher.mockResolvedValueOnce(new Response(JSON.stringify({
+    answer: "Bạn bị cho nghỉ việc, bị yêu cầu rời chỗ ở hay gặp tình huống khác?", sources: [],
+  }), { headers: { "Content-Type": "application/json" } }));
+  const first = await turn("Tôi bị đuổi");
+  expect(first.reply).toContain("chỗ ở");
+  await turn("Ở công ty, hôm qua");
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).query).toContain("Tôi bị đuổi\n");
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).query).toContain("Ở công ty, hôm qua");
+});
+
+it("recognizes everyday disputes but leaves ERP commands alone", () => {
+  expect(legalQuestionValues("Cong ty no luong toi 2 thang")).toBeTruthy();
+  expect(legalQuestionValues("Chủ trọ không trả tiền cọc")).toBeTruthy();
+  expect(legalQuestionValues("Tạo báo cáo nợ lương")).toBeNull();
+});
