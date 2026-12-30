@@ -1,4 +1,4 @@
-import { activityExceptions, relatedClauses } from "./services/legal-related-clauses";
+import { activityExceptions, prerequisiteSummary, relatedClauses } from "./services/legal-related-clauses";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
 import { activityQuestion, overviewSubject, research, researchRequest } from "./services/legal-overview";
@@ -675,6 +675,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const named = plan?.mode === "asOf" ? overviewLawName(query) ?? (activity ? catalogSubject(activity,(await sharedCatalog()).rows,plan.dates[0],filters)?.name : undefined) : undefined;
     const activityPool:LegalMatch[]=[];
     const exceptions:{rule:LegalMatch;point:LegalMatch}[]=[];
+    let exceptionSubject="";
     const samePassage=(a:LegalMatch,b:LegalMatch)=>a.referenceId===b.referenceId && a.versionNumber===b.versionNumber &&
       a.sourceUrl===b.sourceUrl && a.symbol===b.symbol && a.article===b.article && a.clause===b.clause &&
       (a.point || "")===(b.point || "") && a.text===b.text;
@@ -690,7 +691,10 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       const expanded=expandLegal(activity);
       const priority=selected && normalizeLegal(selected).replace(/^truong hop /,"");
       const focus=expanded.replace(named," ").replace(/\s+/g," ").trim();
-      if(!selected && activityQuestion(query)) exceptions.push(...activityExceptions(activityPool,focus).slice(0,1));
+      if(!selected && activityQuestion(query)) {
+        exceptionSubject=focus;
+        exceptions.push(...activityExceptions(activityPool,focus).slice(0,1));
+      }
       const phrases=focus.split(" ").filter(w=>w.length>1);
       const terms=priority ? priority.split(" ").filter(w=>w.length>1) : [];
       const parents=new Map(activityPool.filter(r=>r.clause && !r.point).map(r=>[JSON.stringify([r.versionNumber,r.sourceUrl,r.article,r.clause]),r.text]));
@@ -958,6 +962,15 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const used = review?.used;
     const offTopic = focusedTopic && !focusedTopic.references.some(ref=>used?.some(row=>row.citation===ref.citation));
     if (!result || !used?.length || offTopic) {
+      // This source-only summary is independent of every generated draft.
+      if (pairQuestion && pair && plan && !sources.some(s=>s[indexedChange] || s[pairedEvidence])) {
+        const rule=sources.find(s=>samePassage(s,pair.rule));
+        const point=sources.find(s=>samePassage(s,pair.point));
+        if (rule && point) {
+          const summary=prerequisiteSummary(rule,point,plan.dates[0],exceptionSubject);
+          if(summary) return sendExcerpts({answer:summary,sources:[rule,point]},summary);
+        }
+      }
       response.locals.legalOutcome = "unverified";
       const excerpt = analysis ? undefined : scopeExcerpt(query, sources);
       if (excerpt) {
