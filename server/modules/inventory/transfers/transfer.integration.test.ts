@@ -9,6 +9,7 @@ import { afterEach } from 'vitest';
 import { databaseBusinessAudit } from '../../../assistant/testing/database-business-audit';
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { CompanyModel } from "../../../model/company.model";
 import { BranchModel } from "../../../model/branch.model";
 import { WarehouseModel } from "../../../model/warehouse.model";
 import { ProductCatalogModel } from "../../../model/product-catalog.model";
@@ -29,7 +30,7 @@ const targetBranchId = id(), targetWarehouseId = id();
 const targetScope = { companyCode, branchId: targetBranchId };
 const actor = { id: "tester", name: "Tester" };
 const input = (more: any = {}) => ({ fromWarehouseId: warehouseId, toBranchId: targetBranchId, toWarehouseId: targetWarehouseId, reason: "Replenish", idempotencyKey: id(), items: [line()], ...more });
-const models = [BranchModel, WarehouseModel, ProductCatalogModel, ProductVariantModel, InventoryBalanceModel, InventoryLedgerEntryModel, StockLogModel, SerialUnitModel, SerialEventModel, GoodsReceiptModel, InventoryTransferModel];
+const models = [CompanyModel, BranchModel, WarehouseModel, ProductCatalogModel, ProductVariantModel, InventoryBalanceModel, InventoryLedgerEntryModel, StockLogModel, SerialUnitModel, SerialEventModel, GoodsReceiptModel, InventoryTransferModel];
 const audit = databaseBusinessAudit('inventory', [InventoryBalanceModel, InventoryLedgerEntryModel, InventoryTransferModel, SerialUnitModel]);
 let replica: MongoMemoryReplSet;
 const line = (more: any = {}) => ({ productId, variantId, sku: "SKU-A", productName: "Phone", quantity: 1, unitPrice: 200, unitCost: 0, ...more });
@@ -120,6 +121,7 @@ describe("transfer document invariants", () => {
   });
 
   it("offers a new branch without a warehouse and transfers into its own empty stock", async () => {
+    await CompanyModel.create({ code: companyCode, name: "Transfer", ownerEmail: "transfer@example.test" });
     await WarehouseModel.deleteOne({ _id: targetWarehouseId });
     const destinations = await transferDestinations(companyCode);
     const target = destinations.find(w => w.branchId === targetBranchId);

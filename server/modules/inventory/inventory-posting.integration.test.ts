@@ -105,6 +105,9 @@ describe("inventory posting invariants", () => {
     const destinationScope = { companyCode, branchId: destinationBranch };
     await BranchModel.create({ _id: destinationBranch, companyCode, code: "CN2", name: "Branch 2", isActive: true });
     await WarehouseModel.create({ _id: destinationWarehouse, ...destinationScope, code: "DEFAULT", name: "Branch 2", isDefault: true, isActive: true });
+    const unpriced = await RetailProductService.search(destinationScope, {});
+    expect(unpriced.items.some(item => item.sku === "SKU-A")).toBe(false);
+    await ProductPriceModel.create({ ...destinationScope, productId, variantId, sku: "SKU-A", sellingPrice: 200, createdBy: "test", updatedBy: "test" });
     const catalog = await RetailProductService.search(destinationScope, {});
     expect(catalog.items.find((item) => item.sku === "SKU-A")).toMatchObject({ stock: 0 });
     await expect(inInventoryTransaction((session) => applyOrderStockOut(destinationScope, id(), "POS-CN2", [line({ productId: variantId })] as any, "Tester", false, session))).rejects.toThrow();
@@ -139,6 +142,7 @@ describe("inventory posting invariants", () => {
   });
 
   it("POS barcode lookup only matches serial units in its selling warehouse", async () => {
+    await ProductPriceModel.create({ ...scope, productId, variantId, sku: "SKU-A", sellingPrice: 200, createdBy: "test", updatedBy: "test" });
     await machine("SECONDARY-IMEI");
     await machine("SELLING-IMEI", { warehouseId: otherWarehouseId });
     await machine("FOREIGN-IMEI", { branchId: id(), warehouseId: id() });

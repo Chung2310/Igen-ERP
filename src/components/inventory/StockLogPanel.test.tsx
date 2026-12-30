@@ -26,7 +26,18 @@ vi.mock("../../pages/Toast", () => ({
   toast: { error: vi.fn() },
 }));
 
+function selectMarchRange(from: number) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 2, 31, 12));
+  for (const [label, day] of [["Từ ngày", from], ["Đến ngày", 31]] as const) {
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    const date = new Intl.DateTimeFormat("vi-VN").format(new Date(2026, 2, day));
+    fireEvent.click(screen.getByRole("button", { name: "Chọn ngày " + date }));
+  }
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.clearAllMocks();
 });
@@ -288,10 +299,7 @@ describe("StockLogPanel", () => {
 
     // Enter and apply a date range for March.
     fireEvent.click(screen.getByRole("button", { name: "Tùy chọn thời gian thời gian phiếu kho" }));
-    const fromInput = screen.getByLabelText("Từ ngày");
-    const toInput = screen.getByLabelText("Đến ngày");
-    fireEvent.change(fromInput, { target: { value: "2026-03-01" } });
-    fireEvent.change(toInput, { target: { value: "2026-03-31" } });
+    selectMarchRange(1);
     fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
 
     // Jan ticket is filtered out, Mar ticket remains
@@ -299,7 +307,7 @@ describe("StockLogPanel", () => {
     expect(screen.getByText("Phiếu tháng 3")).toBeTruthy();
   });
 
-  it("nhập trực tiếp 'Từ ngày' và 'Đến ngày' để lọc khoảng thời gian tùy ý", () => {
+  it("chỉ lọc theo khoảng ngày đã chọn sau khi áp dụng", () => {
     render(
       <StockLogPanel
         products={[]}
@@ -340,12 +348,7 @@ describe("StockLogPanel", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Tùy chọn thời gian thời gian phiếu kho" }));
-    const fromInput = screen.getByLabelText("Từ ngày");
-    const toInput = screen.getByLabelText("Đến ngày");
-
-    // Directly type date range: 2026-03-20 to 2026-03-31
-    fireEvent.change(fromInput, { target: { value: "2026-03-20" } });
-    fireEvent.change(toInput, { target: { value: "2026-03-31" } });
+    selectMarchRange(20);
     expect(screen.getByText("Giao dịch ngày 10/03")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
 
