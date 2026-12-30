@@ -148,3 +148,27 @@ it("submits a fully staged ZIP after a lost import response without uploading by
   expect(await uploadOne()).toEqual(job);
   expect(request.mock.calls.map(c=>c[1].method)).toEqual([undefined,"POST"]);
 });
+
+it("resends only the fourth part after HTTP 520, then submits the batch once",async () => {
+  const bytes=Buffer.alloc(4*900*1024+1);
+  const hash=createHash("sha256").update(bytes).digest("hex");
+  request.mockResolvedValueOnce({complete:[],staged:[],partial:[0,1,2].map(index=>({hash,index}))})
+    .mockRejectedValueOnce({status:520})
+    .mockResolvedValueOnce({pending:true})
+    .mockResolvedValueOnce({staged:true})
+    .mockResolvedValueOnce({job});
+  await sendSupplement(archive(bytes,hash),new AbortController().signal,vi.fn());
+  expect(request.mock.calls.map(([url])=>url.split("/").at(-1))).toEqual(["supplement","3","3","4","import"]);
+  expect(request.mock.calls[2][1].body).toBe(request.mock.calls[1][1].body);
+},15000);
+
+it("stops after five gateway retries and reports the failed part",async () => {
+  vi.useFakeTimers();
+  request.mockResolvedValueOnce({complete:[],staged:[],partial:[]})
+    .mockRejectedValue({status:520,correlationId:"trace-520"});
+  const result=expect(uploadOne()).rejects.toThrow(/phần 1\/1 .*HTTP 520.*Tiếp tục tải.*trace-520/);
+  await vi.waitFor(()=>expect(request).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(62000);
+  await result;
+  expect(request).toHaveBeenCalledTimes(7);
+});
