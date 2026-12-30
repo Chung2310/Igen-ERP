@@ -103,6 +103,26 @@ it("resumes a pending upload after Retry-After before closing the recovered sess
   } finally { vi.useRealTimers(); }
 });
 
+it("restores pending background uploads after reload without blocking a new meeting", async () => {
+  const key = "igen:meeting:" + account;
+  localStorage.setItem(key, JSON.stringify({ id, scope }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ success: true, data: { id, status: "processing" } })));
+  const first = open();
+  expect(first.relay.background(id)).toBe(true);
+  first.relay.dispose();
+  expect(localStorage.getItem(key)).toBeNull();
+  const part = { account, id, segment: "1798604770221.webm", seq: 0, blob: new Blob(["audio"]) };
+  vi.spyOn(meetingAudioBackup, "parts").mockResolvedValue([part]);
+  const saved = vi.spyOn(meetingAudioBackup, "put").mockResolvedValue([]);
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({ success: true, data: { id, status: "failed" } }))
+    .mockResolvedValueOnce(Response.json({ success: true, data: { saved: true, added: true } })));
+  const second = open();
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ ...part, synced: true }));
+  expect(second.callbacks.waiting).not.toHaveBeenCalled();
+  expect(second.callbacks.result).not.toHaveBeenCalled();
+});
+
 it("keeps the local audio when the server cannot find the session", async () => {
   localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
   const clear = vi.spyOn(meetingAudioBackup, "clear").mockResolvedValue(undefined);

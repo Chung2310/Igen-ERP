@@ -1,6 +1,6 @@
 import { maxRecordingSeconds, recordingLimitLabel, recordingSizeLabel, meetingAudioLimit, recordingStopReason, recordingStopBytes, recordingWarningBytes, recordingWarningSeconds } from "../../shared/meeting-audio-limits";
 import { createMeetingMinutes } from "../../shared/meeting-minutes";
-import { unclearMeetingSpeech } from "../../shared/meeting-transcript";
+import { stripMeetingPromotion, unclearMeetingSpeech } from "../../shared/meeting-transcript";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
 import { MeetingRelay, pendingMeeting, type LiveMeeting, type MeetingResult } from "../../services/meetingRecording";
 import { meetingAudioBackup } from "../../services/meetingAudioBackup";
@@ -16,7 +16,9 @@ const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 export const readHistory = (storageKey: string): Meeting[] => {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(storageKey) || "[]");
-    return Array.isArray(data) ? data.filter((item): item is Meeting => Boolean(item && typeof item.id === "string" && typeof item.title === "string" && typeof item.notes === "string" && typeof item.transcript === "string" && typeof item.fileName === "string" && typeof item.createdAt === "string" && !Number.isNaN(Date.parse(item.createdAt)))) : [];
+    if (!Array.isArray(data)) return [];
+    return data.filter((item): item is Meeting => Boolean(item && typeof item.id === "string" && typeof item.title === "string" && typeof item.notes === "string" && typeof item.transcript === "string" && typeof item.fileName === "string" && typeof item.createdAt === "string" && !Number.isNaN(Date.parse(item.createdAt))))
+      .map(item => ({ ...item, transcript: stripMeetingPromotion(item.transcript), summary: item.summary && stripMeetingPromotion(item.summary) }));
   } catch { return []; }
 };
 export const clock = (seconds: number) => [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60].map(value => String(value).padStart(2, "0")).join(":");
@@ -54,7 +56,7 @@ export function meetingFromResult(result: MeetingResult): Meeting {
   const segments = [...result.segments].sort();
   return {
     id: result.id, title: result.title || "Cuộc họp " + (formatAssistantTemporalValue(result.createdAt) ?? ""),
-    notes: result.notes, transcript: result.transcript || "", summary: result.summary,
+    notes: result.notes, transcript: stripMeetingPromotion(result.transcript || ""), summary: result.summary && stripMeetingPromotion(result.summary),
     createdAt: result.createdAt, fileName: "cuoc-hop-" + (segments[0] || result.id),
     segments, expires: result.expires, failed: result.status === "failed",
   };
@@ -206,7 +208,9 @@ function useSession(account?: string) {
       const { assistantService } = await import("../../services/assistantService");
       const result = await assistantService.transcribeStudioAudio(audio, "meeting");
       if (!alive.current) return;
-      const entry = { id: result.id, title: meetingTitle.trim() || audio.name.replace(/\.[^.]+$/, ""), notes: meetingNotes, transcript: result.text, fileName: audio.name, createdAt: result.createdAt };
+      const transcript = stripMeetingPromotion(result.text);
+      if (!transcript.trim()) throw new Error(unclearMeetingSpeech);
+      const entry = { id: result.id, title: meetingTitle.trim() || audio.name.replace(/\.[^.]+$/, ""), notes: meetingNotes, transcript, fileName: audio.name, createdAt: result.createdAt };
       save(owner, entry);
       void summarize(owner, entry);
     } catch (cause) {
@@ -393,6 +397,18 @@ function useSession(account?: string) {
   return {
     account, serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio, pendingUploads,
     start, finish, togglePause, transcribe, summarize, reset, setNotice, setError, setSelected, processing,
+    continueInBackground() {
+      if (!processing || !busy || recording || remote || starting) return false;
+      try {
+        if (!relay.current?.background(processing.id)) return false;
+      } catch {
+        setError("Chưa thể lưu phiên hiện tại để xử lý ngầm. Vui lòng thử lại.");
+        return false;
+      }
+      setProcessing(null);
+      setBusy(false);
+      return true;
+    },
     title, notes,
     setTitle(value: string) { draft.current.title = value; setTitle(value); if (remote) relay.current?.command("edit", { title: value }); else relay.current?.broadcast({ title: value }); },
     setNotes(value: string) { draft.current.notes = value; setNotes(value); if (remote) relay.current?.command("edit", { notes: value }); else relay.current?.broadcast({ notes: value }); },

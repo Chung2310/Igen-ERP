@@ -8,6 +8,7 @@ import { resolveMediaBinary } from "../modules/marketing-suite/shared/service/me
 import { billAiCall, withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { AssistantError } from "./policy";
 import { meetingSpeechMp3 } from "./meeting-vad";
+import { stripMeetingPromotion, unclearMeetingSpeech } from "../../src/shared/meeting-transcript";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 import { saveGeneratedFileBufferToIgenDrive } from "../service/igen-drive-generated.service";
 
@@ -79,6 +80,7 @@ export interface StudioTranscriptDto {
 
 function toTranscriptDto(doc: {
   _id: unknown;
+  provider?: string | null;
   fileName: string;
   text?: string | null;
   status?: string | null;
@@ -90,7 +92,7 @@ function toTranscriptDto(doc: {
   return {
     id: String(doc._id),
     fileName: doc.fileName,
-    text: doc.text || "",
+    text: doc.provider === "meeting" ? stripMeetingPromotion(doc.text || "") : doc.text || "",
     status,
     ...(doc.error ? { error: doc.error } : {}),
     createdAt: doc.createdAt,
@@ -252,8 +254,10 @@ export async function transcribeStudioAudio(input: AudioInput): Promise<StudioTr
   });
   const _id = saved._id;
   void transcribeWithOpenRouter(input, key)
-    .then(async text => {
-      if (!text) throw new AssistantError("Không phát hiện lời nói trong tệp âm thanh. Hãy kiểm tra lại bản ghi.", 422);
+    .then(async raw => {
+      if (!raw) throw new AssistantError("Không phát hiện lời nói trong tệp âm thanh. Hãy kiểm tra lại bản ghi.", 422);
+      const text = input.meeting ? stripMeetingPromotion(raw) : raw;
+      if (!text.trim()) throw new AssistantError(unclearMeetingSpeech, 422);
       await Transcript.updateOne({ _id }, { $set: { text, status: "completed", error: "" } });
       await saveTranscriptToIgenDrive({ _id, companyCode, userId, fileName, text })
         .catch(() => console.warn("[assistant stt] Không lưu được bản sao bản chép lời vào iGen Drive."));
@@ -303,7 +307,7 @@ export async function listStudioTranscripts(companyCode: string, userId: string)
   })
     .sort({ createdAt: -1 })
     .limit(30)
-    .select("fileName text status error createdAt")
+    .select("fileName text status error createdAt provider")
     .lean();
   return items.map((item) => toTranscriptDto(item));
 }

@@ -249,6 +249,30 @@ describe("AssistantMeetingNotes", () => {
     expect(transcribe).toHaveBeenCalledOnce();
   });
 
+  it("starts a new recording while a late result stays in history", async () => {
+    const account = "company:user", scope = account + ":branch";
+    const id = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2210";
+    const next = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2211";
+    localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
+    let complete!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { complete = resolve; });
+    const old = { id, title: "Phiên trước", status: "completed", createdAt: new Date().toISOString(), bytes: 12, segments: [] };
+    vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
+      if (url.endsWith(id)) return pending;
+      return Promise.resolve(Response.json({ success: true, data: init.method === "POST" ? { id: next } : [old] }));
+    }));
+    render(<MeetingProvider account={account}><MeetingBar /><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+    fireEvent.click(screen.getByRole("button", { name: /Ghi chép mới/ }));
+    expect(screen.getByText("Tải âm thanh")).toBeTruthy();
+    await start();
+    expect(bar().getByText("Đang ghi âm")).toBeTruthy();
+    await act(async () => { complete(Response.json({ success: true, data: old })); });
+    expect(bar().getByText("Đang ghi âm")).toBeTruthy();
+    expect(localStorage.getItem("igen:meeting:" + account)).toContain(next);
+    fireEvent.click(screen.getByText("Lịch sử"));
+    expect(await screen.findByText("Phiên trước")).toBeTruthy();
+  });
+
   it("shows processing then the minutes on a fresh tab until a new meeting is requested", async () => {
     const account = "company:user";
     const scope = account + ":branch";
@@ -368,7 +392,11 @@ describe("AssistantMeetingNotes", () => {
     expect(document.querySelector("audio")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/Đang tạo biên bản/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Lịch sử ghi chép" })).toBeNull();
+    expect(screen.queryByText("Họp cũ")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Quay lại" }));
     fireEvent.click(screen.getByText("Họp cũ"));
+    expect(screen.queryByText("Đang xử lý · Xem kết quả")).toBeNull();
     expect(screen.getByText("Đã chốt lịch.")).toBeTruthy();
     expect(screen.getByText("Nội dung trước")).toBeTruthy();
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
@@ -389,6 +417,8 @@ describe("AssistantMeetingNotes", () => {
     render(<MeetingProvider account={account}><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
     await act(async () => { fireEvent.click(screen.getByText("Lịch sử")); });
     fireEvent.click(screen.getByText("Họp chiều"));
+    expect(screen.getByRole("region", { name: "Chi tiết cuộc họp" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Lịch sử ghi chép" })).toBeNull();
     expect(screen.getByText("Chốt lịch thứ hai.")).toBeTruthy();
     expect(screen.getByText("Đang chờ bản tóm tắt AI.")).toBeTruthy();
     expect(fetcher.mock.calls.filter(([url]) => url.endsWith(id))).toHaveLength(1);

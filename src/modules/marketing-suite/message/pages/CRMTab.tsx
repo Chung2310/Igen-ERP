@@ -81,13 +81,15 @@ const CRM_SUB_TAB_ROUTES = [
 ] as const;
 
 export default function CRMTab() {
+  const { userProfile } = useAuth();
+  return <CompanyCRM key={`${userProfile?.uid}:${userProfile?.companyCode}`} />;
+}
+
+function CompanyCRM() {
   const { userProfile, hasPermission, updateAiAutoReplyConfig } = useAuth();
   const canUseAccountBot = userProfile?.canUseAccountBot === true;
   const canUseLeads = userProfile?.canUseConversationSales === true;
-  const [subTab, setSubTab] = useSubTabRouter<CRMSubTabType>(CRM_SUB_TAB_ROUTES, canUseLeads ? "LEAD" : "OMNI-INBOX CHAT");
-  useEffect(() => {
-    if ((!canUseLeads && subTab === "LEAD") || (!canUseAccountBot && subTab === "AI COMMENT AUTO-REPLY")) setSubTab("OMNI-INBOX CHAT");
-  }, [canUseLeads, canUseAccountBot, subTab, setSubTab]);
+  const [requestedTab, setSubTab] = useSubTabRouter<CRMSubTabType>(CRM_SUB_TAB_ROUTES, canUseLeads ? "LEAD" : "OMNI-INBOX CHAT");
   const [activeChannel, setActiveChannel] = useState<"all" | "facebook" | "zalo" | "tiktok">("all");
   const [headerChannelSlot, setHeaderChannelSlot] = useState<HTMLElement | null>(null);
 
@@ -97,11 +99,6 @@ export default function CRMTab() {
 
   const [leadSheetRefreshToken, setLeadSheetRefreshToken] = useState(0);
   const [zbsEntry, setZbsEntry] = useState<{ leadIds: string[]; leads?: ExtendedLeadCard[]; history?: boolean; oaId?: string; nonce: number }>();
-
-  useEffect(() => {
-    if (!canUseLeads || subTab !== "LEAD") return;
-    return subscribeCrmLeadChanges(() => setLeadSheetRefreshToken(count => count + 1));
-  }, [canUseLeads, subTab]);
 
   const [leadSearchQuery, setLeadSearchQuery] = useState("");
 
@@ -115,39 +112,13 @@ export default function CRMTab() {
   const [companySocialIntegrations, setCompanySocialIntegrations] = useState<SocialIntegration[]>([]);
   const [companyIntegrationsLoaded, setCompanyIntegrationsLoaded] = useState(false);
 
-  // Connection status requires a usable personal or company account.
-  const isFbConnected = React.useMemo(() => {
-    const hasPersonal = !!(userProfile?.facebookIntegration?.isConnected && userProfile.facebookIntegration.pageId);
-    const hasCompany = companySocialIntegrations.some(item => item.platform === "Facebook" && item.isConnected && item.username);
-    return hasPersonal || hasCompany;
-  }, [userProfile, companySocialIntegrations]);
-
+  const [integrationError, setIntegrationError] = useState(false);
   const advancedMarketing = userProfile?.canUseAdvancedMarketing === true;
-  const isZaloConnected = React.useMemo(() => {
-    const hasPersonal = !!(userProfile?.zaloIntegration?.isConnected && userProfile.zaloIntegration.oaId);
-    const hasCompany = companySocialIntegrations.some(item => item.platform === "Zalo" && item.isConnected && item.username);
-    return hasPersonal || hasCompany;
-  }, [userProfile, companySocialIntegrations]);
-  const isZaloConnectionResolved = Boolean(userProfile) && companyIntegrationsLoaded;
-
-  useEffect(() => {
-    if (subTab === "ZALO ZBS" && (!advancedMarketing || (isZaloConnectionResolved && !isZaloConnected))) setSubTab(canUseLeads ? "LEAD" : "OMNI-INBOX CHAT");
-  }, [canUseLeads, advancedMarketing, isZaloConnected, isZaloConnectionResolved, setSubTab, subTab]);
-
-  useEffect(() => {
-    if (isZaloConnectionResolved && !isZaloConnected && activeChannel === "zalo") setActiveChannel("all");
-  }, [activeChannel, isZaloConnected, isZaloConnectionResolved]);
-
-  const isTiktokConnected = React.useMemo(() => {
-    const hasPersonal = !!(userProfile?.tiktokIntegration?.isConnected && userProfile.tiktokIntegration.username);
-    const hasCompany = companySocialIntegrations.some(item => item.platform === "TikTok" && item.isConnected && item.username);
-    return hasPersonal || hasCompany;
-  }, [userProfile, companySocialIntegrations]);
 
   // 3. Multi-page Facebook state
   const facebookPages = React.useMemo(() => {
     const list: Array<{ _id: string; displayName: string; username: string; isMock?: boolean }> = [];
-    if (userProfile?.facebookIntegration?.isConnected && userProfile.facebookIntegration.pageId) {
+    if (userProfile?.facebookIntegration?.isConnected && !userProfile.facebookIntegration.isMock && userProfile.facebookIntegration.pageId?.trim()) {
       list.push({
         _id: "personal",
         displayName: userProfile.facebookIntegration.pageName || "Fanpage cá nhân",
@@ -179,7 +150,7 @@ export default function CRMTab() {
   // Zalo Accounts
   const zaloAccounts = React.useMemo(() => {
     const list: Array<{ _id: string; displayName: string; username: string; isMock?: boolean }> = [];
-    if (userProfile?.zaloIntegration?.isConnected && userProfile.zaloIntegration.oaId) {
+    if (userProfile?.zaloIntegration?.isConnected && !userProfile.zaloIntegration.isMock && userProfile.zaloIntegration.oaId?.trim()) {
       list.push({
         _id: "personal",
         displayName: userProfile.zaloIntegration.oaName || "Zalo OA cá nhân",
@@ -206,7 +177,7 @@ export default function CRMTab() {
   // TikTok Accounts
   const tiktokAccounts = React.useMemo(() => {
     const list: Array<{ _id: string; displayName: string; username: string; isMock?: boolean }> = [];
-    if (userProfile?.tiktokIntegration?.isConnected && userProfile.tiktokIntegration.username) {
+    if (userProfile?.tiktokIntegration?.isConnected && !userProfile.tiktokIntegration.isMock && userProfile.tiktokIntegration.username?.trim()) {
       list.push({
         _id: "personal",
         displayName: userProfile.tiktokIntegration.displayName || userProfile.tiktokIntegration.username || "Tài khoản TikTok cá nhân",
@@ -229,6 +200,43 @@ export default function CRMTab() {
 
     return list;
   }, [userProfile, companySocialIntegrations]);
+
+  const isFbConnected = facebookPages.length > 0;
+  const isZaloConnected = zaloAccounts.length > 0;
+  const isTiktokConnected = tiktokAccounts.length > 0;
+  const hasSelectableChannels = isFbConnected || isZaloConnected || isTiktokConnected;
+  const tiktokCommentAccounts = tiktokAccounts.filter(account => account._id !== "personal");
+  const canUseZbs = advancedMarketing && isZaloConnected;
+  const canUseAiCare = canUseAccountBot && companySocialIntegrations.some(account =>
+    (account.platform === "Facebook" || account.platform === "Zalo") &&
+    account._id && !account._id.startsWith("company_")
+  );
+  const tabs = ([
+    { key: "LEAD", label: "Quản lý Lead", icon: Users, visible: canUseLeads },
+    { key: "OMNI-INBOX CHAT", label: canUseAccountBot ? "Chatbot" : "Hộp thư", icon: MessageSquare, visible: hasSelectableChannels },
+    { key: "TIKTOK COMMENTS", label: "Bình luận TikTok", icon: MessageSquare, visible: tiktokCommentAccounts.length > 0 },
+    { key: "ZALO ZBS", label: "Zalo ZBS", icon: MessageSquare, visible: canUseZbs },
+    { key: "AI COMMENT AUTO-REPLY", label: "Chatbot & bình luận AI", icon: Zap, visible: canUseAiCare },
+  ] as const).filter(tab => tab.visible);
+  const subTab = tabs.some(tab => tab.key === requestedTab)
+    ? requestedTab
+    : companyIntegrationsLoaded ? tabs[0]?.key : undefined;
+
+  useEffect(() => {
+    if (subTab && subTab !== requestedTab && !integrationError) setSubTab(subTab);
+  }, [requestedTab, subTab, setSubTab, integrationError]);
+
+  useEffect(() => {
+    if (subTab !== "LEAD") return;
+    return subscribeCrmLeadChanges(() => setLeadSheetRefreshToken(count => count + 1));
+  }, [subTab]);
+
+  useEffect(() => {
+    if (!companyIntegrationsLoaded) return;
+    if ((activeChannel === "facebook" && !isFbConnected) ||
+        (activeChannel === "zalo" && !isZaloConnected) ||
+        (activeChannel === "tiktok" && !isTiktokConnected)) setActiveChannel("all");
+  }, [activeChannel, companyIntegrationsLoaded, isFbConnected, isZaloConnected, isTiktokConnected]);
 
   const [selectedTiktokAccountId, setSelectedTiktokAccountId] = useState<string>("");
   const pendingSourceConversationRef = useRef<PendingCrmConversationRequest | null>(null);
@@ -363,25 +371,48 @@ export default function CRMTab() {
 
   useEffect(() => {
     let cancelled = false;
+    let loading = false;
 
     const loadCompanyIntegrations = async () => {
+      if (loading) return;
+      loading = true;
       try {
         const data = await socialIntegrationService.getAccounts("omni-inbox");
         if (!cancelled) {
-          setCompanySocialIntegrations(data || []);
+          const connected = data.filter(item => item.isConnected && !item.isMock && item.username?.trim());
+          // Keep unchanged accounts stable so a background refresh doesn't reset the AI editor.
+          setCompanySocialIntegrations(previous => {
+            const next = connected.map(account => previous.find(item =>
+              item._id === account._id && item.platform === account.platform &&
+              item.username === account.username && item.displayName === account.displayName
+            ) ?? account);
+            return previous.length === next.length && next.every((item, i) => item === previous[i]) ? previous : next;
+          });
+          setIntegrationError(false);
           setCompanyIntegrationsLoaded(true);
-          console.log("[FE CRMTab] Loaded company social integrations:", data);
         }
       } catch (error) {
-        if (!cancelled) setCompanyIntegrationsLoaded(true);
+        if (!cancelled) {
+          setIntegrationError(true);
+          setCompanyIntegrationsLoaded(true);
+        }
         console.error("[FE CRMTab] Khong the tai company social integrations:", error);
+      } finally {
+        loading = false;
       }
     };
 
+    const refreshConnections = () => {
+      if (!document.hidden) void loadCompanyIntegrations();
+    };
     void loadCompanyIntegrations();
+    window.addEventListener("focus", refreshConnections);
+    const timer = window.setInterval(refreshConnections, 60_000);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", refreshConnections);
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -1131,7 +1162,7 @@ export default function CRMTab() {
       document.removeEventListener("visibilitychange", refreshVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subTab, isFbConnected, isZaloConnected, selectedFacebookPageId, selectedZaloAccountId, selectedTiktokAccountId]);
+  }, [subTab, isFbConnected, isZaloConnected, isTiktokConnected, selectedFacebookPageId, selectedZaloAccountId, selectedTiktokAccountId]);
 
   // 1. Polling danh sách hội thoại (FB, Zalo & TikTok) - Tối ưu hiệu năng Visibility
   useEffect(() => {
@@ -1654,7 +1685,6 @@ export default function CRMTab() {
     },
     [],
   );
-  const hasSelectableChannels = facebookPages.length > 0 || zaloAccounts.length > 0 || tiktokAccounts.length > 0;
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve the source UI's selector closure when linked accounts become unavailable.
@@ -1815,28 +1845,45 @@ export default function CRMTab() {
       <h1 className="sr-only">Hệ thống Sales CRM - {subTab}</h1>
       {headerChannelSlot && accountSelector && createPortal(accountSelector, headerChannelSlot)}
 
-      {/* Sub tabs selector bar */}
-      <ModuleNavigation label="Mục CRM" activeValue={subTab} id="crm_sub_tabs_switch" actions={crmActions}>
-        {[
-          ...(canUseLeads ? [{ key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users }] : []),
-          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: canUseAccountBot ? "Chatbot" : "Hộp thư", icon: MessageSquare },
-          { key: "TIKTOK COMMENTS" as CRMSubTabType, label: "Bình luận TikTok", icon: MessageSquare },
-          ...(advancedMarketing && isZaloConnected ? [{ key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare }] : []),
-          ...(canUseAccountBot ? [{ key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chatbot & bình luận AI", icon: Zap }] : []),
-        ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
-
-      </ModuleNavigation>
+      {tabs.length > 0 && (
+        <ModuleNavigation label="Mục CRM" activeValue={subTab} id="crm_sub_tabs_switch" actions={crmActions}>
+          {tabs.map(({ key, label, icon: Icon }) => (
+            <ModuleNavigationButton
+              key={key}
+              active={subTab === key}
+              aria-pressed={subTab === key}
+              icon={<Icon aria-hidden="true" />}
+              onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}
+            >
+              {label}
+            </ModuleNavigationButton>
+          ))}
+        </ModuleNavigation>
+      )}
 
       <div className="min-h-0 flex-grow flex-1 overflow-hidden" id="crm_tab_main_content">
+        {!subTab && !companyIntegrationsLoaded && <TabLoader label="Đang tải các kênh đã kết nối…" />}
+        {!subTab && companyIntegrationsLoaded && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-on-surface">
+            {integrationError ? (
+              <p role="alert" className="text-pretty text-error">Không tải được các kênh CRM. Vui lòng tải lại trang.</p>
+            ) : (
+              <>
+                <p className="text-pretty">Chưa có kênh mạng xã hội nào được kết nối.</p>
+                <a href="/tich-hop-marketing" className={primaryCreateButtonClass}>Mở Tích hợp Marketing</a>
+              </>
+            )}
+          </div>
+        )}
         {subTab === "TIKTOK COMMENTS" && <TikTokComments key={userProfile?.companyCode}
-          accounts={tiktokAccounts.filter(a => a._id !== "personal" && !a.isMock)}
+          accounts={tiktokCommentAccounts}
           canManage={hasPermission("omni-inbox:manage")} />}
         <Suspense fallback={<TabLoader label="Đang tải dữ liệu CRM..." />}>
           <Suspense fallback={<p role="status" className="p-3 text-sm text-on-surface-variant">Đang mở popup gửi Zalo…</p>}>
-            {advancedMarketing && isZaloConnected && zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
+            {canUseZbs && zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
               leadIds={zbsEntry.leadIds} leads={zbsEntry.leads} oaId={zbsEntry.oaId} onClose={() => setZbsEntry(undefined)} />}
           </Suspense>
-          {advancedMarketing && subTab === "ZALO ZBS" && isZaloConnected && <ZaloZbsTab key={`${userProfile?.companyCode}:${zbsEntry?.nonce || 0}`}
+          {subTab === "ZALO ZBS" && <ZaloZbsTab key={`${userProfile?.companyCode}:${zbsEntry?.nonce || 0}`}
             canManage={hasPermission("omni-inbox:manage")} initialLeadIds={zbsEntry?.leadIds}
             initialOaId={zbsEntry?.oaId}
             historyLeadId={zbsEntry?.history ? zbsEntry.leadIds[0] : undefined}
@@ -1861,7 +1908,7 @@ export default function CRMTab() {
               onSelectAccountScope={handleSelectLeadAccountScope}
               refreshToken={leadSheetRefreshToken}
               canManageLeads={hasPermission("omni-inbox:manage")}
-              onSendZalo={advancedMarketing && isZaloConnected ? (leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); } : undefined}
+              onSendZalo={canUseZbs ? (leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); } : undefined}
             />
             </div>
           )}
@@ -1902,10 +1949,11 @@ export default function CRMTab() {
               activeChannel={activeChannel}
               setActiveChannel={setActiveChannel}
               isFbConnected={isFbConnected}
+              isTiktokConnected={isTiktokConnected}
               isZaloConnected={isZaloConnected}
               isInboxLoading={isInboxLoading}
               onResumeAI={canUseAccountBot ? handleResumeAI : undefined}
-              onOpenAiCareSettings={canUseAccountBot ? () => setSubTab("AI COMMENT AUTO-REPLY") : undefined}
+              onOpenAiCareSettings={canUseAiCare ? () => setSubTab("AI COMMENT AUTO-REPLY") : undefined}
             />
           )}
 

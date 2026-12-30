@@ -1,4 +1,3 @@
-import { HardDrive } from "lucide-react";
 import { useAiBalance } from "../../../../hooks/useAiBalance";
 import { ErpLimitsPanel } from "../../../../components/ErpLimitsPanel";
 import { useEffect, type SVGProps } from "react";
@@ -30,6 +29,15 @@ function TopUpFilledIcon(props: SVGProps<SVGSVGElement>) {
       <path d="M4.2 7.4 12 11.4l7.8-4M12 11.4v8.6" fill="none" stroke={ICON_CUTOUT} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx="17.5" cy="17.5" r="4.3" />
       <path d="M17.5 15.4v4.2M15.4 17.5h4.2" fill="none" stroke={ICON_CUTOUT} strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function StorageFilledIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...props} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+      <path d="M6 20a5 5 0 0 1-1-9.9 7.5 7.5 0 0 1 14.6-.5A5.4 5.4 0 0 1 17.6 20Z" />
+      <path d="M12 9v7M8.5 12.5h7" fill="none" stroke={ICON_CUTOUT} strokeWidth="2.2" strokeLinecap="round" />
     </svg>
   );
 }
@@ -80,7 +88,7 @@ function CompanyAiSubscription() {
         {admin && (
           <ModuleNavigationButton
             active={view === "storage"}
-            icon={<HardDrive aria-hidden="true" />}
+            icon={<StorageFilledIcon />}
             preferProvidedIcon
             aria-pressed={view === "storage"}
             aria-controls="erp_topups"

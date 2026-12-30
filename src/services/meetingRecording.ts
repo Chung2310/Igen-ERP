@@ -87,7 +87,7 @@ export class MeetingRelay {
   private held?: () => void;
   private waitingFor = "";
   private polling = "";
-  private pollTimer = 0;
+  private watchers = new Map<string, { timer: number }>();
   private closed = false;
   private lastBeat = 0;
   private segment = "";
@@ -118,6 +118,9 @@ export class MeetingRelay {
     }
     const ref = this.read();
     if (ref) this.watch(ref);
+    for (const id of this.backgroundIds()) {
+      if (id !== ref?.id) this.watch({ id, scope: "" }, true);
+    }
     window.addEventListener("pagehide", this.leave);
     window.addEventListener("pageshow", this.show);
     window.addEventListener("online", this.online);
@@ -355,7 +358,7 @@ export class MeetingRelay {
   }
   private async recover(id: string, sealed = true) {
     const pending = await meetingAudioBackup.parts(this.account, id).catch(() => {
-      this.events.warning("Chưa đọc được bản lưu trên máy. Đang sử dụng bản trên máy chủ.");
+      if (this.polling === id) this.events.warning("Chưa đọc được bản lưu trên máy. Đang sử dụng bản trên máy chủ.");
       return [];
     });
     let added = false;
@@ -439,37 +442,69 @@ export class MeetingRelay {
     })
       .catch(() => this.events.warning("Không thể thử lại lúc này."));
   }
-  private stopWatching() {
-    window.clearTimeout(this.pollTimer);
-    this.polling = "";
+  private backgroundIds(): string[] {
+    try {
+      const ids: unknown = JSON.parse(localStorage.getItem(this.key + ":background") ?? "[]");
+      return Array.isArray(ids) ? ids.filter(id => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id)) : [];
+    } catch { return []; }
   }
-  private watch(ref: Reference) {
-    this.stopWatching();
-    this.polling = ref.id;
-    this.events.waiting(ref.scope, ref.id);
+
+  background(id: string) {
+    if (this.polling !== id || !this.watchers.has(id)) return false;
+    // Keep the existing poll and recovery work, but release the foreground slot.
+    localStorage.setItem(this.key + ":background", JSON.stringify([...new Set([...this.backgroundIds(), id])]));
+    if (this.read()?.id === id) localStorage.removeItem(this.key);
+    this.polling = "";
+    return true;
+  }
+
+  private stopWatching(id = this.polling) {
+    const watch = this.watchers.get(id);
+    if (watch) window.clearTimeout(watch.timer);
+    this.watchers.delete(id);
+    if (this.polling === id) this.polling = "";
+  }
+
+  private watch(ref: Reference, background = false) {
+    if (!background) this.stopWatching();
+    this.stopWatching(ref.id);
+    const watch = { timer: 0 };
+    this.watchers.set(ref.id, watch);
+    const current = () => !this.closed && this.watchers.get(ref.id) === watch;
+    const foreground = () => this.polling === ref.id;
+    const finishWatch = () => {
+      this.stopWatching(ref.id);
+      if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
+      const ids = this.backgroundIds();
+      if (ids.includes(ref.id)) localStorage.setItem(this.key + ":background", JSON.stringify(ids.filter(id => id !== ref.id)));
+    };
+    if (!background) {
+      this.polling = ref.id;
+      this.events.waiting(ref.scope, ref.id);
+    }
     let checkedBackup = false;
     let retrying = false;
     const poll = async () => {
-      if (this.closed || this.polling !== ref.id) return;
+      if (!current()) return;
       if (Date.now() < this.limitedUntil) {
-        this.pollTimer = window.setTimeout(poll, this.limitedUntil - Date.now());
+        watch.timer = window.setTimeout(poll, this.limitedUntil - Date.now());
         return;
       }
       try {
         const result = await api<MeetingResult>("/" + ref.id);
-        if (this.closed || this.polling !== ref.id) return;
-        if (retrying) {
+        if (!current()) return;
+        if (retrying && foreground()) {
           this.events.warning("");
           retrying = false;
         }
-        if (result.status === "processing" || result.status === "queued") this.events.progress?.(result);
+        if (foreground() && (result.status === "processing" || result.status === "queued")) this.events.progress?.(result);
         if (!checkedBackup && result.status === "recording" && navigator.locks) {
           await navigator.locks.request(this.key, { ifAvailable: true }, async lock => {
-            if (!lock || this.closed || this.polling !== ref.id) return;
+            if (!lock || !current()) return;
             // The browser was reopened before the server's idle deadline.
             // Restore pending audio without reopening the microphone.
             await this.recover(ref.id, false);
-            if (this.closed || this.polling !== ref.id) return;
+            if (!current()) return;
             await api("/" + ref.id, { action: "leave", signalAt: Date.now(), title: result.title, notes: result.notes });
             // A busy recorder lock or a rejected upload must leave recovery pending.
             checkedBackup = true;
@@ -478,10 +513,11 @@ export class MeetingRelay {
         if (result.status === "completed" || result.status === "failed") {
           // Recover missing parts even if the worker finished while offline.
           if (await this.recover(ref.id)) {
-            this.pollTimer = window.setTimeout(poll, 2000);
+            if (!current()) return;
+            watch.timer = window.setTimeout(poll, 2000);
             return;
           }
-          if (this.closed || this.polling !== ref.id) return;
+          if (!current()) return;
           if (result.status === "completed" && result.bytes) {
             const parts: AudioPart[] = await meetingAudioBackup.parts(this.account, ref.id).catch(() => []);
             if (parts.length && parts.every(part => part.synced && result.segments.includes(part.segment))
@@ -489,35 +525,36 @@ export class MeetingRelay {
               await meetingAudioBackup.clear(this.account, ref.id).catch(() => {});
             }
           }
-          if (this.closed || this.polling !== ref.id) return;
-          this.stopWatching();
-          this.events.result(ref.scope, result);
-          if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
+          if (!current()) return;
+          const visible = foreground();
+          finishWatch();
+          if (visible) this.events.result(ref.scope, result);
           return;
         }
       } catch (error) {
-        if (this.closed || this.polling !== ref.id) return;
+        if (!current()) return;
         if (error instanceof MissingMeeting) {
-          this.stopWatching();
-          if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
+          const visible = foreground();
+          finishWatch();
+          if (!visible) return;
           this.events.cancel();
           this.events.warning("Không tìm thấy bản ghi trên máy chủ. Mở Lịch sử để kiểm tra biên bản đã lưu.");
           return;
         }
         this.noteLimit(error);
         retrying = true;
-        this.events.warning(error instanceof MeetingRateLimit
+        if (foreground()) this.events.warning(error instanceof MeetingRateLimit
           ? "Máy chủ đang giới hạn yêu cầu. Hệ thống sẽ tự thử lại."
           : "Chưa tải được kết quả cuộc họp. Đang thử lại.");
       }
-      if (!this.closed && this.polling === ref.id) this.pollTimer = window.setTimeout(poll, 4000);
+      if (current()) watch.timer = window.setTimeout(poll, foreground() ? 4000 : 15000);
     };
     void poll();
   }
   dispose() {
     this.leave();
     this.closed = true;
-    this.stopWatching();
+    for (const id of this.watchers.keys()) this.stopWatching(id);
     this.release();
     this.channel?.close();
     window.removeEventListener("pagehide", this.leave);
