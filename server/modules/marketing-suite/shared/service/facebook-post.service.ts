@@ -242,7 +242,7 @@ export const facebookPostService = {
    * Đổi mã Code từ Facebook Login thành danh sách các Trang (Page) của người dùng
    * Dùng App credentials từ tham số (multi-tenant) thay vì process.env
    */
-  async exchangeCodeForPagesWithCreds(code: string, redirectUri: string, appId: string, appSecret: string) {
+  async exchangeCodeForPagesWithCreds(code: string, redirectUri: string, appId: string, appSecret: string, onGrant?: (token: string, expiresAt: Date | null) => void) {
     console.log(`[FB Service exchangeCode] Bắt đầu gọi OAuth tokenUrl...`);
     const tokenUrl = `https://graph.facebook.com/v25.0/oauth/access_token?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&client_secret=${appSecret}&code=${code}`;
     
@@ -293,6 +293,7 @@ export const facebookPostService = {
     }
     const longLivedData = await longLivedRes.json();
     const longUserToken = longLivedData.access_token;
+    if (typeof longUserToken !== "string" || !longUserToken) throw new Error("Facebook chưa cấp token người dùng dài hạn.");
     console.log("[FB Service exchangeCode] Đổi User Access Token dài hạn thành công.");
 
     const identityRes = await (globalThis as any).fetch("https://graph.facebook.com/v25.0/me?fields=id", {
@@ -328,6 +329,8 @@ export const facebookPostService = {
       cursors.add(after);
       url.searchParams.set("after", after);
     }
+    const lifetime = Number(longLivedData.expires_in);
+    onGrant?.(longUserToken, Number.isFinite(lifetime) && lifetime > 0 ? new Date(Date.now() + lifetime * 1000) : null);
     return Array.from(pages.values(), page => ({ ...page, facebookUserId }));
   },
 

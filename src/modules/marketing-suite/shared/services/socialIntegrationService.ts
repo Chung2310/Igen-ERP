@@ -19,6 +19,8 @@ export interface SocialIntegration {
   hasVerifyToken?: boolean;
   refreshToken?: string;
   tokenExpiredAt?: string;
+  facebookUserExpiresAt?: string;
+  facebookReconnectRequired?: boolean;
   appSecret?: string;
   verifyToken?: string;
   zaloAppMode?: "default" | "custom";

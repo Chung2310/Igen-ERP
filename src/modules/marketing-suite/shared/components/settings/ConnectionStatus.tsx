@@ -2,7 +2,7 @@ import type { SocialIntegration } from "../../services/socialIntegrationService"
 
 export function ConnectionStatus({ item }: { item: SocialIntegration }) {
   const connected = item.isConnected !== false;
-  const health = connected && item.platform === "Facebook" ? item.facebookPublishHealth : undefined;
+  const health = connected && item.platform === "Facebook" ? (item.facebookReconnectRequired ? "reconnect" : item.facebookPublishHealth) : undefined;
   const warning = health === "reconnect" || health === "unverified";
   const label = health === "reconnect" ? "Cần kết nối lại Facebook"
     : health === "unverified" ? "Chưa xác minh quyền đăng"
@@ -18,7 +18,7 @@ export function ConnectionStatus({ item }: { item: SocialIntegration }) {
 }
 
 export function FacebookReconnectNotice({ items, onLogin }: { items: SocialIntegration[]; onLogin: () => void }) {
-  const pages = items.filter(item => item.platform === "Facebook" && item.isConnected !== false && item.facebookPublishHealth === "reconnect");
+  const pages = items.filter(item => item.platform === "Facebook" && item.isConnected !== false && (item.facebookReconnectRequired || item.facebookPublishHealth === "reconnect"));
   if (!pages.length) return null;
 
   return (

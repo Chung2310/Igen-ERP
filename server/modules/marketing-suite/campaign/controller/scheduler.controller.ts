@@ -63,7 +63,8 @@ export const schedulerController = {
         return res.status(409).json({ status: "error", message: "Bài đã được gửi đăng. Hãy kiểm tra kết quả trước khi lên lịch lại." });
       }
       if (req.body.channel === "Facebook") {
-        await requireFacebookPage(actor.companyCode, req.body.integration?.pageId, req.body.integration?.pageAccessToken);
+        const verifiedToken = await requireFacebookPage(actor.companyCode, req.body.integration?.pageId, req.body.integration?.pageAccessToken);
+        req.body.integration.pageAccessToken = verifiedToken;
       }
       const result = await schedulerService.sendScheduleToN8n(req.body);
       if (result?.status === "success") {

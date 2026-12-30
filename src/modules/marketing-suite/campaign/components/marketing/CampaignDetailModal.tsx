@@ -177,26 +177,26 @@ function CampaignDetail({
 
   return (
     <MarketingDialog open={isOpen} onClose={onClose} labelledBy="campaign_detail_title">
-      <div className="campaign-detail-modal relative flex h-[90vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-2xl transition-all duration-300 animate-scaleIn">
+      <div className="campaign-detail-modal relative flex h-[90dvh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-2xl transition-all duration-200 animate-scaleIn">
 
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-sky-100 px-6 py-4 bg-gradient-to-r from-white via-white to-sky-50/60 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="rounded-lg bg-sky-50 p-2 text-[#00adfc] shrink-0">
-              <CalendarClock size={20} />
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-outline-variant bg-surface-container-lowest px-5 py-3.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <CalendarClock size={18} aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 id="campaign_detail_title" className="text-base text-slate-850 truncate">
+                <h3 id="campaign_detail_title" className="truncate text-base font-semibold text-on-surface">
                   {loadingDetail ? 'AI đang tổng hợp chiến dịch...' : campaignDetail?.campaign?.title || 'Chi tiết chiến dịch'}
                 </h3>
                 {campaignDetail?.campaign?.companyCode && (
-                  <span className="rounded bg-sky-50 border border-sky-100 px-2 py-0.5 text-[10px] text-sky-700 font-mono shrink-0">
+                  <span className="shrink-0 rounded-md border border-outline-variant bg-surface-container-low px-1.5 py-0.5 font-mono text-[11px] font-medium text-on-surface-variant">
                     {campaignDetail.campaign.companyCode}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 mt-0.5 truncate">
+              <p className="mt-0.5 truncate text-xs tabular-nums text-on-surface-variant">
                 {!loadingDetail && campaignDetail && `${campaignDetail.campaign.startDate === campaignDetail.campaign.endDate
                   ? campaignDetail.campaign.startDate.slice(0, 10).split('-').reverse().join('/')
                   : `${campaignDetail.campaign.startDate.slice(0, 10).split('-').reverse().join('/')} – ${campaignDetail.campaign.endDate.slice(0, 10).split('-').reverse().join('/')}`} · ${campaignDetail.campaign.statistics.totalSlots} bài viết`}
@@ -208,7 +208,7 @@ function CampaignDetail({
             onClick={onClose}
             aria-label="Đóng chi tiết chiến dịch"
             autoFocus
-            className="shrink-0 rounded-full p-2 text-on-surface-variant hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -246,17 +246,17 @@ function CampaignDetail({
         )}
 
         {/* Modal Content Body */}
-        <div ref={bodyRef} className="flex-1 overflow-y-auto p-3 sm:p-6 min-h-0">
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
           <RenderProgress key={campaignId} campaign={campaignDetail?.campaign.renderCount ? campaignId : undefined}>
           {loadingDetail ? (
             <div className="flex flex-col items-center justify-center py-20 space-y-3">
-              <Loader2 className="h-8 w-8 animate-spin text-[#00adfc]" />
-              <span className="text-xs text-slate-500">AI đang tổng hợp chi tiết chiến dịch...</span>
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <span className="text-xs text-on-surface-variant">AI đang tổng hợp chi tiết chiến dịch...</span>
             </div>
           ) : campaignDetail ? (
             <>
               {campaignStatus === 'draft' && campaignDetail.campaign.prepareInDraft && (
-                <p role="status" className="mb-3 text-pretty text-sm tabular-nums text-on-surface-variant">
+                <p role="status" className="mb-3 text-pretty text-xs tabular-nums text-on-surface-variant">
                   Đã có nội dung cho {campaignDetail.slots.filter(slot => slot.content?.bodyText?.trim()).length}/{campaignDetail.slots.length} bài.
                   {campaignDetail.campaign.campaignType === 'single'
                     ? ' Bạn có thể chỉnh sửa bản nháp trước khi bấm “Khởi chạy”.'
@@ -272,18 +272,22 @@ function CampaignDetail({
                 </div>
               )}
               {operationalIssues.length > 0 && (
-                <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                  <p>Có {operationalIssues.length} bài cần xử lý trước khi có thể đăng:</p>
+                <div className="mb-5 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 text-xs text-on-surface">
+                  <p className="font-semibold text-on-surface">Có {operationalIssues.length} bài cần xử lý trước khi có thể đăng:</p>
                   <div className="mt-2 space-y-2">
                     {operationalIssues.map(({ slot, message }) => (
                       <button
                         key={slot._id}
                         type="button"
                         onClick={() => weeks.selectPost(slot)}
-                        className="block w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-left hover:bg-amber-100"
+                        className="block w-full cursor-pointer rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-left text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
                       >
-                        <span>{slot.platform || 'Kênh đăng'} · {slot.topicBrief}</span>
-                        <span className="mt-1 block leading-relaxed text-amber-800">{message}</span>
+                        <span className="font-medium text-on-surface">{slot.platform || 'Kênh đăng'} · {slot.topicBrief}</span>
+                        <span className="mt-1 block leading-relaxed text-on-surface-variant">
+                          {message === 'Không có phương án hợp lệ đạt điểm tối thiểu.'
+                            ? 'AI chưa viết được bài phù hợp. Bạn hãy bấm Thử lại hoặc tự sửa bài viết.'
+                            : message}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -302,7 +306,7 @@ function CampaignDetail({
                       className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-2 text-xs text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
                     >
                       {retryingAll ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
-                      Thử lại tất cả slot lỗi
+                      Thử lại
                     </button>
                   )}
                 </div>

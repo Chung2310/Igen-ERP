@@ -22,6 +22,16 @@ describe('bounded shared session refresh', () => {
     expect(localStorage.getItem('accessToken')).toBe('another-refreshed-token');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+  it('accepts a slow response when the upload starts a longer bounded refresh', async () => {
+    vi.useFakeTimers();
+    const { refreshAccessToken } = await import('./sessionRefresh');
+    const fetcher = vi.fn(() => new Promise<Response>(resolve => {
+      setTimeout(() => resolve(new Response(JSON.stringify({ accessToken: 'renewed' }))), 15000);
+    }));
+    const result = refreshAccessToken(fetcher, false, 30000);
+    await vi.advanceTimersByTimeAsync(15000);
+    await expect(result).resolves.toBe('renewed');
+  });
   it('shares one refresh and retains the token on a network timeout', async () => {
     vi.useFakeTimers();
     const fetcher = vi.fn(() => new Promise<Response>(() => {}));

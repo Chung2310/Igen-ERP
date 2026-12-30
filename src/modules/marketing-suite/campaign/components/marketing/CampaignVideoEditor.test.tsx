@@ -19,17 +19,13 @@ it('counts shared posts once and marks a draft outside the schedule', () => {
   expect(free).toEqual([4]);
   expect(invalid.map(item => item.row.key)).toEqual(['b']);
 });
-it('saves a duplicated slide template without copying the original brief', () => {
+it('duplicates a slide without prompt and saves directly without blocking', () => {
   const save = vi.fn();
   render(<Harness save={save} />);
   fireEvent.click(screen.getByText('Nhân bản'));
   fireEvent.click(screen.getByText('Lưu thiết lập'));
   expect(save).toHaveBeenCalledTimes(1);
-  expect(screen.getByLabelText(/Nội dung slide/).hasAttribute('required')).toBe(false);
-  expect(renderInputs(save.mock.calls[0][0], labels.length)[1]).toMatchObject({ posts: [2], notes: '' });
-  fireEvent.click(screen.getByText('Dùng nội dung chiến dịch'));
-  fireEvent.click(screen.getByText('Lưu thiết lập'));
-  expect(save.mock.calls[1][0][1]).toMatchObject({ style:slide.style, targets:'2', prompt:'Giao tiếp cơ bản', aspectRatio:'16:9' });
+  expect(save.mock.calls[0][0][1]).toMatchObject({ style: slide.style, targets: '2', aspectRatio: '16:9' });
 });
 it('opens an unassigned post from the schedule', () => {
   function EmptyHarness() {

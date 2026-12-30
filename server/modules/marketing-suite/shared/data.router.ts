@@ -1,3 +1,4 @@
+import { randomUUID as newFacebookRevision } from "node:crypto";
 import { sheetConfigKeys } from "./conversation-sales";
 import { hasAdvancedFeatures } from "../../../service/erp-features";
 import { hasFieldData, requireCustomFields } from "../../../service/erp-custom-fields";
@@ -46,7 +47,7 @@ function publicRecord(value: unknown, integration: boolean, hideSheets = false, 
   if (integration) for (const field of secretFields) { record[`has${field[0].toUpperCase()}${field.slice(1)}`] = Boolean(record[field]); delete record[field]; }
   if (integration && hideBot) delete record.aiAutoReplyConfig;
   if (integration && hideSheets) for (const key of sheetConfigKeys) delete record[key];
-  if (integration) { delete record.zaloConnectionVersion; delete record.zaloTokenAppId; }
+  if (integration) { delete record.facebookUserToken; delete record.facebookRevision; delete record.zaloConnectionVersion; delete record.zaloTokenAppId; }
   return record;
 }
 function payload(value: unknown) {
@@ -54,7 +55,7 @@ function payload(value: unknown) {
   const result: Record<string, unknown> = {};
   for (const [key, data] of Object.entries(value)) {
     if (key.startsWith("$") || key.includes(".") || ["__proto__", "prototype", "constructor"].includes(key)) throw Object.assign(new Error("Trường dữ liệu không hợp lệ."), { statusCode: 400 });
-    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId", "tiktokDeliveries", "facebookPublishHealth", "facebookCheckedAt", "connectedAt"].includes(key)) result[key] = data;
+    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId", "facebookUserToken", "facebookUserExpiresAt", "facebookRevision", "facebookReconnectRequired", "tiktokDeliveries", "facebookPublishHealth", "facebookCheckedAt", "connectedAt"].includes(key)) result[key] = data;
   }
   return result;
 }
@@ -84,16 +85,18 @@ async function publicLeadRecords(companyCode: string, items: Array<{ _id: unknow
 const leadStatusValues = new Set(["cold", "warm", "hot", "won", "upsell"]);
 const intakeStatusValues = new Set(["collecting", "complete", "needs_human"]);
 const intakeFieldTypes = new Set(["text", "long_text", "number", "currency", "date", "phone", "email", "single_select", "multi_select", "checkbox"]);
+const maxLeadFields = 50;
 function leadAnswers(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Object.assign(new Error("Thông tin thu thập phải là một đối tượng hợp lệ."), { statusCode: 400 });
   const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length > 50 || entries.some(([key, answer]) => !/^[a-z][a-z0-9_]{0,39}$/.test(key) || typeof answer !== "string" || answer.length > 3000)) {
-    throw Object.assign(new Error("Mỗi Lead được phép có tối đa 50 trường; tên trường và câu trả lời cần hợp lệ."), { statusCode: 400 });
+  if (entries.length > maxLeadFields || entries.some(([key, answer]) => !/^[a-z][a-z0-9_]{0,39}$/.test(key) || typeof answer !== "string" || answer.length > 3000)) {
+    throw Object.assign(new Error(`Mỗi Lead được phép có tối đa ${maxLeadFields} trường; tên trường và câu trả lời cần hợp lệ.`), { statusCode: 400 });
   }
   return Object.fromEntries(entries.map(([key, answer]) => [key, (answer as string).trim()]));
 }
 function leadFieldSnapshot(value: unknown) {
-  if (!Array.isArray(value) || value.length > 30) throw Object.assign(new Error("Danh sách trường Lead không hợp lệ."), { statusCode: 400 });
+  if (!Array.isArray(value)) throw Object.assign(new Error("Danh sách trường Lead phải là một mảng."), { statusCode: 400 });
+  if (value.length > maxLeadFields) throw Object.assign(new Error(`Biểu mẫu có ${value.length} trường Lead, vượt giới hạn ${maxLeadFields} trường.`), { statusCode: 400 });
   return value.map((rawField: unknown) => {
     const field = rawField && typeof rawField === "object" ? (rawField as Record<string, unknown>) : null;
     const fieldType = typeof field?.type === "string" && field.type ? field.type : "text";
@@ -838,7 +841,10 @@ for (const [path, rawModel] of [
       await assertMarketingAccountOwnership(req.user!.companyCode!, String(platform), String(data.username || existing.username));
       const credentialsChanged = ["platform", "username", "fbAppId", "appSecret", "accessToken"]
         .some(key => key in data && data[key] !== existing[key]);
-      if (existing.platform === "Facebook" && credentialsChanged) data.facebookUserId = "";
+      if (existing.platform === "Facebook" && (credentialsChanged || data.isConnected === false)) {
+        if (credentialsChanged) data.facebookUserId = "";
+        Object.assign(data, { facebookUserToken: "", facebookUserExpiresAt: null, facebookRevision: newFacebookRevision(), facebookReconnectRequired: false });
+      }
       const isConnected = "isConnected" in data ? data.isConnected : existing.isConnected;
       if (isConnected !== false) additions.push({ platform: String(platform), username: String(username || "") });
       if (platform === "Facebook" && isConnected !== false && (existing.isConnected !== true || credentialsChanged)) {

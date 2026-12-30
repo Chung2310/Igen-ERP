@@ -144,12 +144,12 @@ export function TimeInput24({
           isFlat
             ? "w-full flex items-center justify-between text-left cursor-pointer bg-transparent border-0 outline-none focus:outline-none font-normal font-sans py-1 px-2 disabled:opacity-50 disabled:cursor-not-allowed"
             : isCompact
-              ? "flex h-9 w-full items-center justify-between rounded-xl border border-[#DCE7F4] bg-white px-2.5 text-left font-normal text-sm transition-colors hover:border-[#B8DFF3] focus:border-[#70D5FF] focus:outline-none focus:ring-2 focus:ring-[#00ADFC]/15 disabled:cursor-not-allowed disabled:opacity-50"
+              ? "flex min-h-10 w-full items-center justify-between rounded-xl border border-[#DCE7F4] bg-white px-2.5 text-left font-normal text-sm tabular-nums transition-colors hover:border-[#B8DFF3] focus:border-[#70D5FF] focus:outline-none focus:ring-2 focus:ring-[#00ADFC]/15 disabled:cursor-not-allowed disabled:opacity-50"
               : "w-full flex items-center justify-between text-left cursor-pointer bg-white border border-slate-200 hover:border-sky-200 focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15 rounded-xl font-normal font-sans px-3.5 py-2.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
         }
       >
         <span>{current || "--:--"}</span>
-        <Clock className="ml-1.5 size-3.5 shrink-0 text-on-surface-variant" aria-hidden="true" />
+        <Clock className="ml-1.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
       </button>
 
       {isOpen && createPortal(
@@ -175,11 +175,10 @@ export function TimeInput24({
                     aria-label={`Giờ ${h}`}
                     data-active={isSelected}
                     onClick={() => handleHourSelect(h)}
-                    className={`w-full cursor-pointer rounded-lg py-1.5 text-center text-xs font-normal transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-                      isSelected
+                    className={`w-full cursor-pointer rounded-lg py-1.5 text-center text-xs font-normal transition-colors focus-visible:outline-2 focus-visible:outline-primary ${isSelected
                         ? "bg-primary/10 text-primary"
                         : "text-on-surface hover:bg-primary/5"
-                    }`}
+                      }`}
                   >
                     {h}
                   </button>
@@ -205,11 +204,10 @@ export function TimeInput24({
                     aria-label={`Phút ${m}`}
                     data-active={isSelected}
                     onClick={() => handleMinuteSelect(m)}
-                    className={`w-full cursor-pointer rounded-lg py-1.5 text-center text-xs font-normal transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-                      isSelected
+                    className={`w-full cursor-pointer rounded-lg py-1.5 text-center text-xs font-normal transition-colors focus-visible:outline-2 focus-visible:outline-primary ${isSelected
                         ? "bg-primary/10 text-primary"
                         : "text-on-surface hover:bg-primary/5"
-                    }`}
+                      }`}
                   >
                     {m}
                   </button>
@@ -264,7 +262,7 @@ export function DateTimeInput24({ value, onChange, className = "", required, dis
     <div
       className={cn("flex min-h-10 items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-sm text-on-surface transition-colors focus-within:border-primary", className)}
     >
-        <BrandedDateInput value={datePart} onChange={(date) => emit(date, timePart)} required={required} disabled={disabled} ariaLabel={`${ariaLabel} - ngày`} className="pr-1.5" />
+      <BrandedDateInput value={datePart} onChange={(date) => emit(date, timePart)} required={required} disabled={disabled} ariaLabel={`${ariaLabel} - ngày`} className="pr-1.5" />
       <div className="my-0.5 w-px shrink-0 self-stretch bg-outline-variant" />
       <TimeInput24
         value={timePart}
@@ -376,7 +374,7 @@ function BrandedDateInput({ value, onChange, required, disabled, ariaLabel, show
         }}
         className="flex w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-1 text-left text-sm font-normal text-on-surface outline-none hover:bg-primary/5 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
       >
-        <span className={selected ? "truncate" : "truncate text-on-surface-variant"}>{selected ? new Intl.DateTimeFormat("vi-VN").format(selected) : "Chọn ngày"}</span>
+        <span className={selected ? "truncate tabular-nums" : "truncate text-on-surface-variant"}>{selected ? new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }).format(selected) : "Chọn ngày"}</span>
         <CalendarDays className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
       </button>
       {open && createPortal(

@@ -238,15 +238,16 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
     uploadedFiles, studioFiles, missing,
   }, sources, uploadedDocName) : undefined;
   const autosave = usePlannerAutosave(initial, packed?.text ?? (loading ? undefined : null));
-  const draftNotice = initial && !loading && <div className="min-w-0 flex-1 text-pretty text-xs text-on-surface-variant">
-    <span role="status">{autosave}</span>
+  const showAutosaveNotice = Boolean(autosave && autosave !== 'Đã lưu bản nháp' && autosave !== 'Đã khôi phục bản nháp');
+  const draftNotice = initial && !loading && (showAutosaveNotice || (packed?.needsFiles && !missing.length) || missing.length > 0) ? <div className="min-w-0 flex-1 text-pretty text-xs text-on-surface-variant">
+    {showAutosaveNotice && <span role="status">{autosave}</span>}
     {packed?.needsFiles && !missing.length && <p>Tệp chưa tải lên cần chọn lại khi mở bản nháp.</p>}
     {missing.length > 0 && <div className="mt-1 text-on-tertiary-container bg-tertiary-container rounded-lg p-2">
       <p className="max-h-20 overflow-y-auto break-words">Cần chọn lại tệp chưa tải lên: {missing.join(', ')}</p>
       <button type="button" className="min-h-9 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
         onClick={() => setMissing([])}>Đã kiểm tra tệp</button>
     </div>}
-  </div>;
+  </div> : null;
   const assigned = mediaAssignments(uploadedFiles, studioFiles, videoDrafts, pendingVideos);
 
   // Pagination states
@@ -863,7 +864,7 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
     return [plan];
   });
   const usesStudio = isSinglePost ? !useText && (imageMode === 'ai' || (quick && !supplied.has(1))) : studioPlans.length > 0;
-  const quickMediaLabel = isSinglePost ? 'Media AI cho bài đăng' : 'Media AI cho bài chưa gán';
+  const quickMediaLabel = 'Định dạng ảnh/video AI';
   const changePostsPerDay = (value: number) => {
     setPostsPerDay(value);
     setPostingTimes((current) => Array.from({ length: value }, (_, index) => current[index] || `${String(9 + index * 3).padStart(2, '0')}:00`));
@@ -1175,8 +1176,8 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
   const showTimeline = setupStep === 'media' && !isSinglePost;
   const mediaPicker = (
     <section aria-label="Chọn chức năng media" className={cn('w-full min-w-0 space-y-3 empty:hidden', showTimeline && 'p-4 sm:px-6')}>
-    {selectedPlatforms.includes('Zalo') && <p className="text-pretty text-sm text-on-surface-variant">
-      Zalo OA dùng ảnh đầu tiên làm ảnh bìa. Mỗi ảnh tối đa 1 MB.
+    {selectedPlatforms.includes('Zalo') && <p className="text-pretty text-sm tabular-nums text-on-surface-variant">
+      Zalo OA dùng ảnh đầu tiên làm ảnh bìa. Mỗi ảnh tối đa 20 MB. Hệ thống tự nén xuống dưới 1 MB khi cần trước khi đăng.
       {integrations.some(item => item.isMock && integrationIds.Zalo?.includes(item._id)) && ' OA giả lập chỉ dùng để xem thử, không đăng bài thật.'}
     </p>}
     {!isSinglePost && !!Object.keys(aiChoices).length && autoTypes.length > 0 && <label className="flex min-h-10 items-center gap-2 text-sm">
@@ -1404,12 +1405,15 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
       {showSetup && <MarketingDialog open labelledBy="campaign-setup-title" onClose={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} className="p-2 sm:p-4">
         <section className={cn('max-h-full w-full overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary',
           'flex flex-col', !quick ? 'max-w-4xl' : 'max-w-2xl')}>
-          <header className={cn('shrink-0 border-b border-outline-variant p-4 sm:px-6', showTimeline ? 'space-y-3 py-3' : 'space-y-4')}>
+          <header className={cn('shrink-0 border-b border-outline-variant p-4 sm:px-6', showTimeline ? 'space-y-3 py-3' : 'space-y-3.5')}>
             <div className="flex items-center justify-between gap-3">
-              <h2 id="campaign-setup-title" className="text-balance text-lg font-semibold">{quick ? (isSinglePost ? 'Thiết lập nhanh · Một bài' : 'Thiết lập nhanh · Nhiều bài') : isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}</h2>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <span aria-hidden="true" className="h-5 w-1 shrink-0 rounded-full bg-primary" />
+                <h2 id="campaign-setup-title" className="text-balance text-lg font-semibold">{quick ? (isSinglePost ? 'Thiết lập nhanh · Một bài' : 'Thiết lập nhanh · Nhiều bài') : isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}</h2>
+                {draftNotice}
+              </div>
               <button type="button" onClick={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"><X size={18} aria-hidden="true" /></button>
             </div>
-            {draftNotice}
             {!quick && activeSetupSteps.length > 1 && <ol aria-label="Các bước thiết lập" className="flex gap-2">
               {activeSetupSteps.map((step, index) => (
                 <li key={step} aria-current={step === setupStep ? 'step' : undefined}
@@ -1454,31 +1458,31 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                       />
                     </div>
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-3">
-                  <div>
-                    <span className="mb-1.5 block text-sm font-medium text-on-surface">Số bài mỗi ngày</span>
-                    <StyledSelect
-                      ariaLabel="Số bài mỗi ngày"
-                      value={String(postsPerDay)}
-                      options={postsPerDayOptions}
-                      onChange={(value) => changePostsPerDay(Number(value))}
-                    />
-                  </div>
-                    <div className="sm:col-span-2">
-                      <p className="mb-1.5 text-sm font-medium">Giờ đăng <span className="font-normal text-on-surface-variant">(giờ Việt Nam)</span></p>
-                      <div className="grid grid-cols-2 gap-2">
-                      {postingTimes.map((time, index) => (
-                        <TimeInput24
-                          key={index}
-                          value={time}
-                          onChange={(newTime) => setPostingTimes((current) => current.map((item, itemIndex) => itemIndex === index ? newTime : item))}
-                          ariaLabel={`Giờ đăng bài ${index + 1}`}
-                          variant="compact"
-                          className="w-full"
-                        />
-                      ))}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <span className="mb-1.5 block text-sm font-medium text-on-surface">Số bài mỗi ngày</span>
+                      <StyledSelect
+                        ariaLabel="Số bài mỗi ngày"
+                        value={String(postsPerDay)}
+                        options={postsPerDayOptions}
+                        onChange={(value) => changePostsPerDay(Number(value))}
+                      />
                     </div>
-                  </div>
+                    <div>
+                      <p className="mb-1.5 text-sm font-medium">Giờ đăng</p>
+                      <div className={cn('grid gap-2', postingTimes.length > 1 && 'grid-cols-2')}>
+                        {postingTimes.map((time, index) => (
+                          <TimeInput24
+                            key={index}
+                            value={time}
+                            onChange={(newTime) => setPostingTimes((current) => current.map((item, itemIndex) => itemIndex === index ? newTime : item))}
+                            ariaLabel={`Giờ đăng bài ${index + 1}`}
+                            variant="compact"
+                            className="w-full"
+                          />
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </>}
                 {quick && <div className="space-y-1.5">
@@ -1495,21 +1499,46 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                   </>}
                   {isTikTokCampaign && <p className="text-pretty text-xs text-on-surface-variant">{autoTypes.length ? 'TikTok dùng video dọc theo kịch bản, 720p và cần xác nhận trước khi đăng.' : 'Bạn cần xác nhận video trước khi đăng lên TikTok.'}</p>}
                   {quickVideo && selectedPlatforms.includes('Zalo') && <p className="text-xs text-on-surface-variant">Zalo OA dùng ảnh vuông 1:1.</p>}
-                  {(suppliedPosts.length > 0 || Object.keys(customPlans).length > 0) && <p className="text-xs tabular-nums text-on-surface-variant">Giữ media và cấu hình đã chọn cho {suppliedPosts.length + Object.keys(customPlans).length} bài.</p>}
+                  {(suppliedPosts.length > 0 || Object.keys(customPlans).length > 0) && <p className="text-xs tabular-nums text-on-surface-variant">Ảnh, video và cài đặt đã chọn cho {suppliedPosts.length + Object.keys(customPlans).length} bài vẫn được giữ nguyên.</p>}
                 </div>}
                 {isSinglePost ? !isTikTokOnly && <p className="text-pretty text-sm text-on-surface-variant">
                   AI sẽ viết bài để bạn xem và chỉnh sửa. Bài chỉ được đăng sau khi bạn bấm “Khởi chạy”.
-                </p> : isTikTokOnly ? !quick && <p className="text-sm text-on-surface-variant">Mỗi video TikTok cần bạn xác nhận trước khi đăng.</p> :
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={publishMode === 'auto'} onChange={event => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="size-4 accent-primary" />
-                    Tự động đăng {isTikTokCampaign ? 'các bài ngoài TikTok ' : ''}theo lịch khi nội dung sẵn sàng
-                  </label>}
-                {!isSinglePost && (!quick || !!Object.keys(customSchedule).length) && <button type="button" aria-haspopup="dialog" disabled={!dayCount || dayCount > 93} onClick={() => setShowCustomSchedule(true)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
-                  <CalendarClock size={16} aria-hidden="true" />
-                  Tùy chỉnh lịch từng ngày
-                  {!!Object.keys(customSchedule).length && ' (' + Object.keys(customSchedule).length + ')'}
-                </button>}
+                </p> : (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      {isTikTokOnly ? (!quick && <p className="text-sm text-on-surface-variant">Mỗi video TikTok cần bạn xác nhận trước khi đăng.</p>) : (
+                        <label className="flex cursor-pointer items-center gap-2 text-sm">
+                          <input type="checkbox" checked={publishMode === 'auto'} onChange={event => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="size-4 accent-primary" />
+                          Tự động đăng {isTikTokCampaign ? 'các bài ngoài TikTok ' : ''}theo lịch khi nội dung sẵn sàng
+                        </label>
+                      )}
+                      {(!quick || !!Object.keys(customSchedule).length) && <button type="button" aria-haspopup="dialog" disabled={!dayCount || dayCount > 93} onClick={() => setShowCustomSchedule(true)}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low disabled:opacity-50">
+                        <CalendarClock size={16} aria-hidden="true" className="text-primary" />
+                        Tùy chỉnh lịch từng ngày
+                        {!!Object.keys(customSchedule).length && ' (' + Object.keys(customSchedule).length + ')'}
+                      </button>}
+                    </div>
+                    {quick && canUseText && (
+                      <label className="flex w-fit cursor-pointer items-center gap-2 text-pretty text-sm">
+                        <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-primary"
+                          onChange={event => setTextOnly(event.target.checked)} />
+                        <span className="flex flex-wrap items-baseline gap-x-1.5">
+                          <span>Chỉ đăng văn bản</span>
+                          <span aria-hidden="true" className="text-outline">·</span>
+                          <span className="text-xs text-on-surface-variant">Bài Facebook chưa có ảnh/video</span>
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
+                {isSinglePost && quick && canUseText && (
+                  <label className="flex w-fit cursor-pointer items-center gap-2 text-pretty text-sm">
+                    <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-primary"
+                      onChange={event => setTextOnly(event.target.checked)} />
+                    Chỉ đăng văn bản trên Facebook
+                  </label>
+                )}
                 {showCustomSchedule && dayCount > 0 && <CampaignDailyScheduleDialog
                   dates={allDatesInRange} defaults={postingTimes} value={customSchedule}
                   onClose={() => setShowCustomSchedule(false)}
@@ -1560,13 +1589,12 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
               {quickConflict ? 'Có bản nháp hoặc media chưa khớp lịch. Hãy kiểm tra trong thiết lập chi tiết.' :
                 'Đóng thiết lập và chọn lại tài khoản ở nút nền tảng.'}
             </p>}
-            {!isSinglePost && (setupStep !== 'media' || scheduleError) && <div role="status" className="text-sm tabular-nums">
-              {scheduleError ? <p className="text-pretty text-error">{scheduleError}</p> :
-                <p className="flex items-center gap-2"><CalendarClock size={17} aria-hidden="true" className="text-primary" />{dayCount} ngày · <strong>{totalPosts} bài đăng</strong></p>}
-              {!quick && (!!mediaCount || Object.keys(sources).length > 0) && <p className="mt-1 text-xs text-on-surface-variant">Tệp đã chọn được giữ theo số thứ tự bài. Kiểm tra lại ở bước tiếp theo nếu bạn đổi lịch.</p>}
+            {!isSinglePost && (scheduleError || (!quick && setupStep !== 'media' && (!!mediaCount || Object.keys(sources).length > 0))) && <div role="status" className="text-sm tabular-nums">
+              {scheduleError && <p className="text-pretty text-error">{scheduleError}</p>}
+              {!quick && (!!mediaCount || Object.keys(sources).length > 0) && <p className="text-xs text-on-surface-variant">Tệp đã chọn được giữ theo số thứ tự bài. Kiểm tra lại ở bước tiếp theo nếu bạn đổi lịch.</p>}
             </div>}
             {setupStep === 'media' && needsVideo && <p role="status" className="text-pretty text-sm text-on-surface-variant">Thêm video nguồn cho bài {Array.from(videoRows).filter(([, row]) => !hasVideoSource(row)).map(([post]) => post).join(', ')} để {isSinglePost ? 'tạo bài đăng' : 'tạo chiến dịch'}.</p>}
-            {(quick || setupStep === 'media') && canUseText && (
+            {!quick && setupStep === 'media' && canUseText && (
               <label className="flex min-h-10 w-fit items-center gap-2 text-pretty text-sm">
                 <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-primary"
                   onChange={event => setTextOnly(event.target.checked)} />
@@ -1579,11 +1607,17 @@ function Planner({ userProfile, canUseMarketingTools = false, initial }: Campaig
                 )}
               </label>
             )}
-            <div className={cn('flex items-center justify-between gap-2', showTimeline && 'flex-wrap [&>div:last-child]:ml-auto')}>
+            <div className={cn('flex flex-wrap items-center justify-between gap-3', showTimeline && '[&>div:last-child]:ml-auto')}>
               <div className="flex flex-wrap items-center gap-2">
-                {(loading || (!quick && currentSetupStepIndex > 0)) && <button type="button" onClick={() => loading ? hideSetupDuringCreation() : setSetupStep('schedule')}
+                {!isSinglePost && (quick || setupStep === 'schedule') && !scheduleError && !loading && (
+                  <p role="status" className="flex items-center gap-2 text-sm tabular-nums text-on-surface">
+                    <CalendarClock size={17} aria-hidden="true" className="text-primary" />
+                    <span>{dayCount} ngày · <strong>{totalPosts} bài đăng</strong></span>
+                  </p>
+                )}
+                {!loading && !quick && currentSetupStepIndex > 0 && <button type="button" onClick={() => setSetupStep('schedule')}
                   className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
-                  {loading ? 'Ẩn' : 'Quay lại'}
+                  Quay lại
                 </button>}
                 {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
                   className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-on-surface hover:bg-primary/15 disabled:opacity-50">

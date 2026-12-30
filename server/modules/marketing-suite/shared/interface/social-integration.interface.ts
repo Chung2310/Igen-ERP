@@ -26,6 +26,10 @@ export interface ISocialIntegration extends Document {
   blotatoAccountId?: string;
   fbAppId?: string;        // Facebook App ID (App ID từ Meta Developer)
   facebookUserId?: string;
+  facebookUserToken?: string;
+  facebookUserExpiresAt?: Date;
+  facebookRevision?: string;
+  facebookReconnectRequired?: boolean;
   accessToken?: string;
   refreshToken?: string;
   tokenExpiredAt?: Date;

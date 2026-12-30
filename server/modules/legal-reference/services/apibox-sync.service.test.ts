@@ -22,6 +22,14 @@ beforeEach(() => {
   db.create.mockResolvedValue({ document: { reviewRequired: false } });
 });
 describe("APIBox sync", () => {
+  it("validates the document type and QH code independently of vendor IDs", () => {
+    const law = { ...detail, id: "185659", number: "135/2025/QH15", title: "Luật Xây dựng số 135/2025/QH15", agency: "Bộ Xây dựng" };
+    expect(normalizeApiBoxDocument(law)).toMatchObject({ issuingAuthority: "Quốc hội", jurisdiction: "central" });
+    expect(normalizeApiBoxDocument({ ...law, id: "1" }).issuingAuthority).toBe("Quốc hội");
+    for (const other of [{ ...law, title: "Thông tư hướng dẫn Luật Xây dựng" }, { ...law, number: "101/2025/QH15" }, { ...law, number: "135/2025/TT-BXD" }]) {
+      expect(normalizeApiBoxDocument(other)).toMatchObject({ issuingAuthority: "Bộ Xây dựng", jurisdiction: "ministry" });
+    }
+  });
   it("requires the server key and preserves partial effectiveness", () => {
     expect(isApiBoxSyncConfigured({})).toBe(false);
     expect(normalizeApiBoxDocument(detail)).toMatchObject({

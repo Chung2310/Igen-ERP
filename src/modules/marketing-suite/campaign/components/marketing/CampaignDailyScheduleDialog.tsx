@@ -52,7 +52,7 @@ export function CampaignDailyScheduleDialog({ dates, defaults, value, onClose, o
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 id={titleId} className="text-balance text-lg font-semibold">Tùy chỉnh lịch từng ngày</h2>
-            <p className="mt-1 text-pretty text-xs text-on-surface-variant">Giờ Việt Nam · Mỗi ngày tối đa 5 bài</p>
+            <p className="mt-1 text-pretty text-xs text-on-surface-variant">Mỗi ngày tối đa 5 bài</p>
           </div>
           <button type="button" aria-label="Đóng lịch từng ngày" onClick={onClose} className="rounded-lg p-2 hover:bg-surface-container"><X size={18} aria-hidden="true" /></button>
         </div>
@@ -86,7 +86,7 @@ export function CampaignDailyScheduleDialog({ dates, defaults, value, onClose, o
                 onClick={() => update(date, [...times, nextTime(times)])}><Plus size={15} aria-hidden="true" />Thêm giờ</button>}
             </div>
             <button type="button" aria-label={(custom ? 'Dùng giờ mặc định ngày ' : 'Tùy chỉnh ngày ') + label}
-              className="rounded-lg py-2 text-right text-xs font-medium hover:underline"
+              className="cursor-pointer rounded-lg py-2 text-right text-xs font-medium no-underline transition-colors hover:text-primary"
               onClick={() => update(date, custom ? undefined : defaults)}>{custom ? 'Dùng giờ mặc định' : 'Tùy chỉnh'}</button>
           </li>;
         })}
@@ -94,7 +94,7 @@ export function CampaignDailyScheduleDialog({ dates, defaults, value, onClose, o
       <footer className="shrink-0 space-y-3 border-t border-outline-variant p-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <p role="status" className="tabular-nums">{total} bài · {count}/{dates.length} ngày đã tùy chỉnh</p>
-          {!!count && <button type="button" className="rounded-lg py-1 text-error hover:underline" onClick={() => setConfirmReset(true)}>Xóa tất cả tùy chỉnh</button>}
+          {!!count && <button type="button" className="cursor-pointer rounded-lg py-1 text-error no-underline transition-opacity hover:opacity-80" onClick={() => setConfirmReset(true)}>Xóa tất cả tùy chỉnh</button>}
         </div>
         {duplicate && <p role="alert" className="text-pretty text-error">Giờ đăng ngày {displayDate(duplicate)} bị trùng. Hãy chọn giờ khác.</p>}
         <div className="flex justify-end gap-2">

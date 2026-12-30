@@ -1401,7 +1401,7 @@ app.get("/quotes", async (request, response) => {
   const [total, statusRows] = await Promise.all([
     collection.countDocuments(filter),
     collection.aggregate<{ _id: QuoteStatus; count: number; revenue: number }>([
-      { $match: { companyId: user.companyId, kind: filter.kind, ...(filter.createdAt ? { createdAt: filter.createdAt } : {}), fileCreationPending: { $exists: true } } },
+      { $match: { companyId: user.companyId, kind: filter.kind, ...(filter.createdAt ? { createdAt: filter.createdAt } : {}) } },
       { $group: { _id: "$status", count: { $sum: 1 }, revenue: { $sum: { $cond: [{ $eq: ["$status", "approved"] }, "$total", 0] } } } },
     ]).toArray(),
   ]);

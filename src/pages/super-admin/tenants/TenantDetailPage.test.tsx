@@ -98,6 +98,20 @@ describe("TenantDetailPage", () => {
     expect(screen.getByLabelText(/API Key HeyGen/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Telegram nhận đơn hàng" })).toBeTruthy();
     expect(superAdminTenantIntegrationService.getSettings).toHaveBeenCalledWith("ACME");
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("blocked"));
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const copy = screen.getByRole("button", { name: "Sao chép URL" });
+      fireEvent.click(copy);
+      expect(writeText).toHaveBeenCalledWith("https://example.test/webhook");
+      expect(await screen.findByText("Đã sao chép URL webhook SePay.")).toBeTruthy();
+      fireEvent.click(copy);
+      expect(await screen.findByText(/Không thể sao chép tự động/)).toBeTruthy();
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it("opens Page chat simulation in the selected tenant tab", async () => {

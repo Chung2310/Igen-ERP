@@ -103,11 +103,22 @@ function publicConfig(record: Awaited<ReturnType<typeof companyWithSecret>>, bas
 async function ensureCompany(companyCode: string) {
   const record = await companyWithSecret({ code: String(companyCode || "").trim().toUpperCase() });
   if (!record) throw new Error("Company was not found.");
-  if (!record.sepayConfig?.webhookId) {
-    record.set("sepayConfig.webhookId", randomUUID());
-    await record.save();
-  }
-  return record;
+  if (record.sepayConfig?.webhookId) return record;
+
+  // Only the first concurrent reader can claim the missing ID.
+  const tenant = { _id: record._id, code: record.code };
+  const missing: Record<string, unknown> = record.sepayConfig === null
+    ? { sepayConfig: { $type: "null" } }
+    : { "sepayConfig.webhookId": { $in: [null, ""] } };
+  await CompanyModel.updateOne(
+    { ...tenant, ...missing },
+    { $set: record.sepayConfig === null
+      ? { sepayConfig: { webhookId: randomUUID() } }
+      : { "sepayConfig.webhookId": randomUUID() } },
+  );
+  const saved = await companyWithSecret(tenant);
+  if (!saved?.sepayConfig?.webhookId) throw new Error("Không thể tạo URL webhook SePay.");
+  return saved;
 }
 
 function safeEqual(left: string, right: string) {
@@ -215,7 +226,7 @@ async function syncVerifiedPayment(orderId: string) {
 export const companySepayService = {
   notifyCustomerPayment,
   async getConfig(companyCode: string, baseUrl: string) {
-    const record = await companyWithSecret({ code: String(companyCode || "").trim().toUpperCase() });
+    const record = await ensureCompany(companyCode);
     return publicConfig(record, baseUrl);
   },
 

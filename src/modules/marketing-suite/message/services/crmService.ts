@@ -538,7 +538,7 @@ export const crmService = {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || "Tạo Lead thất bại.");
+      throw new Error(err.error?.message || err.message || "Tạo Lead thất bại.");
     }
 
     const json = await res.json();

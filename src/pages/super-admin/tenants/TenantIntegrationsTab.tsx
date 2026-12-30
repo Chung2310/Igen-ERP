@@ -20,6 +20,29 @@ function Section({ title, description, children }: React.PropsWithChildren<{ tit
   </section>;
 }
 
+function SepayWebhookUrl({ url }: { url: string }) {
+  const [notice, setNotice] = React.useState("");
+  async function copyUrl() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice("Đã sao chép URL webhook SePay.");
+    } catch {
+      setNotice("Không thể sao chép tự động. Hãy chọn URL và sao chép thủ công.");
+    }
+  }
+  return <div className="space-y-1">
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <label className={cn(labelClass, "min-w-0 flex-1")}>URL webhook SePay
+        <input readOnly value={url} onFocus={event => event.currentTarget.select()} className={cn(fieldClass, "font-mono text-xs")} />
+      </label>
+      <button type="button" className={buttonClass} disabled={!url} onClick={copyUrl}>Sao chép URL</button>
+    </div>
+    <p role="status" className="text-pretty text-xs text-on-surface-variant">
+      {url ? notice : "Chưa có URL webhook. Hãy tải lại cấu hình."}
+    </p>
+  </div>;
+}
+
 export function TenantIntegrationsTab({ code }: { code: string }) {
   const [settings, setSettings] = React.useState<TenantIntegrationSettings>();
   const [loading, setLoading] = React.useState(true);
@@ -234,7 +257,7 @@ export function TenantIntegrationsTab({ code }: { code: string }) {
         <label className={labelClass}>Số tài khoản VietQR<input value={qrAccountNumber} onChange={(event) => setQrAccountNumber(event.target.value.replace(/\s+/g, ""))} className={fieldClass} /></label>
         <label className={cn(labelClass, "sm:col-span-2")}>Tên chủ tài khoản<input value={qrAccountName} onChange={(event) => setQrAccountName(event.target.value)} className={fieldClass} /></label>
       </div>
-      <label className={labelClass}>URL webhook SePay<input readOnly value={settings.sepay.webhookUrl} className={`${fieldClass} font-mono text-xs`} /></label>
+      <SepayWebhookUrl key={settings.sepay.webhookUrl} url={settings.sepay.webhookUrl} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-3">
         <p role="status" className="text-pretty text-sm text-on-surface-variant">{settings.sepay.lastWebhookStatus === "success" ? "Webhook gần nhất hợp lệ" : settings.sepay.lastWebhookStatus === "failed" ? settings.sepay.lastWebhookError : "Chưa nhận webhook"}</p>
         <button type="button" disabled={Boolean(busy)} onClick={saveSepay} className={buttonClass}>{busy === "sepay" ? "Đang lưu…" : "Lưu cấu hình SePay"}</button>

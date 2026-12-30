@@ -7,10 +7,11 @@
  * Model tạo/chỉnh ảnh và fallback ảnh được cấu hình riêng.
  */
 
+import { observeModelUsage } from "./model-usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage, withImageModelFallback } from "./openrouter-image-api";
 import { canonicalAssistantLinkUrl, safeAssistantHttpUrl } from "../../src/components/common/assistant-link-utils";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
-import { ERP_ASSISTANT_LLM_FALLBACK_MODEL, ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, ERP_LLM_FALLBACK_MODELS, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
+import { LEGAL_PRIMARY_CHAT, ERP_ASSISTANT_LLM_FALLBACK_MODEL, ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, ERP_LLM_FALLBACK_MODELS, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
 import { billAiCall, getAiUsageContext } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { withAssistantRequestControl, assertAssistantExecutionActive } from "../assistant/execution-control";
 import { createHash } from 'node:crypto';
@@ -106,10 +107,13 @@ export type OpenRouterContentPart =
   | { type: "image_url"; image_url: { url: string } }
   | { type: "file"; file: { filename: string; file_data: string } };
 
+
 export interface OpenRouterChatParams {
   /** Caller metadata; Assistant turns use their selected model, other calls use the ERP default. */
   model: string;
-  /** Defaults to the shared Luna fallback chain; false explicitly disables failover. */
+  /** Server-side opt-in. Never route arbitrary caller-supplied model names. */
+  modelPolicy?: typeof LEGAL_PRIMARY_CHAT.modelPolicy;
+  /** Defaults to the shared fallback chain; false explicitly disables failover. */
   allowFallback?: boolean;
   /** Legacy metadata; the backup is pinned to ERP_LLM_FALLBACK_MODEL. */
   fallbackModel?: string;
@@ -150,8 +154,11 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
   }
 
   const context = getAiUsageContext();
-  const mappedModel = context?.assistantModel || ERP_LLM_MODEL;
-  const assistantFallbackModel = mappedModel === ERP_ASSISTANT_LLM_FALLBACK_MODEL ? ERP_LLM_MODEL : ERP_ASSISTANT_LLM_FALLBACK_MODEL;
+  const mappedModel = params.modelPolicy === LEGAL_PRIMARY_CHAT.modelPolicy
+    ? LEGAL_PRIMARY_CHAT.model
+    : context?.assistantModel || ERP_LLM_MODEL;
+  // Keep the network backup tied to the original Assistant selection, even for a legal primary.
+  const assistantFallbackModel = context?.assistantModel === ERP_ASSISTANT_LLM_FALLBACK_MODEL ? ERP_LLM_MODEL : ERP_ASSISTANT_LLM_FALLBACK_MODEL;
   const fallbackModel = context?.assistantModel ? assistantFallbackModel : ERP_LLM_FALLBACK_MODEL;
 
   // Nếu có responseSchema, inject vào system prompt
@@ -262,6 +269,7 @@ async function chatWithRetries(
 
         return (await response.json()) as any;
       }));
+      observeModelUsage(data?.usage?.cost);
       const message = data.choices?.[0]?.message;
       const text: string = typeof message?.content === "string" ? message.content : "";
       if (!text.trim()) throw Object.assign(new Error('OpenRouter returned an empty completion.'), { status: 502 });

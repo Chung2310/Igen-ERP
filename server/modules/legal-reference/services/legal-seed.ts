@@ -1,7 +1,11 @@
+import { verifiedAuthority } from "./legal-authority";
+import { eligible, naturalRelevance } from "./legal-natural";
+import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import mongoose from "mongoose";
 import { createHash, randomUUID } from "node:crypto";
 import { ranges } from "./legal-seed-index";
-import { inflateRawSync, createGunzip } from "node:zlib";
+import { gunzip, inflateRawSync, createGunzip } from "node:zlib";
 import { setTimeout as delay, setImmediate as yieldTurn } from "node:timers/promises";
 import { Readable } from "node:stream";
 import { LegalDocumentModel } from "../models/legal-reference.model";
@@ -38,7 +42,7 @@ const jobId = "seed-20260723";
 type Job = { _id: string; page: number; documents: number; chunks: number; status: string; offset?: number; owner?: string; until?: Date };
 type Row = {
   id: string; symbol: string; title: string; issuingAuthority: string; field: string; scope: string;
-  effectiveDate: string; expiryDate: string | null; sourceUrl: string; status: string;
+  issueDate?: string; effectiveDate: string; expiryDate: string | null; sourceUrl: string; status: string;
   chunks: { article?: string; clause?: string; chapter?: string; point?: string; text: string; embedding: number[] }[];
 };
 type Part = Omit<Row, "chunks" | "scope"> & Omit<Row["chunks"][number], "embedding"> &
@@ -75,6 +79,11 @@ export async function readSelection(read = readPart) {
 // decompressed shard or decode the text of excluded documents.
 export async function* seedRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
   source: (name: string) => AsyncIterable<Buffer> = slices) {
+  yield* streamRows(page, selection, source, "effective");
+}
+
+async function* streamRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
+  source: (name: string) => AsyncIterable<Buffer>, status: "effective" | "partially_effective") {
   const file = "rag/" + String(page).padStart(3, "0") + ".jsonl.gz";
   const digest = createHash("sha256");
   async function* verified() {
@@ -110,7 +119,7 @@ export async function* seedRows(page: number, selection: Awaited<ReturnType<type
         const row: Row = JSON.parse(Buffer.concat(fragments, length).toString());
         fragments = [];
         length = 0;
-        if (row.id !== id || row.status !== "effective" || !row.effectiveDate) throw Error("Record");
+        if (row.id !== id || row.status !== status || !row.effectiveDate) throw Error("Record");
         yield row;
       }
     }
@@ -119,6 +128,49 @@ export async function* seedRows(page: number, selection: Awaited<ReturnType<type
     compressed.destroy();
     input.destroy();
   }
+}
+
+// Reviewed against 18/VBHN-VPQH (Feb 2026) and 221/2026/VBHN-LQ-VPQH,
+// pp. 41, 44–45. The shard hash binds the review to this exact snapshot.
+// https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/221-vbhn-vpqh.signed.pdf
+const labourReview = {
+  id: "139264", symbol: "45/2019/QH14", page: 109, line: 245,
+  sha256: "f0568a45563c8d179f0daa7bd5ec7b360c5926d7953921933ece36e31e223e23",
+  articles: ["Điều 105", "Điều 113", "Điều 114", "Điều 115"],
+};
+
+export function reviewedArticles(row: Row) {
+  if (row.id !== labourReview.id || row.symbol !== labourReview.symbol || row.status !== "partially_effective"
+      || row.effectiveDate !== "2021-01-01" || row.expiryDate || row.issuingAuthority !== "Quốc hội") return [];
+  const { id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, expiryDate, status, sourceUrl } = row;
+  return labourReview.articles.flatMap(article => {
+    const chunks = row.chunks.filter(chunk => chunk.article === article);
+    if (!chunks.length) return [];
+    // Keep the clause introducing a list together with all its lettered points.
+    const text = chunks.map(c => (c.point ? c.point + ") " : c.clause ? c.clause + ". " : "") + c.text).join("\n");
+    return [{ _id: id + ":" + article, id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, expiryDate,
+      status, jurisdiction: "central", sourceUrl, article, chapter: chunks[0].chapter, text,
+      vector: Buffer.from(Float32Array.from(embedLegalText(text)).buffer) }];
+  });
+}
+
+async function readReviewed() {
+  const { page, line, id, sha256 } = labourReview;
+  const selection = { ids: new Map([[page * 1000 + line, id]]), manifest: { ["rag/" + page + ".jsonl.gz"]: { sha256 } } };
+  let result: Part[] = [];
+  // Exhaust the stream before publishing anything so the checksum has passed.
+  for await (const row of streamRows(page, selection, slices, "partially_effective")) result = reviewedArticles(row);
+  return result;
+}
+
+let reviewed: Promise<Part[]> | undefined;
+export function loadReviewed() {
+  return reviewed ??= readReviewed().catch(() => {
+    // Missing or damaged upload must not take the rest of the catalog offline.
+    console.warn("[LegalSeed] Cannot verify reviewed articles from shard 109");
+    setTimeout(() => { reviewed = undefined; }, 30000).unref();
+    return [];
+  });
 }
 
 const batchSize = 50;
@@ -174,6 +226,9 @@ async function loadSeed(job: Job) {
     }
     if (job.documents !== 53204 || job.chunks !== 1886096 || await parts().countDocuments({}, { hint: "_id_" }) !== job.chunks) throw Error("Incomplete");
     await save("completed");
+    invalidateCatalog();
+    void import("./legal-directory").then(m => m.startDirectory(true))
+      .catch(() => console.warn("[LegalSeed] Directory startup failed"));
   } catch (error) {
     if (error instanceof Error && error.message === "Lease") return;
     console.error("[LegalSeed]", error instanceof Error ? error.name : "Error", job.page);
@@ -190,29 +245,159 @@ export async function startSeed(manual = false) {
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
 
-export async function seedMatches(query: string, date: Date, filters: { jurisdiction?: string; field?: string; authority?: string }) {
+export type LegalTarget = { checkSources?: boolean; listArticle?: boolean; ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
+
+import { chunkBoosts, vectorBoosts, vectorCandidates } from "./legal-semantic";
+
+export async function blockedSourceIds(ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const pending = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
+    .find({ _id: { $in: ids }, $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
+  return new Set(pending.map((item) => String(item._id)));
+}
+
+export async function seedMatches(query: string, date: Date, filters: { jurisdiction?: string; field?: string; authority?: string }, target: LegalTarget = {}) {
   if (!mongoose.connection.db || !await jobs().findOne({ _id: jobId, status: "completed" })) return [];
   const day = date.toISOString().slice(0, 10);
   const literal = (value: string) => new RegExp(value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-  const rows = await parts().find({
-    $text: { $search: query }, effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
+  if (target.ids && !target.ids.length) return [];
+  // Keep the bounded query selective while admitting QH candidates with stale metadata.
+  // Recheck both filters against corrected metadata before scoring.
+  const authority = filters.authority ? literal(filters.authority) : undefined;
+  const sourceFilter = {
     ...(filters.jurisdiction && { jurisdiction: filters.jurisdiction }),
+    ...(authority && { issuingAuthority: authority }),
+  };
+  const includeQH = (!filters.jurisdiction || filters.jurisdiction === "central") && (!authority || authority.test("Quốc hội"));
+  // Each source owns the contiguous _id range "id:0" ... "id:N".
+  const cursor = parts().find({
+    status: { $ne: "partially_effective" },
+    ...(!target.ids && { $text: { $search: target.anchor ?? query } }),
+    $and: [
+      ...(target.ids ? [{ $or: target.ids.map(id => ({ _id: { $gte: id + ":", $lt: id + ";" } })) }] : []),
+      includeQH && (authority || filters.jurisdiction) ? { $or: [sourceFilter, { symbol: /\/QH\d+$/i }] } : sourceFilter,
+    ],
+    ...(target.articles && { article: { $in: target.articles } }),
+    effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
     ...(filters.field && { field: literal(filters.field) }),
-    ...(filters.authority && { issuingAuthority: literal(filters.authority) }),
-  }, { promoteBuffers: true, maxTimeMS: 4000 }).sort({ score: { $meta: "textScore" } }).limit(150).toArray();
+  }, { promoteBuffers: true, maxTimeMS: 4000 });
+  const lexical = cursor.limit(target.ids && !target.terms ? 3000 : 300).toArray();
+  const expand = async () => {
+    if (process.env.LEGAL_VECTOR_SEARCH !== "true" || process.env.LEGAL_SEMANTIC_SEARCH !== "true"
+      || !target.terms?.length || target.articles || target.phrase || target.checkSources) return [];
+    const { rows: catalog } = await sharedCatalog();
+    const allowed = new Set(catalog.filter(row => row.status === "effective" && eligible(row, day, filters)
+      && (target.ids ? target.ids.includes(row.id) : filters.jurisdiction || row.jurisdiction !== "local"))
+      .map(row => row.id));
+    return vectorCandidates(query, allowed);
+  };
+  const [rows, dense] = await Promise.all([lexical, expand().catch(() => [])]);
+  const bonuses = vectorBoosts(dense);
+  const seen = new Set(rows.map(row => row._id));
+  const extra = [...bonuses.keys()].filter(key => !seen.has(key));
+  if (extra.length) {
+    // The sidecar supplies no evidence. A published MongoDB row must still
+    // exist and pass the same effective date, authority and live-source checks.
+    const added = await parts().find({
+      _id: { $in: extra }, status: "effective", effectiveDate: { $lte: day },
+      $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
+      ...(filters.field && { field: literal(filters.field) }),
+    }, { promoteBuffers: true, maxTimeMS: 1500 }).toArray().catch(() => []);
+    rows.push(...added.filter(row => row._id.startsWith(row.id + ":")));
+  }
+  if (target.ids?.includes(labourReview.id) && target.articles?.length && day <= new Date().toISOString().slice(0, 10)) {
+    const supplement = await loadReviewed();
+    for (const part of supplement) {
+      if (part.effectiveDate > day || !part.article || !target.articles.includes(part.article)) continue;
+      if (filters.jurisdiction && filters.jurisdiction !== part.jurisdiction) continue;
+      if (filters.field && !literal(filters.field).test(part.field)) continue;
+      if (filters.authority && !literal(filters.authority).test(part.issuingAuthority)) continue;
+      rows.push(part);
+    }
+  }
   if (!rows.length) return [];
-  const ids = rows.map(r => r.id);
-  const newer = await LegalDocumentModel.find({ sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
-  const hidden = new Set(newer.map(r => r.sourceDocumentId));
-  const pending = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
-    .find({ _id: { $in: ids }, $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
-  for (const item of pending) hidden.add(String(item._id));
+  const ids = [...new Set(rows.map(r => r.id))];
+  const newer = await LegalDocumentModel.find({ companyCode: { $in: ids.map(id => "@APIBOX:" + id) }, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
+  const hidden = await blockedSourceIds(ids);
+  for (const row of newer) if (row.sourceDocumentId) hidden.add(row.sourceDocumentId);
+  const boosts = dense.length ? bonuses : await chunkBoosts(query, ids.length === 1 && !hidden.has(ids[0]) ? ids[0] : undefined);
   const vector = embedLegalText(query);
   return rows.flatMap(({ id, vector: buffer, _id, effectiveDate, expiryDate, jurisdiction, ...part }) => {
     if (hidden.has(id)) return [];
+    const verified = verifiedAuthority(part.symbol, part.title);
+    if (verified) part.issuingAuthority = verified.issuingAuthority;
+    if (filters.jurisdiction && filters.jurisdiction !== (verified?.jurisdiction ?? jurisdiction)) return [];
+    if (authority && !authority.test(part.issuingAuthority)) return [];
+    const relevance = naturalRelevance(target, part.text, part.title);
+    if (relevance < 0) return [];
     const keywordScore = scoreLegalMatch(query, part.text, part.symbol + " " + part.title + " " + (part.article || ""));
     const embeddingScore = legalEmbeddingSimilarity(vector, Array.from(new Float32Array(Uint8Array.from(buffer).buffer)));
-    const score = keywordScore + Math.max(0, embeddingScore) * 0.25;
-    return score > 0 ? [{ ...part, score, keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
+    const score = relevance + keywordScore + Math.max(0, embeddingScore) * 0.25;
+    return score > 0 || target.listArticle ? [{ ...part, referenceId: id, effectiveDate, score: score + (boosts.get(_id) ?? 0), keywordScore, embeddingScore, versionNumber: 1, snapshot: true }] : [];
   });
+}
+
+type Entry = Pick<Part, "id" | "symbol" | "title" | "issuingAuthority" | "field" | "issueDate" | "effectiveDate" | "sourceUrl" | "status" | "jurisdiction">;
+
+// Derived from the pinned ZIP by tools/build-legal-catalog.mjs. Only read
+// after the publication job completes. Text and vectors stay in MongoDB.
+async function loadMetadata() {
+  const bytes = await readFile("server/assets/legal/catalog-20260723.json.gz");
+  const catalog: { digest: string; entries: Entry[] } = JSON.parse((await promisify(gunzip)(bytes)).toString());
+  if (catalog.digest !== digest || catalog.entries.length !== 53204) throw Error("Invalid legal catalog");
+  for (const row of catalog.entries) {
+    const verified = verifiedAuthority(row.symbol, row.title);
+    if (verified) Object.assign(row, verified);
+  }
+  return catalog.entries;
+}
+
+let metadata: Promise<Entry[]> | undefined;
+
+export function mergeCatalog(seed: Entry[], updates: Entry[], blocked: Set<string>) {
+  const entries = new Map(seed.map(row => [row.id, row]));
+  for (const row of updates) entries.set(row.id, { ...row, ...verifiedAuthority(row.symbol, row.title) });
+  for (const id of blocked) entries.delete(id);
+  return Array.from(entries.values()).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || a.id.localeCompare(b.id));
+}
+
+async function buildCatalog() {
+  const job = await jobs().findOne({ _id: jobId, status: "completed" });
+  const seed = job ? await (metadata ??= loadMetadata().catch(error => { metadata = undefined; throw error; })) : [];
+  const updates = await LegalDocumentModel.find({ companyCode: /^@APIBOX:/, sourceSystem: "apibox" })
+    .select("companyCode sourceDocumentId symbol title issuingAuthority field issueDate effectiveDate sourceUrl status jurisdiction currentVersionId").lean();
+  const excluded = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
+    .find({ $or: [{ pending: true }, { excluded: true }] }).project({ _id: 1 }).toArray();
+  const blocked = new Set(excluded.map(item => String(item._id)));
+  const published: Entry[] = [];
+  for (const row of updates) {
+    const id = row.sourceDocumentId;
+    if (!id || row.companyCode !== "@APIBOX:" + id) continue;
+    if (!row.currentVersionId) { blocked.add(id); continue; }
+    published.push({ id, symbol: row.symbol, title: row.title, issuingAuthority: row.issuingAuthority,
+      issueDate: row.issueDate?.toISOString().slice(0, 10), field: row.field || "", effectiveDate: row.effectiveDate?.toISOString().slice(0, 10) || "",
+      sourceUrl: row.sourceUrl || "", status: row.status, jurisdiction: row.jurisdiction });
+  }
+  const supplement = job && !blocked.has(labourReview.id) ? await loadReviewed() : [];
+  if (supplement.length) {
+    const { id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction } = supplement[0];
+    published.unshift({ id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction });
+  }
+  const rows = mergeCatalog(seed, published, blocked);
+  const versions = new Map(updates.filter(r => r.sourceDocumentId && r.companyCode === "@APIBOX:" + r.sourceDocumentId && r.currentVersionId)
+    .map(r => [r.sourceDocumentId!, String(r.currentVersionId)]));
+  return { rows, versions, health: { documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
+}
+
+let cache: ReturnType<typeof buildCatalog> | undefined;
+export function invalidateCatalog() { cache = undefined; }
+export function sharedCatalog() {
+  if (!cache) {
+    cache = buildCatalog().then(value => {
+      const active = cache;
+      setTimeout(() => { if (cache === active) cache = undefined; }, 30000).unref();
+      return value;
+    }, error => { cache = undefined; throw error; });
+  }
+  return cache;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronRight, CloudUpload, FolderOpen, HardDrive, Home, Images, LayoutGrid, List, Search, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, CloudUpload, HardDrive, Home, Images, LayoutGrid, List, Search, Upload, X } from 'lucide-react';
 import { DriveEmptyIllustration } from '../../../../../components/resource/DriveEmptyIllustration';
+import { DriveFilledFolderIcon } from '../../../../../components/resource/DriveFilledIcons';
 import { formatBytes, formatDate } from '../../../../../components/resource/resourceHelpers';
 import { resourceService } from '../../../../../services/resourceService';
 import type { ResourceItem } from '../../../../../types/resource';
@@ -55,7 +56,7 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
       : (!imageOnly && !restrictToImages && type === 'video') || (!videoOnly && type === 'image'));
   });
   const selectedIds = new Set(files.map(item => item._id));
-  const hint = imageOnly ? 'Ảnh bìa đầu tiên · Mỗi ảnh tối đa 1 MB' : videoOnly ? 'Một video tối đa ' + maxVideoMB + ' MB' : restrictToImages ? 'Tối đa 10 ảnh · 20 MB mỗi ảnh' : 'Tối đa 10 ảnh hoặc 1 video';
+  const hint = imageOnly ? 'Ảnh đầu làm bìa · 20 MB mỗi ảnh · Tự nén trước khi đăng' : videoOnly ? 'Một video tối đa ' + maxVideoMB + ' MB' : restrictToImages ? 'Tối đa 10 ảnh · 20 MB mỗi ảnh' : 'Tối đa 10 ảnh hoặc 1 video';
   const savedPost = existing !== undefined;
 
   useEffect(() => {
@@ -79,6 +80,10 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
   }
 
   function update(next: MediaFile[]) {
+    if (imageOnly && next.some(item => !('localFile' in item) && Number(item.size) > 20 * 1024 * 1024)) {
+      setError('Ảnh Zalo OA tối đa 20 MB.');
+      return;
+    }
     setError('');
     setFiles(next);
   }
@@ -95,7 +100,6 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
     try {
       const added = Array.from(list, localFile => {
         if (renderSource && localFile.size > 100 * 1024 * 1024) throw new Error('Video vượt quá 100 MB.');
-        if (imageOnly && localFile.size > 1024 * 1024) throw new Error('Ảnh Zalo OA tối đa 1 MB.');
         const { mediaType } = validateEditorMediaMetadata(localFile);
         if (mediaType === 'audio' || ((imageOnly || restrictToImages) && mediaType !== 'image') || (videoOnly && mediaType !== 'video')) throw new Error('Tệp không phù hợp với bài viết.');
         return { localFile, name: localFile.name, kind: mediaType, _id: crypto.randomUUID() } satisfies MediaFile;
@@ -124,7 +128,7 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
   return <MarketingDialog open labelledBy={id} onClose={() => { if (!saving) onClose(); }} className="p-2 sm:p-4">
     <section onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
       onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
-      className="flex h-full max-h-176 w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-xl">
+      className="flex h-full max-h-176 w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-xl">
       <header className="flex items-center gap-3 px-4 py-3 sm:px-6 sm:py-4">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Images size={21} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
@@ -134,7 +138,7 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
         <button type="button" aria-label="Đóng cửa sổ chọn tệp" disabled={saving} className={iconButton} onClick={onClose}><X size={19} aria-hidden="true" /></button>
       </header>
       <div role="group" aria-label="Nguồn tệp" className="flex flex-wrap gap-x-3 border-b border-outline-variant px-4 sm:gap-x-5 sm:px-6">
-        {(['drive', 'device'] as const).map(key => {
+        {(renderSource ? (['drive'] as const) : (['drive', 'device'] as const)).map(key => {
           const Icon = key === 'drive' ? HardDrive : Upload;
           return <button type="button" key={key} aria-pressed={source === key} disabled={saving}
             onClick={() => { if (key !== source) { setSource(key); navigate([]); } }}
@@ -144,8 +148,6 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
             {key === 'drive' ? 'iGen Drive' : 'Tải lên'}
           </button>;
         })}
-        {chooseSource && <button type="button" disabled={saving} className={cn('min-h-11 font-medium hover:underline sm:ml-auto', focus)}
-          onClick={() => { onClose(); chooseSource(); }}>Chọn tệp tham chiếu</button>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row">
         <div className="flex min-h-48 min-w-0 flex-1 flex-col px-4 py-3 sm:px-6 sm:py-4">
@@ -182,10 +184,12 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
                   <p role={loadError ? 'alert' : 'status'} className="text-pretty font-medium">
                     {loadError ? 'Không mở được iGen Drive.' : term ? 'Không tìm thấy tệp hoặc thư mục.' : 'Không có tệp phù hợp trong thư mục này.'}
                   </p>
-                  <button type="button" className={cn('rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-surface-container-low', focus)}
-                    onClick={() => loadError ? navigate(path) : term ? setQuery('') : path.length ? navigate(path.slice(0, -1)) : setSource('device')}>
-                    {loadError ? 'Thử lại' : term ? 'Xóa tìm kiếm' : path.length ? 'Quay lại' : 'Tải tệp lên'}
-                  </button>
+                  {(loadError || term || path.length > 0 || !renderSource) && (
+                    <button type="button" className={cn('rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-surface-container-low', focus)}
+                      onClick={() => loadError ? navigate(path) : term ? setQuery('') : path.length ? navigate(path.slice(0, -1)) : setSource('device')}>
+                      {loadError ? 'Thử lại' : term ? 'Xóa tìm kiếm' : path.length ? 'Quay lại' : 'Tải tệp lên'}
+                    </button>
+                  )}
                 </div> :
                 <ul className={cn(grid ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4' : 'divide-y divide-outline-variant')}>
                   {visible.map(item => {
@@ -200,8 +204,8 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
                           grid ? 'flex-col border border-outline-variant' : 'flex-row',
                           selected && 'bg-primary/5 ring-2 ring-primary ring-inset')}>
                         <span className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-container-low',
-                          grid ? 'aspect-video w-full' : 'size-10', folder && 'bg-primary/10 text-primary')}>
-                          {folder ? <FolderOpen size={grid ? 38 : 22} strokeWidth={1.5} aria-hidden="true" /> : <MediaPreview item={item} thumbnail />}
+                          grid ? 'aspect-video w-full' : 'size-10', folder && 'bg-amber-500/10')}>
+                          {folder ? <DriveFilledFolderIcon className={grid ? 'size-11' : 'size-6'} /> : <MediaPreview item={item} thumbnail />}
                         </span>
                         <span className={cn('min-w-0 flex-1', grid && 'w-full')}>
                           <span className="block truncate text-xs font-semibold">{item.name}</span>
@@ -228,14 +232,15 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
               <p className="mt-1 text-pretty text-xs text-on-surface-variant">{imageOnly || restrictToImages ? hint : <>{!videoOnly && 'JPG, PNG, WebP, GIF · 20 MB mỗi ảnh. '}MP4, MOV, WebM · {maxVideoMB} MB mỗi video.</>}</p>
             </div>
             <input ref={input} type="file" hidden aria-label="Tệp từ thiết bị" multiple={!videoOnly}
+              aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined}
               accept={videoOnly ? '.mp4,.mov,.webm' : imageOnly || restrictToImages || files.length ? '.jpg,.jpeg,.png,.webp,.gif' : '.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.webm'}
               onChange={event => { addLocal(event.currentTarget.files); event.currentTarget.value = ''; }} />
-            <button type="button" disabled={full || saving} onClick={() => input.current?.click()} className={primaryButton}>Chọn từ thiết bị</button>
+            <button type="button" aria-describedby={error ? id + '-error' : id + '-hint'} disabled={full || saving} onClick={() => input.current?.click()} className={primaryButton}>Chọn từ thiết bị</button>
           </div>}
         </div>
         <aside className="flex max-h-52 shrink-0 flex-col border-t border-outline-variant bg-surface-container-low px-4 py-3 lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l lg:py-5">
           <h3 className="font-semibold" aria-live="polite">Đã chọn ({files.length})</h3>
-          <p className="mt-1 text-xs text-on-surface-variant">{full ? 'Gỡ tệp để chọn tệp khác.' : hint}</p>
+          <p id={id + '-hint'} className="mt-1 text-pretty text-xs tabular-nums text-on-surface-variant">{full ? 'Gỡ tệp để chọn tệp khác.' : hint}</p>
           <div className="mt-2 min-h-0 overflow-y-auto" aria-busy={saving}>
             {!!existing?.length && <p className="mb-2 text-xs text-on-surface-variant">Khi lưu, lựa chọn mới sẽ thay thế {existing.length} tệp hiện tại.</p>}
             {!files.length && !!existing?.length && <div className="flex gap-2 overflow-x-auto">
@@ -263,7 +268,7 @@ export function CampaignMediaPicker({ queueOnSave, reviewOnSave, chooseSource, t
           </div>
         </aside>
       </div>
-      {error && <p role="alert" className="px-4 py-2 text-sm text-error">{error}</p>}
+      {error && <p id={id + '-error'} role="alert" className="px-4 py-2 text-pretty text-sm text-error">{error}</p>}
       {(queueOnSave || reviewOnSave) && <p id={id + '-queue'} className="shrink-0 px-4 py-2 text-pretty text-sm text-on-surface-variant sm:px-6">
         {reviewOnSave ? 'Sau khi thay tệp, bạn cần duyệt lại bài trước khi đăng.'
           : 'Bài sẽ tự động đăng theo lịch. Nếu đã đến giờ, bài sẽ được đăng ngay khi tệp sẵn sàng.'}

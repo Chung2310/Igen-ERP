@@ -130,6 +130,31 @@ describe("quotation routes use ERP scope and capability checks", () => {
     }
   });
 
+  it("counts estimates and approved revenue even after export clears fileCreationPending", async () => {
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const estimates = [
+      { status: "approved", total: 6_346_000 },
+      { status: "approved", total: 67_369_500, fileCreationPending: false },
+      { status: "draft", total: 17_525_000, fileCreationPending: true },
+      { status: "draft", total: 5_017_500 },
+      { status: "needs_info", total: 1_500_000 },
+    ].map((fields, index) => ({
+      ...source, _id: new ObjectId(), kind: "estimate", quoteNumber: `STATS-${index}`,
+      createdAt: new Date("2026-12-01T08:00:00Z"), ...fields,
+    }));
+    await collection("quotes").insertMany(estimates);
+    try {
+      const response = await request("/quotes?kind=estimate&page=1&from=2026-12-01&to=2026-12-01");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        total: 5,
+        stats: { total: 5, approved: 2, drafts: 2, needsInfo: 1, pending: 0, approvedRevenue: 73_715_500 },
+      });
+    } finally {
+      await collection("quotes").deleteMany({ _id: { $in: estimates.map(row => row._id) } });
+    }
+  });
+
   it("filters quote lists and statistics by Vietnamese creation dates without crossing branches", async () => {
     const source = await collection("quotes").findOne({ _id: quoteId });
     const ids = [new ObjectId(), new ObjectId(), new ObjectId(), new ObjectId()];

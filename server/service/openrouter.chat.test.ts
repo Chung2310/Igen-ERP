@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { openrouterChat, openRouterConfigurationDiagnostics } from "./openrouter.service";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
-import { ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, llmSamplingParameters } from '../../shared/llm-model';
+import { ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, ERP_LLM_FALLBACK_MODELS, llmSamplingParameters } from '../../shared/llm-model';
 import { withAssistantExecution } from '../assistant/execution-control';
 import { PlanCancelledError } from '../assistant/execution-budget';
 import { withAiUsage } from '../modules/marketing-suite/shared/service/ai-subscription.service';
@@ -47,6 +47,42 @@ it("pins language calls to GPT-6 Luna despite legacy primary/fallback model sett
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).models.slice(0, 2)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
   expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).not.toHaveProperty("temperature");
+});
+
+it("starts legal chat with Luna and keeps the remaining provider batches", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response("busy", {status:503}))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:"ok"}}]}));
+  vi.stubGlobal("fetch", fetchMock);
+  await openrouterChat({model:"ignored", modelPolicy:"legal-reference", messages:[{role:"user",content:"fixture"}]});
+  const models = fetchMock.mock.calls.flatMap(([,init]) => JSON.parse(init.body).models);
+  expect(models).toEqual(["openai/gpt-6-luna", ...ERP_LLM_FALLBACK_MODELS.slice(0,5)]);
+});
+
+it("uses Luna for a legal check without enabling fallback or changing the next assistant call", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+  const fetchMock = vi.fn().mockImplementation(async () => Response.json({choices:[{message:{content:"ok"}}]}));
+  vi.stubGlobal("fetch", fetchMock);
+  const params = {model:ERP_LLM_MODEL,allowFallback:false,jsonMode:true,messages:[{role:"user" as const,content:"fixture"}]};
+  await withAiUsage({ companyCode:"IGEN",assistantModel:"openai/gpt-6-sol" },async()=>{
+    await openrouterChat({...params,modelPolicy:"legal-reference"});
+    await openrouterChat(params);
+  });
+  expect(fetchMock.mock.calls.map(([,init])=>JSON.parse(init.body).model)).toEqual(["openai/gpt-6-luna","openai/gpt-6-sol"]);
+});
+
+it("keeps the previous assistant network backup when a legal primary fails", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+  const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError("fetch failed"))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:"ok"}}]}));
+  vi.stubGlobal("fetch", fetchMock);
+  await withAiUsage({companyCode:"IGEN",assistantModel:ERP_LLM_MODEL}, () => openrouterChat({
+    model:"openai/gpt-6-sol", modelPolicy:"legal-reference", maxRetries:1,
+    messages:[{role:"user",content:"fixture"}],
+  }));
+  const requests = fetchMock.mock.calls.map(([,init])=>JSON.parse(init.body));
+  expect(requests[0].models[0]).toBe("openai/gpt-6-luna");
+  expect(requests[1].model).toBe("openai/gpt-6-sol");
 });
 
 it("uses the validated assistant chat model from the request context", async () => {

@@ -17,6 +17,10 @@ const SocialIntegrationSchema = new Schema<ISocialIntegration>({
   createdBy: { type: String, required: true },
   blotatoAccountId: { type: String, index: true },
   fbAppId: { type: String },      // Facebook App ID (từ Meta Developer, mỗi công ty có riêng)
+  facebookUserToken: { type: String, select: false },
+  facebookUserExpiresAt: Date,
+  facebookRevision: String,
+  facebookReconnectRequired: Boolean,
   facebookUserId: { type: String, index: true },
   accessToken: { type: String },
   refreshToken: { type: String },
@@ -60,7 +64,7 @@ const SocialIntegrationSchema = new Schema<ISocialIntegration>({
 SocialIntegrationSchema.index({ platform: 1, username: 1, isConnected: 1 });
 SocialIntegrationSchema.index({ companyCode: 1, platform: 1, isConnected: 1 });
 
-protectMarketingSecrets(SocialIntegrationSchema, ["accessToken", "refreshToken", "appSecret", "verifyToken", "zaloAppSecret", "zaloWebhookSecret"]);
+protectMarketingSecrets(SocialIntegrationSchema, ["facebookUserToken", "accessToken", "refreshToken", "appSecret", "verifyToken", "zaloAppSecret", "zaloWebhookSecret"]);
 SocialIntegrationSchema.index({ platform: 1, username: 1 }, { unique: true, partialFilterExpression: { isConnected: true, username: { $type: "string" } } });
 export const SocialIntegrationModel = model<ISocialIntegration>(
   "SocialIntegration",

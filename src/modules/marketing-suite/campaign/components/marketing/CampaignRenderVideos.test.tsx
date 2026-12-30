@@ -36,7 +36,7 @@ test('keeps slide content, template and orientation across mode changes', () => 
   fireEvent.click(screen.getByText('Tạo video theo mẫu'));
   expect(screen.getByDisplayValue('Câu hỏi giao tiếp')).toBeTruthy();
   expect(drafts[0]).toMatchObject({ style: 'chinese-saying', aspectRatio: '16:9', prompt: 'Câu hỏi giao tiếp' });
-  fireEvent.change(screen.getByLabelText(/Nội dung slide/), { target: { value: 'abc' } });
+  fireEvent.change(screen.getByLabelText(/^Nội dung$/), { target: { value: 'abc' } });
   expect(screen.getByDisplayValue('abc').getAttribute('aria-invalid')).toBe('true');
 });
 
@@ -57,7 +57,7 @@ test('picks a Drive video for editing and keeps it when cancelling a switch to d
     return <RenderForm rows={rows} change={next => { drafts = next; setRows(next); }} count={1} labels={['Facebook']} busy={false} />;
   }
   render(<Harness />);
-  fireEvent.click(screen.getByText('Media của bạn'));
+  fireEvent.click(screen.getByText('Tải lên từ iGen Drive'));
   fireEvent.click(await screen.findByText('Large.mp4'));
   expect(screen.queryByText('Cover.jpg')).toBeNull();
   fireEvent.click(screen.getByText('Xác nhận'));
@@ -66,12 +66,10 @@ test('picks a Drive video for editing and keeps it when cancelling a switch to d
   fireEvent.click(screen.getByText('Clip.mp4'));
   fireEvent.click(screen.getByText('Xác nhận'));
   await screen.findByText('Đã chọn: Clip.mp4');
-  fireEvent.click(screen.getByText('Media của bạn'));
+  fireEvent.click(screen.getByText('Tải lên từ iGen Drive'));
   fireEvent.click(screen.getByLabelText('Gỡ Clip.mp4'));
   const sources = within(screen.getByRole('group', { name: 'Nguồn tệp' }));
-  expect(sources.getAllByRole('button').map(button => button.textContent)).toEqual(['iGen Drive', 'Tải lên']);
-  fireEvent.click(sources.getByText('Tải lên'));
-  expect(screen.getByText('Chọn từ thiết bị')).toBeTruthy();
+  expect(sources.getAllByRole('button').map(button => button.textContent)).toEqual(['iGen Drive']);
   fireEvent.click(screen.getByText('Hủy'));
   expect(screen.getByText('Đã chọn: Clip.mp4')).toBeTruthy();
   const result = await prepareCampaignVideos(drafts, 1, vi.fn(), vi.fn());
@@ -194,7 +192,7 @@ test('selects multi-day campaign posts by STT dropdown, prevents duplicates, and
 
   render(<Harness />);
 
-  const firstDropdown = screen.getByRole('button', { name: 'Bài nhận video (chọn theo STT ngày đăng)' });
+  const firstDropdown = screen.getByRole('button', { name: 'Gắn vào bài đăng' });
   expect(firstDropdown.textContent).toContain('Bài 1 · 2026-12-15');
   fireEvent.click(firstDropdown);
   const listbox = screen.getByRole('listbox', { name: 'Danh sách bài nhận video theo thứ tự ngày' });
@@ -202,7 +200,7 @@ test('selects multi-day campaign posts by STT dropdown, prevents duplicates, and
   expect(firstDropdown.textContent).toContain('Đã chọn 2 bài: Bài 1, Bài 3');
 
   fireEvent.click(screen.getByRole('button', { name: 'Thêm video cần dựng' }));
-  const dropdowns = screen.getAllByRole('button', { name: 'Bài nhận video (chọn theo STT ngày đăng)' });
+  const dropdowns = screen.getAllByRole('button', { name: 'Gắn vào bài đăng' });
   expect(dropdowns[1].textContent).toContain('Bài 2 · 2026-12-16');
   fireEvent.click(dropdowns[1]);
   const listboxes = screen.getAllByRole('listbox', { name: 'Danh sách bài nhận video theo thứ tự ngày' });

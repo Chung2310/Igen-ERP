@@ -1,8 +1,10 @@
+import { startSupplementWorker } from "./legal-supplement";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import mongoose from "mongoose";
 import { ApiBoxHttpError, emptyStats, isApiBoxSyncConfigured, requestApiBox, storeDocument } from "./apibox-sync.service";
-import { startSeed } from "./legal-seed";
+import { startDirectory, updateDailyIndex } from "./legal-directory";
+import { invalidateCatalog, startSeed } from "./legal-seed";
 
 type Scope = "tw" | "dp";
 type Cursor = { year: number; page: number };
@@ -49,6 +51,7 @@ export async function runDaily(manual = false, now = new Date()) {
 async function processDaily(state: Schedule, day: string, owner: string, apiKey: string) {
   const lock = { ...key, owner };
   const stats = emptyStats();
+  const changed: string[] = [];
   const resume = state.day === day;
   let requests = resume ? state.requests || 0 : 0;
   let step = resume ? state.step || 0 : 0;
@@ -101,7 +104,10 @@ async function processDaily(state: Schedule, day: string, owner: string, apiKey:
         const detail = await request("document/" + item._id + "?content=text");
         if (String(detail.id) !== item._id || !detail.number || !detail.title || !detail.agency ||
           String(detail.number).length > 120 || String(detail.agency).length > 250) stats.missingOriginal++;
-        else await storeDocument("@APIBOX:" + item._id, "apibox-daily", detail, stats, item.scope);
+        else {
+          await storeDocument("@APIBOX:" + item._id, "apibox-daily", detail, stats, item.scope);
+          changed.push(item._id);
+        }
       } catch (e) {
         if (!(e instanceof ApiBoxHttpError && e.status === 404)) throw e;
         stats.missingOriginal++;
@@ -115,6 +121,8 @@ async function processDaily(state: Schedule, day: string, owner: string, apiKey:
       if (Number.isFinite(at)) retry = new Date(at);
     }
   }
+  invalidateCatalog();
+  void updateDailyIndex(changed).catch(() => console.warn("[LegalDaily] Directory refresh failed"));
   const run = { day, requests, error, added: stats.documentsAdded, revisions: stats.revisionsAdded, missing: stats.missingOriginal, review: stats.reviewRequired };
   await schedules().updateOne(lock, {
     $set: { running: false, ...(retry && { retry }) }, $unset: { until: "", owner: "", ...(!retry && { retry: "" }) },
@@ -125,6 +133,8 @@ async function processDaily(state: Schedule, day: string, owner: string, apiKey:
 export function startApiBoxSyncScheduler() {
   const tick = () => {
     void runDaily().catch(() => console.error("[LegalDaily] Scheduler unavailable"));
+    void startDirectory().catch(() => console.warn("[LegalDirectory] Recovery unavailable"));
+    startSupplementWorker();
     void startSeed().catch(() => console.error("[LegalSeed] Recovery unavailable"));
   };
   tick();

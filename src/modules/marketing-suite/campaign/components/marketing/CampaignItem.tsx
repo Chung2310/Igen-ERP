@@ -1,3 +1,4 @@
+import { cn } from '../../../../student-management/lib/utils';
 import { Trash2, ChevronRight, MessageCircle, Pause, Play, Settings2, XCircle } from 'lucide-react';
 import { CampaignStatus, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 
@@ -26,54 +27,71 @@ export default function CampaignItem({
   const unpublished = total - published;
   const percent = total === 0 ? 0 : unpublished === 0 ? 100 : Math.min(99, Math.round(published * 100 / total));
   const progress = (
-    <div className="mt-2">
+    <div className="mt-2 space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal tabular-nums text-on-surface-variant">
         <span>Đã đăng <strong className="font-semibold text-on-surface">{published}</strong></span>
         <span>Chưa đăng <strong className="font-semibold text-on-surface">{unpublished}</strong></span>
         <span className="ml-auto font-semibold text-on-surface">{percent}%</span>
       </div>
+      <div role="progressbar" aria-label={`Tiến độ đăng bài của ${campaign.title}`} aria-valuenow={percent}
+        aria-valuetext={`Đã đăng ${published} trên ${total} bài (${percent}%)`}
+        className="h-1.5 overflow-hidden rounded-full bg-surface-container-high">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+      </div>
     </div>
   );
 
   if (compact) {
+    const status = campaign.waitingForIgenCut ? 'waiting' : campaign.status;
+    const tone = status === 'active' ? {
+      badge: 'bg-primary-container text-on-primary-container',
+      dot: 'bg-primary',
+    } : status === 'completed' ? {
+      badge: 'bg-change-up/12 text-change-up',
+      dot: 'bg-change-up',
+    } : {
+      badge: 'bg-error-container text-on-error-container',
+      dot: 'bg-error',
+    };
     const created = new Date(campaign.createdAt);
-    const actionClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
-    const isFailed = campaign.status === 'failed';
-    const isActive = campaign.status === 'active' || campaign.status === 'completed';
-    const badgeClass = isFailed
-      ? 'bg-error-container text-on-error-container'
-      : isActive
-        ? 'bg-primary/10 text-on-surface'
-        : 'bg-surface-container text-on-surface-variant';
-    const dotClass = isFailed ? 'bg-error' : isActive ? 'bg-primary' : 'bg-outline';
+    const actionClass = "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-primary";
     return (
-      <div className={`campaign-side-item rounded-xl border p-3 hover:bg-surface-container-low focus-within:bg-surface-container-low ${selected ? 'border-primary bg-primary/5' : 'border-outline-variant bg-surface-container-lowest'}`}>
-        <div className="flex items-start gap-1">
+      <div className={cn(
+        "campaign-side-item rounded-xl border p-3.5 transition-colors",
+        selected
+          ? "border-primary bg-primary/5 ring-1 ring-primary/20"
+          : "border-outline-variant bg-surface-container-lowest hover:border-primary/40 hover:bg-surface-container-low/40",
+      )}>
+        <div className="flex items-start justify-between gap-2">
           <button type="button" onClick={() => (onOpenChat || onOpenDetail)(campaign._id)} className="min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary">
             <span className="line-clamp-2 break-words text-pretty text-sm font-semibold text-on-surface" title={campaign.title}>{campaign.title}</span>
-            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold ${badgeClass}`}>
-                <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
-                {campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]}
-              </span>
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-on-surface-variant">
               <span className="font-semibold text-on-surface">{total} bài</span>
               {Number.isFinite(created.getTime()) && (
-                <time dateTime={campaign.createdAt} className="text-on-surface-variant">
+                <time dateTime={campaign.createdAt}>
                   Tạo ngày {created.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                 </time>
               )}
             </span>
           </button>
-          {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className={actionClass}><Pause size={16} aria-hidden="true" /></button>}
-          {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className={actionClass}><Play size={16} aria-hidden="true" /></button>}
-          {onDelete && (
-            <button type="button" title="Xóa chiến dịch" aria-label={'Xóa chiến dịch ' + campaign.title}
-              onClick={onDelete} className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-primary">
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className={actionClass}><Pause size={15} aria-hidden="true" /></button>}
+            {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className={actionClass}><Play size={15} aria-hidden="true" /></button>}
+            {onDelete && (
+              <button type="button" title="Xóa chiến dịch" aria-label={'Xóa chiến dịch ' + campaign.title}
+                onClick={onDelete} className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-error/10 hover:text-error focus-visible:outline-2 focus-visible:outline-primary">
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
         {progress}
+        <div className="mt-2 flex justify-end">
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold", tone.badge)}>
+            <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
+            {campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]}
+          </span>
+        </div>
       </div>
     );
   }

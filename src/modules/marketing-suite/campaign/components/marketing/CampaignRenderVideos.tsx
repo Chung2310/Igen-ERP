@@ -4,8 +4,9 @@ import type { ResourceItem } from '../../../../../types/resource';
 import type { PostLocks } from './campaignMediaAssignments';
 import { validateEditorMediaMetadata, uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronRight, Monitor, Plus, Pause, Play, Film, Presentation, FolderOpen, Search, Upload, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, Copy, Monitor, Plus, Pause, Play, Film, Presentation, Search, Trash2, Upload, X } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
+import { DriveFilledFolderIcon } from '../../../../../components/resource/DriveFilledIcons';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { deviceStyles, IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
 import { marketingCampaignService as api, type RenderVideoInput, type RenderDeviceOption, type RenderSourceMedia, type RenderVideoState } from '../../services/marketingCampaignService';
@@ -125,7 +126,7 @@ export function videoRenderInput(row: VideoDraft, i: number, allowMissingSource 
   if (row.style === 'dao-ly' && row.notes.trim().length < 6) throw new Error('Video ' + (i + 1) + ': nhập ít nhất 6 ký tự lời thoại.');
   if (style?.fromText) {
     const notes = row.prompt?.trim() || '';
-    if ((notes.length > 0 && notes.length < 4) || notes.length > 3000) throw new Error('Video ' + (i + 1) + ': nhập từ 4 đến 3000 ký tự cho video slide.');
+    if (notes && (notes.length < 4 || notes.length > 3000)) throw new Error('Video ' + (i + 1) + ': nội dung slide cần từ 4 đến 3000 ký tự.');
     return { notes, style: row.style, aspectRatio: row.aspectRatio || '9:16', targetDevice: row.machine?.device };
   }
   if (row.file && row.file.size > 100 * 1024 * 1024) throw new Error(`Video ${i + 1} vượt quá 100 MB.`);
@@ -281,6 +282,65 @@ export function StyleThumbnailPreview({ style, className = 'h-16 w-11 shrink-0 r
   }
   if (!poster) return null;
   return <img className={className} src={poster} alt="" loading="lazy" />;
+}
+
+function StyleDetailsPreview({ style }: { style: RenderStyle }) {
+  const [open, setOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoSrc = stylePreviewVideo(style);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!open || !video || !videoSrc) return;
+    const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+    video.muted = true;
+    try {
+      const p = video.play();
+      if (p && typeof p.catch === 'function') void p.catch(() => {});
+    } catch { /* jsdom */ }
+    return () => {
+      try { video.pause(); } catch { /* jsdom */ }
+    };
+  }, [open, videoSrc]);
+
+  return (
+    <div className="text-xs">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(current => !current)}
+        className="inline-flex cursor-pointer items-center gap-1.5 py-1 font-medium text-on-surface-variant hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        <ChevronRight size={14} aria-hidden="true" className={cn('shrink-0 transition-transform duration-150', open && 'rotate-90')} />
+        Xem trước mẫu {style.name}
+      </button>
+      {open && (
+        <div className="mt-2.5 flex flex-col items-center gap-2.5 rounded-xl border border-outline-variant bg-surface-container-low/50 p-3 text-center">
+          <div className="w-48 max-w-full shrink-0">
+            {style.imageOnly ? (style.noPoster ? null : <img src={stylePoster(style)} alt={style.name} className="w-full rounded-lg" />) : (
+              <video
+                ref={videoRef}
+                key={videoSrc}
+                autoPlay
+                controls
+                muted
+                loop
+                playsInline
+                preload="auto"
+                poster={stylePoster(style)}
+                aria-label={'Video mẫu ' + style.name}
+                className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain"
+                src={videoSrc}
+              />
+            )}
+          </div>
+          {style.description && <p className="max-w-md text-pretty text-xs text-on-surface-variant">{style.description}</p>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function StylePreview({ style }: { style: RenderStyle }) {
@@ -618,9 +678,9 @@ function SlideContent({ row, brief, update, standalone }: {
   const prompt = row.prompt || '';
   const invalid = !!prompt.trim() && prompt.trim().length < 4;
   return <div>
-    <label className="mb-1.5 block font-medium" htmlFor={row.key + '-notes'}>Nội dung slide {standalone ? <span className="text-error" aria-hidden="true">*</span> : <span className="font-normal text-on-surface-variant">(không bắt buộc)</span>}</label>
+    <label className="mb-1.5 block font-medium" htmlFor={row.key + '-notes'}>Nội dung</label>
     <div className={cn('overflow-hidden rounded-lg border bg-surface-container-lowest focus-within:ring-1 focus-within:ring-primary', invalid ? 'border-error' : 'border-outline-variant focus-within:border-primary')}>
-      <textarea id={row.key + '-notes'} rows={3} required={standalone} minLength={standalone ? 4 : undefined} maxLength={3000}
+      <textarea id={row.key + '-notes'} rows={3} maxLength={3000}
         value={prompt} onChange={event => update({ prompt: event.target.value })}
         aria-invalid={invalid} aria-describedby={row.key + '-hint'}
         placeholder={row.style === 'podcast-cam-hung' ? 'Nhập nội dung hoặc chủ đề podcast…' : row.style === 'chinese-saying' ? 'Ví dụ: 6 câu tiếng Trung khi gọi món ở nhà hàng.' : 'Ví dụ: 5 câu trắc nghiệm HSK 1 về gia đình, kèm đáp án.'}
@@ -786,20 +846,28 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
             if (!usedByOther.has(postNumber)) usedByOther.set(postNumber, otherIndex);
           }
         });
-        return <fieldset key={row.key} className={cn('@container block w-full min-w-0', mode === 'slide' ? 'space-y-3' : 'space-y-4', !activeKey && (showTargets || rows.length > 1) && 'rounded-xl border border-outline-variant p-3')}>
+        return <fieldset key={row.key} className={cn('@container block w-full min-w-0 space-y-3', !activeKey && (showTargets || rows.length > 1) && 'rounded-xl border border-outline-variant p-3')}>
           <legend className="sr-only">Video {i + 1}</legend>
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 font-semibold"><Film size={17} aria-hidden="true" className="text-primary" />
               {showTargets ? 'Video ' + (i + 1) : 'Thiết lập video'}
             </span>
-            {duplicate && <button type="button" onClick={duplicate} className="ml-auto min-h-9 rounded-md px-2 text-xs font-medium hover:bg-surface-container-low">Nhân bản</button>}
-            <button type="button" className={cn('min-h-9 rounded-md py-1 focus-visible:outline-2 focus-visible:outline-primary',
-              standalone ? 'border border-error/30 bg-error/10 px-3 text-sm font-semibold text-error hover:bg-error/20 disabled:opacity-50'
-                : 'px-2 text-xs text-on-surface-variant hover:bg-surface-container-low')}
-              aria-label={'Bỏ video ' + (i + 1)} onClick={() => change(rows.filter(item => item.key !== row.key))}>Bỏ video</button>
+            <div className="ml-auto flex items-center gap-1.5">
+              {duplicate && <button type="button" onClick={duplicate} title="Nhân bản" aria-label="Nhân bản"
+                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                <Copy size={15} aria-hidden="true" />
+                <span className="sr-only">Nhân bản</span>
+              </button>}
+              <button type="button" title="Bỏ video" className={cn('inline-flex cursor-pointer items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary',
+                standalone ? 'min-h-9 border border-error/30 bg-error/10 px-3 text-sm font-semibold text-error hover:bg-error/20 disabled:opacity-50'
+                  : 'size-8 border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-error/40 hover:bg-error/5 hover:text-error')}
+                aria-label={'Bỏ video ' + (i + 1)} onClick={() => change(rows.filter(item => item.key !== row.key))}>
+                {standalone ? 'Bỏ video' : <><Trash2 size={15} aria-hidden="true" /><span className="sr-only">Bỏ video</span></>}
+              </button>
+            </div>
           </div>
           {showTargets && <div>
-            <label htmlFor={row.key + '-posts'} className="mb-1.5 block text-xs text-on-surface-variant">Bài nhận video (chọn theo STT ngày đăng)</label>
+            <label htmlFor={row.key + '-posts'} className="mb-1 block text-xs font-medium text-on-surface-variant">Gắn vào bài đăng</label>
             <PostTargetDropdown
               id={row.key + '-posts'}
               count={count}
@@ -810,15 +878,15 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               onChange={nextValue => patch(row.key, { targets: nextValue })}
             />
           </div>}
-          {!videoSourceOnly && <fieldset className="min-w-0 space-y-2">
+          {!videoSourceOnly && <fieldset className="min-w-0 space-y-1.5">
             <legend className="sr-only">Cách tạo video {i + 1}</legend>
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-container-low p-1">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-surface-container-low p-1">
               {[
-                { value: 'video', icon: Film, label: 'Chỉnh sửa video' },
-                { value: 'slide', icon: Presentation, label: 'Tạo video theo mẫu' },
-              ].map(({ value, icon: Icon, label }) => (
+                { value: 'video', icon: Film, label: 'Chỉnh sửa video', hint: 'Dựng từ video quay sẵn' },
+                { value: 'slide', icon: Presentation, label: 'Tạo video theo mẫu', hint: 'AI tạo mới từ nội dung' },
+              ].map(({ value, icon: Icon, label, hint }) => (
                 <label key={label} className="relative min-w-0">
-                  <input type="radio" className="peer sr-only" name={row.key + '-mode'}
+                  <input type="radio" className="peer sr-only" name={row.key + '-mode'} aria-label={label}
                     value={value} checked={mode === value} disabled={!modeStyle(value === 'slide')}
                     onChange={() => {
                       setFileError(null);
@@ -832,14 +900,19 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                         });
                       }
                     }} />
-                  <span className="flex h-full min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-balance text-center text-xs font-medium text-on-surface-variant hover:bg-surface-container-high peer-checked:bg-surface-container-lowest peer-checked:font-semibold peer-checked:text-on-surface peer-checked:shadow-sm peer-checked:ring-1 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-50 sm:flex-row sm:gap-2 sm:text-sm">
-                    <Icon size={17} aria-hidden="true" className={cn('shrink-0', mode === value && 'text-primary')} />
-                    {label}
+                  <span className="flex h-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-on-surface-variant transition-colors hover:bg-surface-container-high peer-checked:bg-surface-container-lowest peer-checked:text-on-surface peer-checked:shadow-xs peer-checked:ring-1 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+                    <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-container-high/70', mode === value && 'bg-primary/10 text-primary')}>
+                      <Icon size={16} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-semibold sm:text-sm">{label}</span>
+                      <span className="hidden truncate text-[11px] font-normal text-on-surface-variant sm:block">{hint}</span>
+                    </span>
                   </span>
                 </label>
               ))}
             </div>
-            {mode !== 'slide' && <p className={cn('text-pretty', standalone
+            {mode !== 'slide' && (standalone || row.finished) && <p className={cn('text-pretty', standalone
               ? 'rounded-lg border-l-2 border-primary bg-primary/10 px-3 py-2 text-sm font-medium text-on-surface'
               : 'text-xs text-on-surface-variant')}>
               {row.finished ? 'Dùng trực tiếp, không qua iGenCut. Khi chọn nhiều tệp, video đầu dùng bài đã chọn, các video sau lần lượt nhận bài trống.' : 'Chọn video từ thiết bị hoặc thư viện Media, sau đó chọn phong cách dựng.'}
@@ -912,11 +985,11 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
                   onClick={() => setMediaPickerFor(row.key)}
                   className={sourceButtonClass(Boolean(libraryName))}
                 >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container-low text-primary" aria-hidden="true">
-                    <FolderOpen size={18} />
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-amber-500/10" aria-hidden="true">
+                    <DriveFilledFolderIcon className="size-5" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-on-surface">Media của bạn</span>
+                    <span className="block text-sm font-medium text-on-surface">Tải lên từ iGen Drive</span>
                     <span className="block truncate text-xs text-on-surface-variant">{libraryName || 'Chọn video đã lưu'}</span>
                   </span>
                   <ArrowRight size={16} aria-hidden="true" />
@@ -946,7 +1019,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               >
                 {style && <StyleThumbnailPreview style={style} />}
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs text-on-surface-variant">{style?.category || 'Thư viện iGenCut'}</span>
+                  <span className="block text-xs text-on-surface-variant">{style?.category === 'Video slide' ? 'Video theo mẫu' : style?.category || 'Thư viện iGenCut'}</span>
                   <span className="block text-balance font-medium">{style?.name || row.style}</span>
                 </span>
                 <span className="shrink-0 text-xs font-medium text-primary">Thư viện <ChevronRight size={14} className="ml-1 inline" aria-hidden="true" /></span>
@@ -954,32 +1027,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
             </div>}
           </div>
           {row.finished ? <FinishedPreview row={row} /> : <>
-            {activeKey && style && <details key={style.id} className="group text-xs"
-              onToggle={event => {
-                const details = event.currentTarget;
-                const video = details.querySelector('video');
-                if (!video) return;
-                const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-                  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                if (details.open && !reducedMotion) {
-                  try { const p = video.play(); if (p && typeof p.catch === 'function') void p.catch(() => { }); } catch { /* jsdom */ }
-                } else {
-                  try { video.pause(); } catch { /* jsdom */ }
-                }
-              }}>
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 py-1 font-medium text-on-surface-variant hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-                <ChevronRight size={14} aria-hidden="true" className="shrink-0 group-open:rotate-90" />
-                Xem trước mẫu {style.name}
-              </summary>
-              <div className="mt-2 flex items-start gap-3">
-                <div className="w-32 shrink-0">
-                  {style.imageOnly ? style.noPoster ? null : <img src={stylePoster(style)} alt={style.name} className="w-full rounded-lg" /> :
-                    <video controls muted loop playsInline preload="metadata" poster={stylePoster(style)} aria-label={'Video mẫu ' + style.name}
-                      className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={style.previewUrl ?? previewRoot + (style.previewFile ?? style.id + '.mp4')} />}
-                </div>
-                <p className="text-pretty text-on-surface-variant">{style.description}</p>
-              </div>
-            </details>}
+            {activeKey && style && <StyleDetailsPreview key={style.id} style={style} />}
             <RenderMachinePicker connection={connection} pairingControls={pairingControls} machine={row.machine}
               select={item => {
                 const next = deviceStyles(devices ?? [], item?.device);
@@ -1007,10 +1055,10 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
           </label>}
           {mode === 'slide' ? <SlideContent standalone={standalone} row={row} brief={brief} update={fields => patch(row.key, fields)} /> : row.style === 'dao-ly' ? <div>
             <label className="mb-1.5 flex justify-between gap-2" htmlFor={row.key + '-notes'}>
-              Lời thoại AI (bắt buộc)
+              Lời thoại AI
               <span aria-hidden="true" className="tabular-nums">{row.notes.length}/3000</span>
             </label>
-            <textarea id={row.key + '-notes'} rows={3} required minLength={6}
+            <textarea id={row.key + '-notes'} rows={3}
               placeholder="Nhập lời thoại để AI đọc thay tiếng gốc, ít nhất 6 ký tự."
               className={cn(field, 'resize-y')} maxLength={3000} value={row.notes}
               onChange={event => patch(row.key, { notes: event.target.value })} />
@@ -1203,9 +1251,9 @@ export function SlotRenderProgress({ slotId }: { slotId: string }) {
   const row = renders?.bySlot.get(slotId);
   if (!renders || !row) return null;
   if (row.status === 'awaiting_approval') return <button type="button" aria-haspopup="dialog"
-    className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
+    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary sm:text-sm"
     onClick={event => { event.stopPropagation(); renders.review(row._id); }}>
-    <Presentation size={16} aria-hidden="true" />Xem và duyệt kịch bản slide
+    <Presentation size={15} aria-hidden="true" className="shrink-0" />Xem và duyệt kịch bản slide
   </button>;
   if (row.status === 'done') return <button type="button" aria-haspopup="dialog"
     className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2 py-2 text-left text-xs font-semibold text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
@@ -1266,35 +1314,53 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
     setPreviewId(id);
   }
   return <SlotRenders.Provider value={{ bySlot, preview, review: setReviewId }}>
-    {campaign && (online === null || rows.length > 0 || error) && <section ref={summary} aria-label="Tiến độ dựng video" className="mb-5 space-y-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs text-on-surface sm:p-4">
+    {campaign && (online === null || rows.length > 0 || error) && <section ref={summary} aria-label="Tiến độ dựng video" className="mb-4 space-y-2.5 rounded-xl border border-outline-variant bg-surface-container-low/50 px-3.5 py-3 text-xs text-on-surface">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-balance text-sm font-semibold"><Film size={16} aria-hidden="true" className="text-primary" />Edit video · iGenCut</h3>
-        {online !== null && <p className="text-pretty text-on-surface-variant">{online ? `${online} máy trực tuyến · ${busy} máy đang bận` : 'Chưa có máy iGenCut trực tuyến.'}</p>}
+        <h3 className="flex items-center gap-1.5 text-balance text-xs font-semibold text-on-surface"><Film size={15} aria-hidden="true" className="text-primary" />Dựng video iGenCut</h3>
+        {online !== null && <p className="text-pretty text-xs tabular-nums text-on-surface-variant">{online ? `${online} máy trực tuyến · ${busy} máy đang bận` : 'Chưa có máy iGenCut trực tuyến.'}</p>}
       </div>
-      {online === null && !error && <p role="status">Đang tải tiến độ dựng video…</p>}
+      {online === null && !error && <p role="status" className="text-on-surface-variant">Đang tải tiến độ dựng video…</p>}
       {error && <p role="alert" className="text-pretty text-error">{error}</p>}
       <div className={cn('grid gap-2', rows.length > 1 && 'md:grid-cols-2')}>
-        {rows.map(row => <div key={row._id} className={cn('min-w-0 space-y-2 rounded-lg border p-3', row.status === 'awaiting_approval' ? 'border-tertiary bg-tertiary-container text-on-tertiary-container' : row.status === 'running' ? 'border-primary/50 bg-primary/10' : 'border-outline-variant bg-surface')}>
-          <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-            <span className="break-words">Bài {row.posts.join(', ')}</span>
-            <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
-          </div>
-          {row.status === 'awaiting_approval' && <>
-            <p className="line-clamp-3 whitespace-pre-line break-words text-pretty text-sm leading-5">{row.notes || row.slideBrief}</p>
-            <button type="button" aria-haspopup="dialog" onClick={() => setReviewId(row._id)}
-              className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary">
-              Xem và duyệt bài {row.posts[0]}
-            </button>
-          </>}
-          {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
-          <div className="flex items-center gap-2 text-on-surface-variant">
-            <Monitor size={15} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-all font-medium">{machineLabel(row)}</span>
-          </div>
-          {row.status === 'done' && row.result && <RenderedVideo key={row.result} src={row.result} posts={row.posts} />}
-          {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
-          {row.status === 'failed' && <button type="button" className="text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void api.retryRender(campaign, row._id).then(() => setReload(value => value + 1)).catch(() => setError('Không thể thử lại video.'))}>Dựng lại bài {row.posts.join(', ')}</button>}
-        </div>)}
+        {rows.map(row => {
+          const previewSummary = (row.notes || row.slideBrief || '').replace(/^\s*\d+\s*\n/, '').replace(/\s+/g, ' ').trim();
+          return <div key={row._id} className={cn('min-w-0 rounded-lg border px-3 py-2.5', row.status === 'running' ? 'border-primary/40 bg-primary/8' : 'border-outline-variant bg-surface-container-lowest text-on-surface')}>
+            {row.status === 'awaiting_approval' ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-on-surface">Bài {row.posts.join(', ')}</span>
+                    <span className="rounded-full border border-outline-variant bg-surface-container-low px-2 py-0.5 text-[11px] font-medium text-on-surface-variant">{renderStatus(row)}</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant">
+                      <Monitor size={12} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{machineLabel(row)}</span>
+                    </span>
+                  </div>
+                  {previewSummary && <p className="truncate text-xs text-on-surface-variant" title={previewSummary}>{previewSummary}</p>}
+                </div>
+                <button type="button" aria-haspopup="dialog" onClick={() => setReviewId(row._id)}
+                  className="inline-flex min-h-9 shrink-0 cursor-pointer items-center rounded-lg border border-primary/40 bg-surface-container-lowest px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-on-primary focus-visible:outline-2 focus-visible:outline-primary">
+                  Xem và duyệt bài {row.posts[0]}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                  <span className="break-words">Bài {row.posts.join(', ')}</span>
+                  <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
+                </div>
+                {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
+                <div className="flex items-center gap-1.5 text-on-surface-variant">
+                  <Monitor size={14} className="shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-all font-medium">{machineLabel(row)}</span>
+                </div>
+                {row.status === 'done' && row.result && <RenderedVideo key={row.result} src={row.result} posts={row.posts} />}
+                {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
+                {row.status === 'failed' && <button type="button" className="text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void api.retryRender(campaign, row._id).then(() => setReload(value => value + 1)).catch(() => setError('Không thể thử lại video.'))}>Dựng lại bài {row.posts.join(', ')}</button>}
+              </div>
+            )}
+          </div>;
+        })}
       </div>
     </section>}
     {children}

@@ -14,44 +14,12 @@ export type LegalDocument = {
   expiryDate?: string;
   status: LegalStatus;
   sourceUrl: string;
-  relatedDocuments: Array<{ symbol: string; relation: "amends" | "consolidates" | "related"; affectedArticles: string[]; reviewStatus: "needs_review" | "verified" }>;
-  reviewRequired: boolean;
-  currentVersionId: string;
-  latestVersion: null | { _id: string; versionNumber: number; downloadedAt: string; sha256: string; lifecycleStatus: string; extractionStatus: string };
-  chunksCount: number;
 };
-export type LegalHealth = {
-  documents: number;
-  chunks: number;
-  pendingReviews: number;
-  latestDownloadAt: string | null;
-  syncConfigured: boolean;
-  sync: null | {
-    status: "idle" | "running" | "completed" | "failed";
-    configuredScopes: number;
-    startedAt?: string;
-    completedAt?: string;
-    lastSuccessAt?: string;
-    pagesScanned: number;
-    documentsFound: number;
-    documentsAdded: number;
-    revisionsAdded: number;
-    unchanged: number;
-    reviewRequired: number;
-    missingOriginal: number;
-    lastError: string;
-  };
-};
-export type LegalReviewTask = {
-  id: string;
-  taskType: "extraction" | "version_change" | "amendment";
-  reason: string;
-  createdAt: string;
-  details: { relatedDocuments?: Array<{ symbol: string; relation: "amends" | "consolidates" | "related"; affectedArticles: string[] }> };
-  document: null | { symbol: string; title: string; issuingAuthority: string; sourceUrl: string; effectiveDate?: string };
-  version: null | { _id: string; id: string; versionNumber: number; sha256: string; extractionStatus: string; downloadedAt: string; originalFilename?: string };
-};
+export type LegalHealth = { documents: number; seedDocuments: number; seedChunks: number };
+
 export type LegalSearchMatch = {
+  referenceId?: string;
+  snapshot?: boolean;
   score: number;
   keywordScore?: number;
   embeddingScore?: number;
@@ -84,38 +52,33 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
   return result as T;
 }
 
-function formData(fields: Record<string, string>, file: File) {
-  const body = new FormData();
-  Object.entries(fields).forEach(([key, value]) => body.append(key, value));
-  body.append("original", file, file.name);
-  return body;
-}
-
+export type Saved = {documentId:string;document?:LegalDocument;note:string;following:boolean;changed:boolean};
+export type ArticleVersion = {
+  number: number;
+  from?: string;
+  to?: string;
+  state: "present" | "missing" | "same" | "changed";
+};
+export type Reading = {revision:string;document:LegalDocument;parts:Pick<LegalSearchMatch,"article"|"clause"|"chapter"|"point"|"text">[];
+  versions:{number:number;from?:string;to?:string;current:boolean}[];related:{id:string;relation:string;title:string}[];
+  current:number;snapshot:boolean};
+const base="/api/v1/legal-reference";
 export const legalReferenceService = {
-  health: () => requestJson<LegalHealth>("/api/v1/legal-reference/health"),
-  list: (filters: { q?: string; jurisdiction?: string; status?: string } = {}) => {
-    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => Boolean(value)) as Array<[string, string]>);
-    return requestJson<{ documents: LegalDocument[] }>(`/api/v1/legal-reference/documents${query.size ? `?${query}` : ""}`);
-  },
-  reviews: () => requestJson<{ tasks: LegalReviewTask[] }>("/api/v1/legal-reference/review-queue"),
-  create: (fields: Record<string, string>, file: File) => requestJson("/api/v1/legal-reference/documents", { method: "POST", body: formData(fields, file) }),
-  addRevision: (documentId: string, sourceUrl: string, file: File) => requestJson(`/api/v1/legal-reference/documents/${documentId}/revisions`, { method: "POST", body: formData({ sourceUrl }, file) }),
-  decideReview: (taskId: string, decision: "approve" | "reject", effectiveFrom?: string) => requestJson(`/api/v1/legal-reference/review-queue/${taskId}/decision`, { method: "POST", body: JSON.stringify({ decision, effectiveFrom }) }),
-  updateReviewText: (taskId: string, text: string) => requestJson(`/api/v1/legal-reference/review-queue/${taskId}/content`, { method: "POST", body: JSON.stringify({ text }) }),
+  changes: (id: string, article: string, signal: AbortSignal) => requestJson<{
+    id: string; symbol: string; article: string; title: string; clause?: string; point?: string;
+    action: "amends" | "repeals" | "replaces"; effectiveDate?: string;
+  }[]>(base + "/read/" + encodeURIComponent(id) + "/changes?" + new URLSearchParams({ article }),
+    { signal, cache: "no-store" }),
+  history: (id: string, article: string, signal: AbortSignal) => requestJson<ArticleVersion[]>(
+    base + "/read/" + encodeURIComponent(id) + "/history?" + new URLSearchParams({ article }),
+    { signal, cache: "no-store" },
+  ),
+  read:(id:string,signal:AbortSignal,version="")=>requestJson<Reading>(base+"/read/"+encodeURIComponent(id)+(version?"?version="+encodeURIComponent(version):""),{signal}),
+  saved:(signal:AbortSignal)=>requestJson<Saved[]>(base+"/saved",{signal,cache:"no-store"}),
+  save:(id:string,note:string,following:boolean,revision:string)=>requestJson(base+"/saved/"+encodeURIComponent(id),{method:"PUT",body:JSON.stringify({note,following,revision})}),
+  health: (signal: AbortSignal) => requestJson<LegalHealth>("/api/v1/legal-reference/health", { signal }),
+  list: (filters: { q: string; jurisdiction: string; status: string; offset: string }, signal: AbortSignal) =>
+    requestJson<{ documents: LegalDocument[]; total: number }>("/api/v1/legal-reference/documents?" + new URLSearchParams(filters), { signal }),
   search: (input: { query: string; asOf: string; jurisdiction?: string; field?: string; authority?: string }) => requestJson<{ query: string; asOf: string; matches: LegalSearchMatch[] }>("/api/v1/legal-reference/search", { method: "POST", body: JSON.stringify(input) }),
   answer: (input: { query: string; asOf: string; jurisdiction?: string; field?: string; authority?: string }) => requestJson<{ query: string; asOf: string; answer: string; sources: LegalSearchMatch[] }>("/api/v1/legal-reference/answer", { method: "POST", body: JSON.stringify(input) }),
-  sync: (pageLimit?: number) => requestJson<{ status: string; message: string }>("/api/v1/legal-reference/sync", { method: "POST", body: JSON.stringify({ pageLimit }) }),
-  async downloadOriginal(versionId: string, filename: string) {
-    const response = await fetch(`/api/v1/legal-reference/documents/${versionId}/original`, { headers: { Authorization: `Bearer ${getAccessToken()}` } });
-    if (!response.ok) {
-      const result = await response.json().catch(() => ({}));
-      throw new Error(result.message || "Không thể tải bản gốc.");
-    }
-    const href = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = href;
-    link.download = filename;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-  },
 };

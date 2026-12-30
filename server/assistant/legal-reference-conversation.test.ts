@@ -160,8 +160,47 @@ it("does not fall back to chat if a company loses legal access", async () => {
   expect(state.provider).not.toHaveBeenCalled();
 });
 
+it("preserves the construction question and short details across legal turns",()=>{
+  const messages=["Tôi xây nhà năm 2027 theo luật nào?", "Tôi xây 3 tầng", "Ở Hà Nội"].map(content=>({role:"user",content}));
+  const result=legalQuestionValues("Nếu không xin phép thì sao?",messages,"/van-ban-phap-luat",false,true);
+  for(const m of messages) expect(result?.query).toContain(m.content);
+  expect(legalQuestionValues("Ly hôn cần giấy tờ gì?",messages,"/van-ban-phap-luat",false,true)?.query).not.toContain("xây nhà");
+});
+
+it("retains short facts in legal mode across domains and separates a new question",()=>{
+  const prior="Tôi có đủ điều kiện hưởng trợ cấp không?";
+  const history=[prior,"12 tháng"].map(content=>({role:"user",content}));
+  const result=legalQuestionValues("Chưa nộp hồ sơ",history,"/van-ban-phap-luat",false,true);
+  expect(result?.query).toContain(prior);
+  expect(result?.query).toContain("12 tháng");
+  expect(legalQuestionValues("Thủ tục đăng ký kết hôn?",history,"/van-ban-phap-luat",false,true)?.query).not.toContain(prior);
+});
+
 it("keeps the prior short legal question when a user specifies a date", () => {
   const values = legalQuestionValues("Còn tại ngày 01/04/2025?", [{ role: "user", content: "Nghỉ cưới mấy hôm?" }], "/van-ban-phap-luat", false, true);
   expect(values?.query).toContain("Nghỉ cưới mấy hôm?");
   expect(values?.asOf).toBe("2025-04-01");
+});
+
+it("keeps informal answers to a clarification without carrying them into a new topic", () => {
+  const history = ["Em ở trọ xa nhà có phải đăng ký không?", "Em ở được 45 ngày rồi ạ"].map(content=>({role:"user",content}));
+  const result = legalQuestionValues("Chưa có ạ",history,"/van-ban-phap-luat",false,true);
+  expect(result?.query).toContain(history[0].content);
+  expect(result?.query).toContain(history[1].content);
+  expect(legalQuestionValues("Em làm 8 tiếng mỗi ngày có đúng luật không?",history,"/van-ban-phap-luat",false,true)?.query).not.toContain("ở trọ");
+  expect(legalQuestionValues("Em ở được 45 ngày rồi ạ",history,"/van-ban-phap-luat",false,false)).toBeNull();
+});
+
+it("labels the lookup date separately from the effective date in the answer", () => {
+  const result = legalAnswerReply({ answer: "Có hiệu lực từ 01/01/2026 [1].", asOf: "2026-12-28T00:00:00.000Z",
+    sources: [{ citation: "[1]", symbol: "293/2025/NĐ-CP" }] });
+  expect(result.reply).toContain("01/01/2026 [1]");
+  expect(result.reply).toContain("Ngày tra cứu: 07:00, 28/12/2026");
+  expect(result.reply).not.toContain("Ngày áp dụng:");
+});
+
+it("keeps the original citation when clarifying issue date without setting asOf", () => {
+  const history = [{ role: "user", content: "Điều 1 của 4189/QĐ-UBND quy định gì?" }];
+  expect(legalQuestionValues("Ngày ban hành 05/09/2009", history, "/van-ban-phap-luat"))
+    .toEqual({ query: "Câu hỏi trước: " + history[0].content + "\nCâu hỏi tiếp: Ngày ban hành 05/09/2009" });
 });

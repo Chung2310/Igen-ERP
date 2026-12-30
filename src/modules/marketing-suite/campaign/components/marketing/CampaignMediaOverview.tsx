@@ -2,7 +2,7 @@ import { hasVideoSource, type VideoDraft } from './CampaignRenderVideos';
 import { CampaignWeekButtons } from './CampaignWeeks';
 import type { StudioWeek } from './CampaignAiMediaChoices';
 import { useState, type ReactNode } from 'react';
-import { CalendarDays, Clock, CircleCheck, Clapperboard, Pencil } from 'lucide-react';
+import { CalendarDays, Clock, CircleCheck, Clapperboard } from 'lucide-react';
 import { cn } from '../../../../student-management/lib/utils';
 import { AiCreateIllustration, IgenAiIcon, VideoEditIllustration } from './CampaignMediaIllustrations';
 import { planNames, StudioReferenceImages, type StudioPlans } from './CampaignStudioPlanForm';
@@ -32,7 +32,7 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
   const count = posts.filter((_, i) => files[i + 1]?.length || (owners.has(i + 1) && (!videoRows?.has(i + 1) || hasVideoSource(videoRows.get(i + 1)!))) || ai.has(i + 1)).length;
   const control = single
     ? 'inline-flex min-h-11 flex-col items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-2 text-sm font-medium hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 sm:flex-row sm:px-3'
-    : 'inline-flex min-h-10 flex-col items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 sm:flex-row';
+    : 'inline-flex min-h-9 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 sm:flex-row';
   const visualCardClass = 'flex h-full w-full flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest text-center text-on-surface enabled:hover:border-primary enabled:hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50';
   return <section aria-label="Media theo bài đăng" className={cn('min-w-0 text-sm',
     single ? 'mx-4 mb-4 overflow-hidden rounded-xl border border-outline-variant sm:mx-6' : 'bg-surface')}>
@@ -40,9 +40,9 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <h3 className="text-balance text-base font-semibold text-on-surface">Chọn ảnh hoặc video cho từng bài</h3>
-          {weeks.length === 1 && <span className="text-sm tabular-nums text-on-surface-variant">{weeks[0].range}</span>}
+          {weeks.length === 1 && <span className="text-xs tabular-nums text-on-surface-variant">{weeks[0].range}</span>}
         </div>
-        <span role="status" className="rounded-full bg-surface-container-low px-3 py-1 text-sm font-medium tabular-nums text-on-surface-variant">Đã chọn {count}/{posts.length} bài</span>
+        <span role="status" className="rounded-full bg-surface-container-low px-2.5 py-0.5 text-xs font-medium tabular-nums text-on-surface-variant">Đã chọn {count}/{posts.length} bài</span>
       </div>
       {weeks.length > 1 && <CampaignWeekButtons ranges={weeks.map(item => item.range)} current={current} onChange={setWeek} />}
     </div>}
@@ -76,14 +76,14 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
           {names && <button type="button" disabled={busy} aria-label={'Gỡ tệp khỏi bài ' + post} className={control} onClick={() => remove(post)}>Gỡ tệp</button>}
         </div>;
         const rowClass = cn('bg-surface-container-lowest', !single && 'border-x border-b border-outline-variant',
-          showDay && 'mt-3 rounded-t-xl border-t', endDay && 'rounded-b-xl');
+          showDay && 'mt-2.5 rounded-t-xl border-t', endDay && 'rounded-b-xl');
         const content = <>
-          {showDay && <h4 className="flex items-center gap-2 rounded-t-xl border-b border-outline-variant bg-primary/5 px-3 py-2 text-balance text-sm font-semibold tabular-nums sm:px-4">
-            <CalendarDays size={16} className="text-primary" aria-hidden="true" />
+          {showDay && <h4 className="flex items-center gap-1.5 rounded-t-xl border-b border-outline-variant bg-surface-container-low/70 px-3 py-1.5 text-balance text-xs font-semibold tabular-nums text-on-surface-variant sm:px-4">
+            <CalendarDays size={14} className="text-primary" aria-hidden="true" />
             {new Date(slot.date).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })}
           </h4>}
           <div className="px-3 sm:px-4">
-            <div className={cn('flex flex-wrap items-center justify-between gap-2.5', single ? 'py-3' : 'py-2.5', showSingleVisualGrid && 'pb-2')}>
+            <div className={cn('flex flex-wrap items-center justify-between gap-2', single ? 'py-3' : 'py-2', showSingleVisualGrid && 'pb-2')}>
               <div className="min-w-0 flex-auto basis-48 tabular-nums">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <strong className={cn('font-semibold', single ? 'text-base' : 'text-sm')}>Bài {post}</strong>
@@ -106,12 +106,7 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
               </div>
               {names && <div className="size-12 overflow-hidden rounded-lg" title={names}><MediaPreview item={files[post][0]} thumbnail /></div>}
               {!names && plan && (!allowSource || imagePlan) && <StudioReferenceImages plan={plan} />}
-              {!showSingleVisualGrid && (assigned ? <details key={owner || plan?.tool || 'draft'} className="open:w-full">
-                <summary className={cn(control, 'cursor-pointer list-none flex-row')} aria-label={'Thay đổi bài ' + post}>
-                  <Pencil size={16} aria-hidden="true" />Thay đổi
-                </summary>
-                <div className="mt-2">{actions}</div>
-              </details> : actions)}
+              {!showSingleVisualGrid && actions}
             </div>
           </div>
         </>;

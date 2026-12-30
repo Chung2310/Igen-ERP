@@ -64,12 +64,12 @@ export class PublisherAgentService {
     }
 
     // 3. Final media/caption invariant before every platform publish.
-    await assertCampaignMediaReady({ campaign, slot, content });
+    const zaloImagesToCheck = await assertCampaignMediaReady({ campaign, slot, content });
 
     const targetIntegrationIds = resolveSlotTargetIntegrationIds(slot, campaign);
     if (slot.platform === "Zalo") {
       const { publishArticles } = await import("../../../campaign/service/zalo-article.service");
-      const postId = await publishArticles(slot.companyCode, String(slot._id), targetIntegrationIds, content);
+      const postId = await publishArticles(slot.companyCode, String(slot._id), targetIntegrationIds, content, zaloImagesToCheck);
       await MarketingContentModel.updateOne({ _id: content._id, companyCode: slot.companyCode },
         { $set: { status: "published", publishedAt: new Date(), zaloArticleId: postId } });
       return { status: "published", postId };
@@ -104,7 +104,7 @@ export class PublisherAgentService {
           integrationId: targetIntegrationId,
         });
         const localMock = credentials.isMock && credentials.pageId.startsWith("mock_local_") && process.env.NODE_ENV !== "production";
-        if (!localMock) await requireFacebookPage(slot.companyCode, credentials.pageId, credentials.accessToken);
+        if (!localMock) credentials.accessToken = await requireFacebookPage(slot.companyCode, credentials.pageId, credentials.accessToken);
         return { targetIntegrationId, credentials, localMock };
       }));
       const isRetry = !!slot.publishRequestedAt;
