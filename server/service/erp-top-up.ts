@@ -48,7 +48,7 @@ export async function createTopUp(input: OrderInput, origin: string, provider: P
     return { orderCode: order.orderCode, checkoutUrl: order.checkoutUrl };
   }
   const url = new URL("/goi-ai", origin);
-  url.searchParams.set("sub", "nap-ngoai-goi");
+  url.searchParams.set("sub", kind === "storage" ? "goi-dung-luong" : "nap-ngoai-goi");
   url.searchParams.set("topUpOrder", String(orderCode));
   try {
     const link = await provider.paymentRequests.create({
