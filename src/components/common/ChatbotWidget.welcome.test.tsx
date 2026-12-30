@@ -20,6 +20,7 @@ vi.mock("../../services/assistantService", () => ({ AssistantServiceError: class
   state: vi.fn(() => new Promise(() => undefined)),
   turn: vi.fn(),
   turnStatus: vi.fn(),
+  legalProgress: vi.fn(),
   conversations: () => Promise.resolve({ items: [], nextCursor: null }),
   promptTemplates: () => Promise.resolve({
     templates: [
@@ -923,4 +924,40 @@ it("offers legal mode only to enabled readers and sends the selected mode", asyn
   fireEvent.click(toggle()!);
   expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
   expect(screen.queryByText("Đang bật tra cứu kho pháp luật dùng chung.")).toBeNull();
+});
+
+
+it("shows one temporary chat update only after a slow legal lookup", async () => {
+  legalAccess.enabled = legalAccess.read = true;
+  localStorage.setItem("igen_erp_chatbot_mode:legal-progress:company", "qa");
+  vi.mocked(assistantService.state).mockResolvedValue({ messages: [], lastReply: null, busy: false, mode: "qa" });
+  vi.mocked(assistantService.legalProgress).mockResolvedValueOnce("searching").mockResolvedValue("verifying");
+  let finish!: () => void;
+  vi.mocked(assistantService.turn).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ status: "completed", reply: "Kết quả tra cứu" });
+  }));
+  const { container } = render(<ChatbotWidget storageScope="legal-progress" mode="standalone" />);
+  await waitFor(() => expect((screen.getByRole("button", { name: "Đính kèm tệp" }) as HTMLButtonElement).disabled).toBe(false));
+  const toggle = await screen.findByRole("button", { name: "Hỏi về pháp luật" });
+  await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(toggle);
+  vi.useFakeTimers();
+  fireEvent.change(container.querySelector("#erp-chatbot-input")!, { target: { value: "Luật lao động mới nhất 2026" } });
+  fireEvent.click(container.querySelector('button[type="submit"]')!);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText("Đang tra cứu pháp luật")).toBeTruthy();
+  const notice = /Mình đang tra cứu các văn bản pháp luật/;
+  await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
+  expect(screen.queryByText(notice)).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.getByText(notice).closest('[role="status"]')).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+  expect(screen.queryByText(notice)).toBeNull();
+  expect(screen.getAllByText(/Mình đang kiểm tra lại các nhận định/)).toHaveLength(1);
+  expect(vi.mocked(assistantService.legalProgress).mock.calls[0][0]).toBe(vi.mocked(assistantService.turn).mock.calls[0][0].requestId);
+  await act(async () => { finish(); await vi.advanceTimersByTimeAsync(1000); });
+  expect(screen.getByText("Kết quả tra cứu")).toBeTruthy();
+  expect(vi.mocked(assistantService.legalProgress).mock.calls[0][1].aborted).toBe(true);
+  expect(screen.queryByText(notice)).toBeNull();
+  expect(assistantService.turn).toHaveBeenCalledTimes(1);
 });

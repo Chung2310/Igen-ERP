@@ -33,6 +33,10 @@ async function request<T>(path: string, init: RequestInit = {}, branchId?: strin
   return result.data;
 }
 export const assistantService = {
+  legalProgress: async (requestId: string, signal: AbortSignal, branchId?: string) => {
+    const turn = await request<AssistantReply>("/turns/" + encodeURIComponent(requestId) + "/status", { signal, cache: "no-store" }, branchId);
+    return turn.status === "processing" ? turn.legalStage : undefined;
+  },
   saveStudioGeneratedFile: async (file: Blob, fileName: string) => {
     const form = new FormData();
     form.append("file", file, fileName);

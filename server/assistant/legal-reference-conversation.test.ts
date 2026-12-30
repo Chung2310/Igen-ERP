@@ -73,6 +73,7 @@ it.each(["qa", "work"] as const)("answers legal questions through dispatch in %s
   expect(reply.reply).not.toMatch(/Bạn có muốn bổ sung(?: [^?\n]+)? không\?/);
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(String(fetcher.mock.calls[0][0])).toContain("/legal-reference/answer");
+  expect(new Headers(fetcher.mock.calls[0][1].headers).get("x-legal-request-id")).toBe(state.turns[0].requestId);
   expect(state.turns[0].steps).toEqual([expect.objectContaining({ actionId: "legal.document.answer", status: "completed" })]);
   expect(state.interpret).not.toHaveBeenCalled();
 });
