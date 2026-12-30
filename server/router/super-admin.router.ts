@@ -1,3 +1,4 @@
+import {bulkStatus,previewBatch,queueBulk,startBulk,template} from "../modules/legal-reference/services/legal-bulk";
 import { decideReview, reviewDetail, reviewList, ReviewError } from "../modules/legal-reference/services/legal-review";
 import { getRequestContext } from "../middleware/request-context";
 import { researchIndex } from "../modules/legal-reference/services/legal-research";
@@ -140,10 +141,19 @@ function reviewFailure(res: import("express").Response, error: unknown) {
   console.error("[LegalReview]", error instanceof Error ? error.name : "Error");
   return res.status(503).json({message:"Không thể xử lý yêu cầu rà soát. Hãy tải lại danh sách."});
 }
+superAdminRouter.get("/legal-library/bulk",async(req,res)=>{
+ res.setHeader("Cache-Control","no-store");
+ try{return res.json(req.query.batch?await previewBatch(String(req.query.batch)):req.query.template==="1"?await template(String(req.query.after||"")):await bulkStatus())}
+ catch(error){return reviewFailure(res,error)}
+});
+superAdminRouter.post("/legal-library/bulk",async(req:any,res)=>{
+ try{const id=await queueBulk(req.body,req.user.id);startBulk();return res.status(202).json({id})}
+ catch(error){return reviewFailure(res,error)}
+});
 superAdminRouter.get("/legal-library/review", async (req,res)=>{
   res.setHeader("Cache-Control","no-store");
   try {
-    return res.json(await reviewList(String(req.query.status || "review"),String(req.query.symbol || ""),String(req.query.after || "")));
+    return res.json(await reviewList(String(req.query.status || "review"),String(req.query.symbol || ""),String(req.query.after || ""),String(req.query.group || "")));
   } catch(error){ return reviewFailure(res,error); }
 });
 superAdminRouter.get("/legal-library/review/:id", async (req,res)=>{
