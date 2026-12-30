@@ -14,6 +14,7 @@ export type TabType =
   | "OMNI INBOX"
   | "ĐỐI SOÁT NHÀ MẠNG"
   | "KHO TRI THỨC"
+  | "ĐỐI TÁC PHÁP LUẬT"
   | "VĂN BẢN PHÁP LUẬT"
   | "TÍCH HỢP MARKETING"
   | "GÓI AI & LƯỢT SỬ DỤNG"

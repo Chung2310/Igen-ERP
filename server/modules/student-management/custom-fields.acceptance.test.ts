@@ -31,6 +31,10 @@ const moduleWiring: Record<ModuleKey, { form: string; details?: string }> = {
     form: "src/modules/student-management/pages/Partners/components/AddPartnerModal.tsx",
     details: "src/modules/student-management/pages/Partners/components/PartnerDetailModal.tsx",
   },
+  "legal-partners": {
+    form: "src/modules/student-management/pages/Partners/components/AddPartnerModal.tsx",
+    details: "src/modules/student-management/pages/Partners/components/PartnerDetailModal.tsx",
+  },
 };
 
 test("the acceptance matrix contains exactly the supported modules", () => {
@@ -39,7 +43,8 @@ test("the acceptance matrix contains exactly the supported modules", () => {
 
 for (const moduleKey of MODULE_KEYS) {
   test(`${moduleKey} is wired across persistence, validation, trusted writes, forms, payloads and any existing details surface`, () => {
-    const singular = moduleKey === "batches" ? "batch" : moduleKey.slice(0, -1);
+    const sharedPartner = moduleKey === "legal-partners" || moduleKey === "partners";
+    const singular = sharedPartner ? "partner" : moduleKey === "batches" ? "batch" : moduleKey.slice(0, -1);
     const model = source(`server/modules/student-management/models/${singular}.model.ts`);
     const validation = source(`server/modules/student-management/validations/${singular}.validation.ts`);
     const controller = source(`server/modules/student-management/controllers/${singular}.controller.ts`);
@@ -47,6 +52,18 @@ for (const moduleKey of MODULE_KEYS) {
 
     assert.match(model, /customFields\s*:\s*\{\s*type:\s*Schema\.Types\.Mixed/, `${moduleKey} model`);
     assert.match(validation, /customFields\s*:\s*Joi\.object\(\)\.unknown\(true\)\.optional\(\)/, `${moduleKey} validation`);
+    if (sharedPartner) {
+      if (moduleKey === "legal-partners") {
+        assert.match(source("server/modules/legal-partner/model.ts"), /Partner.schema.clone/);
+        assert.match(source("server/modules/legal-partner/router.ts"), /createPartnerController\(legalPartnerService, true\)/);
+      }
+      assert.match(controller, /moduleKey: legal \? "legal-partners" : "partners"/);
+      assert.match(form, /fieldModule = legal \? "legal-partners" : "partners"/);
+      assert.match(form, /<CustomFieldsSection\s+moduleKey=\{fieldModule\}/);
+      assert.match(form, /customFields: formData.customFields/);
+      assert.match(source(moduleWiring[moduleKey].details!), /CustomFieldDetails moduleKey=\{legal \? "legal-partners" : "partners"\}/);
+      return;
+    }
     assert.match(controller, new RegExp(`moduleKey:\\s*["']${moduleKey}["']`), `${moduleKey} trusted write context`);
     assert.match(form, new RegExp(`CustomFieldsSection[\\s\\S]*?moduleKey=["']${moduleKey}["']`), `${moduleKey} form section`);
     assert.match(form, /customFields/, `${moduleKey} form payload`);

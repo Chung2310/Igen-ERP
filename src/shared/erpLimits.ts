@@ -21,7 +21,7 @@ export type Contract = {
 export const industryModules = {
   retail: ["retail", "retail-partner", "inventory", "repair"], education: ["student", "student-partner"],
   labor: ["worker", "labor-partner"], healthcare: ["healthcare"],
-  architecture: ["architect-assistant"], gym: ["gym"], legal: ["legal-reference"], none: [],
+  architecture: ["architect-assistant"], gym: ["gym"], legal: ["legal-reference", "legal-partner"], none: [],
 } as const;
 export function seatQuote(plan: PlanCode, payment: Payment, seats: Seats, industry: LegacyIndustryPackage | IndustryPricingSelection) {
   const scale = { employees: String(seats.employees), operators: String(seats.operators), sales: String(seats.sales), branches: String(seats.branches) };

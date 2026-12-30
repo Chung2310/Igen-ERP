@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { apiFetch } from '../../../lib/api';
+import { useContext } from "react";
+import { PartnerScope } from "../partnerScope";
 import { ErpModal, ErpCard, ErpLoadingState, ErpEmptyState } from '../../../components/Erp/ErpUI';
 import { formatVND, cn, getBankDisplayName, formatDisplayDate } from '../../../lib/utils';
 import { AddPayoutModal } from './AddPayoutModal';
 import { Handshake, Phone, Mail, Landmark, FileText, Plus, Landmark as BankIcon, Users, CheckCircle } from 'lucide-react';
+import { LegalReferralForm } from "../../../../legal-partner/LegalReferralForm";
 import { Partner, PartnerPayout, PartnerReferredStudent } from '../../../types';
 import { CustomFieldDetails } from '../../../../shared/custom-fields/CustomFieldDetails';
 import { getOperationalStatusLabel, getWorkerOperationalCopy } from '../../../config/workerRecruitmentCopy';
@@ -14,10 +16,12 @@ interface PartnerDetailModalProps {
   onClose: () => void;
   partnerId: string;
   onMutation?: () => void;
+  canManage?: boolean;
   entityPreset?: EntityPreset;
 }
 
-export function PartnerDetailModal({ isOpen, onClose, partnerId, onMutation, entityPreset = 'student' }: PartnerDetailModalProps) {
+export function PartnerDetailModal({ isOpen, onClose, partnerId, onMutation, canManage = false, entityPreset = 'student' }: PartnerDetailModalProps) {
+  const { request: apiFetch, legal } = useContext(PartnerScope);
   const entityLabel = { ...ENTITY_LABEL_PRESETS[entityPreset], preset: entityPreset };
   const operationalCopy = getWorkerOperationalCopy(entityPreset);
   const [partner, setPartner] = useState<Partner | null>(null);
@@ -106,7 +110,7 @@ export function PartnerDetailModal({ isOpen, onClose, partnerId, onMutation, ent
             <div className="space-y-1 border-t sm:border-t-0 sm:border-l border-slate-200/80 pt-3 sm:pt-0 sm:pl-4">
               <span className="text-xs font-medium text-slate-500 block">Hoa hồng còn nợ</span>
               <h4 className="text-base font-bold text-rose-600">{formatVND(String(partner.unpaidBalance))}</h4>
-              {partner.unpaidBalance > 0 && (
+              {canManage && partner.unpaidBalance > 0 && (
                 <button
                   onClick={() => setShowPayoutModal(true)}
                   className="mt-1 flex items-center gap-1 text-xs font-semibold text-[#00ADFC] hover:text-[#0095d9] transition-colors cursor-pointer"
@@ -206,13 +210,16 @@ export function PartnerDetailModal({ isOpen, onClose, partnerId, onMutation, ent
                   )}
                 </div>
                 <div className="md:col-span-2">
-                  <CustomFieldDetails moduleKey="partners" values={partner.customFields || {}} />
+                  <CustomFieldDetails moduleKey={legal ? "legal-partners" : "partners"} values={partner.customFields || {}} />
                 </div>
               </div>
             )}
 
             {activeTab === 'students' && (
               <ErpCard className="overflow-hidden border border-slate-200/80">
+                {legal && canManage && partner.isActive && (
+                  <LegalReferralForm partnerId={partnerId} onSaved={handlePayoutSuccess} />
+                )}
                 {partner.referredStudents.length === 0 ? (
                   <ErpEmptyState
                     icon={Users}
@@ -227,7 +234,8 @@ export function PartnerDetailModal({ isOpen, onClose, partnerId, onMutation, ent
                         <tr className="bg-slate-50/70 border-b border-slate-200/80 text-xs font-semibold text-slate-600">
                           <th className="py-3 px-4 text-left font-semibold text-slate-700">Họ và tên</th>
                           <th className="py-3 px-4 text-left font-semibold text-slate-700">Số điện thoại</th>
-                          <th className="py-3 px-4 text-left font-semibold text-slate-700">{entityPreset === 'customer' ? 'Ngày bắt đầu sử dụng' : entityPreset === 'worker' ? 'Ngày tiếp nhận' : 'Ngày nhập học'}</th>
+                          <th className="py-3 px-4 text-left font-semibold text-slate-700">{legal ? 'Ngày giới thiệu' : entityPreset === 'customer' ? 'Ngày bắt đầu sử dụng' : entityPreset === 'worker' ? 'Ngày tiếp nhận' : 'Ngày nhập học'}</th>
+                          {legal && <th scope="col" className="px-4 py-3 text-right text-on-surface">Giá trị dịch vụ</th>}
                           <th className="py-3 px-4 text-left font-semibold text-slate-700">Trạng thái</th>
                           <th className="py-3 px-4 text-right font-semibold text-slate-700">Hoa hồng tích lũy</th>
                         </tr>
@@ -238,6 +246,7 @@ export function PartnerDetailModal({ isOpen, onClose, partnerId, onMutation, ent
                             <td className="py-3 px-4 font-semibold text-slate-900">{student.fullName}</td>
                             <td className="py-3 px-4 font-normal text-slate-600">{student.phone}</td>
                             <td className="py-3 px-4 font-normal text-slate-600">{formatDisplayDate(student.registrationDate)}</td>
+                            {legal && <td className="px-4 py-3 text-right tabular-nums text-on-surface">{formatVND(String(student.fee))}</td>}
                             <td className="py-3 px-4">{getStatusBadge(student.status)}</td>
                             <td className="py-3 px-4 text-right font-semibold tabular-nums text-[#007EB8]">
                               {formatVND(String(student.commission))}

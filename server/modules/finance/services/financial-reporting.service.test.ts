@@ -1,3 +1,4 @@
+import { CompanyModel } from "../../../model/company.model";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -28,6 +29,11 @@ describe("financial reporting persistence", () => {
   beforeAll(async () => { db = await MongoMemoryServer.create(); await mongoose.connect(db.getUri()); await Promise.all([FinanceDebtModel.init(), FinanceVatInvoiceModel.init(), FinanceVatPeriodModel.init(), FinanceMonthlyPlanModel.init(), NotificationModel.init(), OperatingExpenseModel.init()]); }, 120000);
   afterAll(async () => { await mongoose.disconnect(); await db?.stop(); });
   beforeEach(async () => { await Promise.all(Object.values(mongoose.models).map(model => model.deleteMany({}))); });
+  beforeEach(async () => {
+    await CompanyModel.collection.insertOne({ code: scope.companyCode, name: "Finance test", serviceSubscription: {
+      status: "active", expiresAt: new Date(Date.now() + 86400000), contract: { pricing: { plan: "complete" } }
+    } } as any);
+  });
   it("isolates companies and branches; verifies and deduplicates supplier receipt references", async () => {
     const receiptId = new mongoose.Types.ObjectId();
     await GoodsReceiptModel.collection.insertOne({ _id: receiptId, ...scope, receiptCode: "PN1", supplierId: "s1", supplierName: "Supplier", status: "confirmed", subtotal: 18000000 } as any);

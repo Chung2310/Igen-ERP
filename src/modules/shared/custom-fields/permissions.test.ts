@@ -3,8 +3,8 @@ import { canManageCustomFields } from "./permissions";
 import { createMaxSizeMb, DYNAMIC_FIELD_TYPES, MODULE_KEYS } from "./types";
 
 describe("custom field frontend contracts", () => {
-  it("exposes exactly the six supported module keys", () => {
-    expect(MODULE_KEYS).toEqual(["students", "courses", "batches", "exams", "resources", "partners"]);
+  it("exposes exactly the supported module keys", () => {
+    expect(MODULE_KEYS).toEqual(["students", "courses", "batches", "exams", "resources", "partners", "legal-partners"]);
   });
 
   it("exposes every backend dynamic field type", () => {

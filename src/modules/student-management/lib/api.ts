@@ -11,7 +11,7 @@ export function setBusinessApiScope(scope: BusinessApiScope) {
 export function getBusinessApiScope(): BusinessApiScope { return businessApiScope; }
 
 function resolveBusinessEndpoint(endpoint: string) {
-  if (businessApiScope !== "worker" || endpoint.startsWith("/auth/")) return endpoint;
+  if (/^\/(?:student-management\/(?:custom-fields|standard-fields)\/)?legal-partners(?:[/?]|$)/.test(endpoint) || businessApiScope !== "worker" || endpoint.startsWith("/auth/")) return endpoint;
   let mapped = endpoint;
   if (endpoint.startsWith("/batches")) {
     mapped = endpoint.replace("/batches", "/projects");

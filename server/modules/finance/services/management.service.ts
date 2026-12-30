@@ -1,3 +1,4 @@
+import { legalCommissionRows } from "./financial-reporting.service";
 import { InventoryLedgerEntryModel } from "../../../model/inventory-ledger-entry.model";
 import { resolveReturnCost } from "./cost-resolution";
 import { AssetDepreciationModel } from "../models/asset-depreciation.model";
@@ -55,11 +56,14 @@ export async function financeDebts(scope: FinanceBranchScope) {
     const [receivables, manualPayables, receipts, followups, receiptDebts] = await Promise.all([
         rows(ReceivableModel.find({ ...scope, balance: { $gt: 0 }, status: { $in: ["open", "partially_paid"] } })),
         rows(FinancePayableModel.find(scope)), rows(GoodsReceiptModel.find({ ...scope, status: "confirmed" }).select("receiptCode supplierId supplierName subtotal receivedAt")), rows(FinanceFollowupModel.find(scope)),
-        rows(FinanceDebtModel.find({ ...scope, ...receiptDebtFilter })),
+        rows(FinanceDebtModel.find({ ...scope, $or: [receiptDebtFilter, { legalPartnerId: { $exists: true } }] })),
     ]);
     const receiptById = new Map(receipts.map(r => [String(r._id), r]));
     const manualReceiptIds = new Set(manualPayables.map(p => p.receiptId));
     const payables = [...manualPayables, ...receiptDebts.flatMap(d => {
+        if (d.legalPartnerId) return [{ ...d, supplierId: d.legalPartnerId, supplierName: d.partyName,
+            payableCode: d.reference, receiptCode: "Hoa hồng đối tác pháp luật", originalAmount: d.amount,
+            paidAmount: d.amount - d.balance, dueDate: d.dueOn || "" }];
         const receipt = receiptById.get(d.sourceReceiptId);
         if (!receipt || manualReceiptIds.has(d.sourceReceiptId)) return [];
         return [{ ...d, receiptId: d.sourceReceiptId, receiptCode: receipt.receiptCode,
@@ -68,7 +72,7 @@ export async function financeDebts(scope: FinanceBranchScope) {
             paidAmount: receipt.subtotal - d.balance, dueDate: d.dueOn }];
     })];
     const today = businessDay();
-    const enrich = (r: any, targetType: string) => { const dueDate = typeof r.dueDate === "string" ? r.dueDate : businessDay(r.dueDate); return { ...r, _id: String(r._id), dueDate, aging: agingBand(dueDate, today), daysUntil: daysBetween(today, dueDate), followup: followups.find(f => f.targetType === targetType && f.targetId === String(r._id)) }; };
+    const enrich = (r: any, targetType: string) => { const dueDate = typeof r.dueDate === "string" ? r.dueDate : businessDay(r.dueDate); return { ...r, _id: String(r._id), dueDate, aging: dueDate ? agingBand(dueDate, today) : "not_due", daysUntil: dueDate ? daysBetween(today, dueDate) : Number.MAX_SAFE_INTEGER, followup: followups.find(f => f.targetType === targetType && f.targetId === String(r._id)) }; };
     return { receivables: receivables.map(r => enrich(r, "receivable")), payables: payables.map(r => enrich(r, "payable")), unregisteredReceipts: receipts.filter(r => !payables.some(p => p.receiptId === String(r._id))) };
 }
 export async function financeReport(scope: FinanceBranchScope, query: any) {
@@ -110,6 +114,10 @@ export async function financeReport(scope: FinanceBranchScope, query: any) {
         const overlapEnd = range.to < last ? range.to : last;
         const amount = Math.round(d.amount * (daysBetween(overlapStart, overlapEnd) + 1) / (daysBetween(start, last) + 1));
         expenses.push({ date: overlapEnd, category: "depreciation", expenseClass: "fixed", amount, note: "Khấu hao đã ghi sổ, phân bổ theo ngày trong kỳ", source: "depreciation" });
+    }
+    for (const row of await legalCommissionRows(scope, range.from, range.to)) {
+        expenses.push({ date: row.businessDate, amount: row.amount, expenseClass: "variable", category: "commission",
+            counterparty: row.sourceCode, note: row.sourceCode, source: "legal-partner" });
     }
     const expense = sum(expenses, "amount"), netProfit = grossProfit === null ? null : grossProfit - expense;
     const movements: any[] = vouchers.map(v => ({ ...v, source: "finance" }));
@@ -249,7 +257,7 @@ export async function createTax(scope: FinanceBranchScope, input: any, actor: an
 }
 export async function saveFollowup(scope: FinanceBranchScope, input: any, actor: any) {
     const model: any = input.targetType === "receivable" ? ReceivableModel : FinancePayableModel;
-    if (!await model.exists({ ...scope, _id: input.targetId }) && !(input.targetType === "payable" && await findReceiptDebt(scope, input.targetId)))
+    if (!await model.exists({ ...scope, _id: input.targetId }) && !(input.targetType === "payable" && (await findReceiptDebt(scope, input.targetId) || await FinanceDebtModel.exists({ ...scope, _id: input.targetId, legalPartnerId: { $exists: true } }))))
         fail("Không tìm thấy khoản nợ trong chi nhánh.", 404);
     return FinanceFollowupModel.findOneAndUpdate({ ...scope, targetType: input.targetType, targetId: input.targetId }, { $set: { ...input, updatedBy: actor.id } }, { upsert: true, returnDocument: "after", runValidators: true });
 }

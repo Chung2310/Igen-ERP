@@ -1,3 +1,4 @@
+import { legalPartnerRouter } from "../modules/legal-partner/router";
 import { erpLimitsRouter } from "./erp-limits.router";
 import quotationRouter from "../modules/quotation/router";
 import { healthcareRouter } from "../modules/healthcare/router";
@@ -73,6 +74,7 @@ apiRouter.use("/quotation", requireAuth as any, requireModule("quotation"), quot
 apiRouter.use("/gym", requireAuth as any, requireModule("gym"), gymRouter);
 apiRouter.use("/healthcare", requireAuth as any, requireModule("healthcare"), healthcareRouter);
 apiRouter.use("/architect-assistant", requireAuth as any, requireModule("architect-assistant"), architectAssistantRouter);
+apiRouter.use("/legal-partners", legalPartnerRouter);
 apiRouter.use("/legal-reference", requireAuth as any, requireModule("legal-reference"), legalReferenceRouter);
 
 // Webhooks

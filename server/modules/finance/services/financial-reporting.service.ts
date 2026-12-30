@@ -23,11 +23,22 @@ const id = (value: unknown) => { if (!Types.ObjectId.isValid(String(value))) thr
 const conflict = () => invalid("Dữ liệu đã thay đổi hoặc không tồn tại. Vui lòng tải lại.", 409);
 const inside = (date: string, range: { from: string; to: string }) => date >= range.from && date <= range.to;
 
+export async function legalCommissionRows(scope: FinanceBranchScope, from: string, to: string) {
+  const debts = await FinanceDebtModel.find({ ...scope, legalPartnerId: { $exists: true },
+    "legalAccruals.date": { $gte: from, $lte: to } }).lean();
+  return debts.flatMap(d => (d.legalAccruals || []).filter(a => a.date >= from && a.date <= to && a.amount > 0)
+    .map(a => ({ _id: String(d._id), amount: a.amount, businessDate: a.date, sourceCode: "Hoa hồng pháp luật · " + d.partyName })));
+}
+
 export const financialReportingService = {
   async document(scope: FinanceBranchScope, source: string, sourceId: string) {
-    const models: Record<string, any> = { retail: RetailOrderModel, shipping: RetailOrderModel, cancellation: RetailOrderModel, return: RetailAfterSaleModel, repair: RepairTicketModel, "repair-refund": FinanceCashVoucherModel, inventory: StockLogModel, expense: OperatingExpenseModel, payroll: PayrollRunModel, commission: RetailCommissionLedgerModel, depreciation: AssetDepreciationModel };
+    const models: Record<string, any> = { retail: RetailOrderModel, shipping: RetailOrderModel, cancellation: RetailOrderModel, return: RetailAfterSaleModel, repair: RepairTicketModel, "repair-refund": FinanceCashVoucherModel, inventory: StockLogModel, expense: OperatingExpenseModel, payroll: PayrollRunModel, commission: RetailCommissionLedgerModel, "legal-partner": FinanceDebtModel, depreciation: AssetDepreciationModel };
     const model = Object.hasOwn(models, source) ? models[source] : undefined; if (!model) throw invalid("Nguồn chứng từ không hợp lệ.");
     const row = await model.findOne({ ...scope, _id: id(sourceId) }).lean(); if (!row) throw invalid("Không tìm thấy chứng từ trong chi nhánh.", 404);
+    if (source === "legal-partner") {
+      if (!row.legalPartnerId) throw invalid("Không tìm thấy công nợ đối tác.", 404);
+      return { source, id: sourceId, code: row.reference, status: row.balance ? "Còn nợ" : "Đã trả", description: "Hoa hồng đối tác pháp luật", partyName: row.partyName, date: row.occurredOn, amount: row.amount, items: [] };
+    }
     if (source === "repair-refund") {
       if (row.sourceType !== "repair-refund" || row.status !== "posted" || row.kind !== "payment") throw invalid("Không tìm thấy phiếu chi hoàn sửa chữa.", 404);
       return { source, id: sourceId, code: row.key, status: row.status, description: row.description, partyName: "", date: row.occurredOn, amount: -row.amount, items: [] };
@@ -47,7 +58,7 @@ export const financialReportingService = {
       GoodsReceiptModel.find({ ...scope, status: "confirmed" }).select("receiptCode supplierId supplierName subtotal receivedAt").lean(),
     ]);
     const party = (customerId: string) => { const partner = partners.find(p => p.customerId === customerId); return partner?.roles.includes("dealer") ? "dealer" : partner?.roles.includes("collaborator") ? "collaborator" : "customer"; };
-    const rows: any[] = manual.map(row => ({ ...row, id: String(row._id), source: "manual" }));
+    const rows: any[] = manual.map(row => ({ ...row, id: String(row._id), source: row.legalPartnerId ? "legal-partner" : "manual" }));
     for (const row of receivables) rows.push({ id: String(row._id), source: "receivable", direction: "receivable", partyKind: party(row.customerId), partyName: row.customerName, reference: row.sourceCode || row.receivableCode, amount: row.originalAmount, balance: row.balance, dueOn: row.dueDate ? financeToday(row.dueDate) : undefined });
     const existing = new Set(receivables.map(row => `${row.sourceType}:${row.sourceId}`));
     for (const row of orders) if (!existing.has(`retail_order:${row._id}`)) rows.push({ id: String(row._id), source: "retail", direction: "receivable", partyKind: party(row.customerId || ""), partyName: row.customerName || "Khách hàng", reference: row.orderCode, balance: row.dueAmount, dueOn: row.dueDate ? financeToday(row.dueDate) : undefined });
@@ -81,7 +92,7 @@ export const financialReportingService = {
   async payDebt(scope: FinanceBranchScope, debtId: string, input: any, actor: string) {
     const amount = moneyInput(input.amount), key = text(input.key, "Khóa giao dịch");
     if (amount <= 0 || !Number.isSafeInteger(input.version)) throw invalid("Số tiền hoặc phiên bản không hợp lệ.");
-    const filter = { ...scope, _id: id(debtId) };
+    const filter = { ...scope, _id: id(debtId), legalPartnerId: { $exists: false } };
     const replay = await FinanceDebtModel.findOne({ ...filter, "payments.key": key }).lean();
     if (replay) { if (replay.payments.find(p => p.key === key)?.amount !== amount) throw conflict(); return replay; }
     const paid = await FinanceDebtModel.findOneAndUpdate({ ...filter, version: input.version, balance: { $gte: amount }, "payments.key": { $ne: key } }, { $inc: { balance: -amount, version: 1 }, $push: { payments: { key, amount, at: new Date(), reference: String(input.reference || "").slice(0, 240), actorId: actor } } }, { returnDocument: "after" });
@@ -178,13 +189,15 @@ export const financialReportingService = {
       } catch { warnings.push(`Bảng lương ${run.periodKey}: chưa xác minh được dữ liệu đã chốt, chưa tính chi phí; cần đối soát bảng lương.`); }
     }
     for (const row of depreciation) expenseRows.push({ category: "depreciation", amount: prorata(row.period, row.amount), sourceId: String(row._id), source: "depreciation", reference: `Khấu hao ${row.period}`, date: row.period + "-01" });
+    const legalCommissions = await legalCommissionRows(scope, range.from, range.to);
+    for (const row of legalCommissions) expenseRows.push({ category: "commission", amount: row.amount, sourceId: row._id, source: "legal-partner", reference: row.sourceCode, date: row.businessDate });
     for (const row of commissions) expenseRows.push({ category: "commission", amount: row.amount, sourceId: String(row._id), source: "commission", reference: row.sourceCode || row.reason, date: row.businessDate });
     if (!payrolls.length) warnings.push("Chưa có bảng lương đã chốt trong kỳ. Chi phí lương chỉ gồm khoản được ghi nhận thủ công (nếu có).");
     warnings.push("Lương đã chốt và khấu hao đã ghi sổ được phân bổ theo ngày trong tháng. Thuế TNDN chỉ tính khi có chi phí thuế được ghi nhận.");
     const issues = warnings.filter(w => !w.startsWith("Lương đã chốt và khấu hao"));
     if (!expenseRows.some(e => e.category === "rent")) issues.push("Chưa ghi nhận chi phí mặt bằng trong kỳ; cần xác nhận nếu không phát sinh.");
     const completeness = { status: issues.length ? "incomplete" : "provisional", label: issues.length ? "Chưa đủ dữ liệu để kết luận lợi nhuận" : "Số liệu tạm tính — cần đối soát chứng từ", issues };
-    return { range, completeness, expenseDetails: expenseRows, totals: profitTotals(movements, expenseRows), movements: movements.sort((a, b) => a.date.localeCompare(b.date)), expenses, commissions, lossSales: movements.filter(row => row.source !== "return" && row.source !== "cancellation" && row.source !== "repair-refund" && row.revenue - row.cost < 0), warnings: [...new Set(warnings)] };
+    return { range, completeness, expenseDetails: expenseRows, totals: profitTotals(movements, expenseRows), movements: movements.sort((a, b) => a.date.localeCompare(b.date)), expenses, commissions: [...commissions, ...legalCommissions], lossSales: movements.filter(row => row.source !== "return" && row.source !== "cancellation" && row.source !== "repair-refund" && row.revenue - row.cost < 0), warnings: [...new Set(warnings)] };
   },
   async breakeven(scope: FinanceBranchScope, month: string) {
     const plan = await this.plan(scope, month), report = await this.profit(scope, { period: month });

@@ -13,3 +13,10 @@ describe("partner routes", () => {
     expect(worker?.canAccess?.(user)).toBe(false);
   });
 });
+
+it("separates legal partners from education and document permissions", () => {
+  const route = APP_ROUTES.find(item => item.tab === "ĐỐI TÁC PHÁP LUẬT");
+  for (const permission of ["relationship:manage", "legal-reference:manage", "legal-partner:read", "legal-partner:manage"]) {
+    expect(route?.canAccess?.({ role: "user", permissions: [permission] } as any)).toBe(permission.startsWith("legal-partner:"));
+  }
+});
