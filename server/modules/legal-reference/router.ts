@@ -1,4 +1,5 @@
 import { activityExceptions, exceptionChecklist, prerequisiteSummary, relatedClauses } from "./services/legal-related-clauses";
+import { onlineEvidence } from "./services/legal-online";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
 import { activityQuestion, overviewSubject, research, researchRequest } from "./services/legal-overview";
@@ -126,6 +127,7 @@ type LegalMatch = {
   issueDate?: string;
   researchDates?: string[];
   snapshot?: boolean;
+  online?: boolean;
   score: number; keywordScore: number; embeddingScore: number; text: string; symbol: string; title: string;
   issuingAuthority: string; field?: string; status: string; chapter?: string; article?: string; clause?: string;
   point?: string; effectiveDate?: string; versionNumber: number; sourceUrl: string;
@@ -726,7 +728,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
           }
         }
         return hits;
-      }} : undefined) : undefined;
+      }} : undefined, (phrase,day)=>onlineEvidence(phrase,day,filters)) : undefined;
     const fallbackText = () => selected
       ? "Mình chưa xác nhận được đầy đủ điều kiện về " + selected + ". Bạn định thực hiện việc này trong hoàn cảnh nào?"
       : selection
@@ -764,9 +766,14 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     }
     const evidence = overviewData ? matches : await withAmendments(query, asOf, filters, additional).catch(() => additional);
     let sources = overviewData ? evidence.map((row,i)=>({...row,citation:"["+(i+1)+"]"})) : legalAnswerSources(query, evidence);
+    if(!plan && !sources.length) {
+      report("supplementing");
+      const live=await onlineEvidence(query,asOf.toISOString().slice(0,10),filters).catch(()=>[]);
+      sources=live.map((row,index)=>({...row,citation:"["+(index+1)+"]"}));
+    }
     const scopeNotice = () => {
       const missingTopics = overviewData?.missing.filter(([label])=>label !== "chủ đề được hỏi") ?? [];
-      return overviewData ? "\nPhạm vi tra cứu trong kho hiện có" +
+      return overviewData ? (sources.some(s=>s.online) ? "\nPhạm vi tra cứu trong kho và nguồn chính thức" : "\nPhạm vi tra cứu trong kho hiện có") +
         (plan ? " tại " + plan.dates.map(day=>formatAssistantTemporalValue(day)).join(" và ") : "") +
         ". Chưa thể xác nhận đã có đầy đủ văn bản và sửa đổi tại thời điểm tra cứu." +
         (sources.some(s=>s.status === "partially_effective") ? "\nCó văn bản hết hiệu lực một phần. Chỉ các điều đã được rà soát được dùng để đối chiếu." : "") +
@@ -807,6 +814,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (!analysis && !wantsReferences(query) && topicHints(query)) {
       analysis = {query,topics:[query],tasks:["Trả lời quy tắc chung trước. Nếu có nhiều cách tính, giải thích từng cách cùng giới hạn và ngoại lệ tương ứng."]};
     }
+    if (!analysis && sources.some(s=>s.online)) analysis={query,topics:[query],tasks:["Chỉ giải thích điều khoản trực tiếp trả lời câu hỏi. Kiểm tra đúng phạm vi, đối tượng, điều kiện và ngoại lệ."]};
     const key = verifiedAnswerKey(scope, query, asOf, filters,
       sources.map(source => [source, !!source[pairedEvidence]]), analysis);
     const cached = activity && !selected && overviewData?.firstDecision ? undefined : verifiedAnswer(key);
@@ -926,6 +934,18 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     let searched = false;
     for (let attempt = 0; attempt < 2 && result && review && !review.used.length; attempt++) {
       if (Date.now() - started >= (overviewData ? 55000 : 25000) || (!analysis && scopeExcerpt(query,sources))) break;
+      if (!overviewData && !searched && analysis && !sources.some(row=>row.online || row[pairedEvidence]) &&
+          /căn cứ|ngoại lệ|nguồn|thiếu/i.test(review.retryHint)) {
+        searched=true;
+        report("supplementing");
+        const live=await onlineEvidence(query,asOf.toISOString().slice(0,10),filters).catch(()=>[]);
+        const added=live.filter(row=>!sources.some(s=>s.sourceUrl===row.sourceUrl && s.article===row.article &&
+          s.clause===row.clause && s.point===row.point));
+        if (added.length) {
+          expanded=true;
+          sources=sources.concat(added.map((row,i)=>({...row,citation:"["+(sources.length+i+1)+"]"})));
+        }
+      }
       if (overviewData && !searched && "searches" in review && review.searches?.length) {
         searched = true;
         expanded = await overviewData.extend(review.searches);
@@ -972,6 +992,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         }
       }
       response.locals.legalOutcome = "unverified";
+      if(sources.some(s=>s.online)) return response.json({query,asOf:asOf.toISOString(),sources:[],answer:fallbackText(),customerAnswer:fallbackText()});
       const excerpt = analysis ? undefined : scopeExcerpt(query, sources);
       if (excerpt) {
         const attribution = excerpt.source.snapshot ? "\nBản trích 23/07/2026 · Vietnamese Legal Documents, Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents)." : "";

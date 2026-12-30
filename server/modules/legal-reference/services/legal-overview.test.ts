@@ -53,6 +53,16 @@ describe("legal overview",()=>{
     expect(JSON.parse(String(model.mock.calls[0][0].messages[1].content)).initialQuestion).toContain("Trước khi mở quán cà phê");
   });
 
+  it("supplements an empty local search and assesses official passages before use",async()=>{
+    const online=vi.fn(async()=>[{...sample,issueDate:"2020-01-01",effectiveDate:"2021-01-01",text:"Nội dung bổ sung"}]);
+    model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Hồ sơ",search:"đăng ký kinh doanh",alternative:"thủ tục đăng ký"}]})})
+      .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+    const result=await research("các quy định về việc mở quán cà phê",{...request,dates:["2026-10-08"]},async()=>[],vi.fn(),undefined,online);
+    expect(online).toHaveBeenCalledWith("đăng ký kinh doanh","2026-10-08");
+    expect(result.evidence[0].text).toBe("Nội dung bổ sung");
+    expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("Nội dung bổ sung");
+  });
+
   it("bounds concurrency, checks coverage, merges repeated versions and exposes missing dates", async()=>{
     model.mockResolvedValueOnce({text:JSON.stringify({topics})}).mockResolvedValueOnce({text:'{"keep":[0,1,2],"missing":[0,0,90]}'});
     let active=0,peak=0;

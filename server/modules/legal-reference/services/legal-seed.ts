@@ -371,9 +371,13 @@ export function mergeCatalog(seed: Entry[], updates: Entry[], blocked: Set<strin
   return Array.from(entries.values()).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || a.id.localeCompare(b.id));
 }
 
+// A public index of identifiers only. No offline body is published by this lookup.
+export async function ministryDirectory() {
+  return metadata ??= loadMetadata().catch(error=>{metadata=undefined;throw error;});
+}
 async function buildCatalog() {
   const job = await jobs().findOne({ _id: jobId, status: "completed" });
-  const seed = job ? await (metadata ??= loadMetadata().catch(error => { metadata = undefined; throw error; })) : [];
+  const seed = job ? await ministryDirectory() : [];
   const updates = await LegalDocumentModel.find({ companyCode: /^@APIBOX:/, sourceSystem: "apibox" })
     .select("companyCode sourceDocumentId symbol title issuingAuthority field issueDate effectiveDate sourceUrl status jurisdiction currentVersionId").lean();
   const excluded = await mongoose.connection.db!.collection<{ _id: string; pending: boolean; excluded: boolean }>("legal_daily_queue")
