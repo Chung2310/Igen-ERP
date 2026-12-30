@@ -67,3 +67,28 @@ export function prerequisiteSummary<T extends CurrentPassage>(rule:T,point:T,day
   const ask=measures.length ? " Bạn cho biết thêm về "+measures.slice(0,3).join(", ")+" để đối chiếu được không?" : "";
   return base+"\n\nCó ngoại lệ liên quan đến “"+label+"”, nhưng chỉ biết loại này thì chưa đủ để kết luận "+point.citation+"."+ask;
 }
+
+// Only transform a complete, enumerated exception. Preserve each comparison,
+// conjunction and exclusion. Reject ambiguous alternatives and cross-references.
+export function exceptionChecklist<T extends CurrentPassage>(rule:T,point:T,day:string,focus:string,choice:string) {
+  if(!prerequisiteSummary(rule,point,day,focus)) return;
+  const target=normalizeLegal(choice).match(/^(?:truong hop |dieu kien )?(?:duoc )?mien (?:xin )?(.+)$/)?.[1];
+  const requirement=rule.text.match(/ phải có ([\p{L} ]+?),? trừ các trường hợp sau đây:$/u)?.[1];
+  if(!target || !requirement || target.split(" ").length<2 ||
+     !(" "+normalizeLegal(requirement)+" ").includes(" "+target+" ")) return;
+  const parts=point.text.trim().split(" và không thuộc một trong các ");
+  if(parts.length!==2 || !/[;.]$/.test(parts[1]) || /\b(?:hoac|tru|theo dieu|khoan|diem|nhung|neu|tham chieu|ngoai tru|va phai)\b/.test(normalizeLegal(point.text))) return;
+  const [kind,...list]=parts[1].slice(0,-1).split(": ");
+  if(list.length!==1 || !/^[\p{L} ]{2,35}$/u.test(kind)) return;
+  const exclusions=list[0].split(/;\s*/);
+  if(!exclusions.length || exclusions.some(v=>!/^\p{L}[\p{L} ,]{2,350}$/u.test(v))) return;
+  const [subjects,...limits]=parts[0].split(" có ");
+  const subject=subjects.split(", ").at(-1)!;
+  if(!/^[\p{L} ]{3,80}$/u.test(subject) || !normalizeLegal(subject).endsWith(normalizeLegal(focus)) ||
+     !limits.length || limits.length>4 || limits.some(v=>!/^([\p{L} ]{2,60}) (dưới|trên|từ|không quá|tối đa|tối thiểu) \d+ [\p{L}²³]+(?: [23])?$/u.test(v))) return;
+  const refs=" "+rule.citation+point.citation;
+  const bullet=(value:string)=>"• "+value[0].toLocaleUpperCase("vi")+value.slice(1).replace(/\bm 2\b/g,"m²")+refs+".";
+  return "Với "+subject.toLocaleLowerCase("vi")+", một trường hợp được miễn "+requirement+" là khi đáp ứng đồng thời các điều kiện sau"+refs+".\n\n"+
+    limits.map(bullet).join("\n")+"\n• Không thuộc bất kỳ "+kind+" nào trong danh sách dưới đây"+refs+".\n\n"+
+    exclusions.map(bullet).join("\n")+"\n\nBạn muốn đối chiếu trường hợp cụ thể của mình với các điều kiện này không?";
+}
