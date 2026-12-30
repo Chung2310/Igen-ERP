@@ -19,6 +19,32 @@ const row = { ...original, id:"legacy:1", title:"Kiểm tra", status:"unknown", 
   textHash:"a".repeat(64), chunks:[{text:"Nội dung", embedding:Array(96).fill(0)}] };
 const pack = (...rows: typeof row[]) => gzipSync(rows.map(v=>JSON.stringify(v)+"\n").join(""));
 
+it("reads progress without creating collections or examining compressed page documents", async () => {
+  const db = mongoose.connection.db!;
+  expect(await supplementPlan()).toEqual({complete:[],partial:[],staged:[]});
+  expect(await db.listCollections({name:/^legal_review_/}).toArray()).toHaveLength(0);
+  const pages = db.collection<{_id:string;count:number;added?:number;bytes:Buffer}>("legal_review_pages");
+  const a = hash(Buffer.from("imported")), b = hash(Buffer.from("staged"));
+  await pages.insertMany([
+    {_id:a, count:10, added:7, bytes:Buffer.alloc(1024*1024)},
+    {_id:b, count:0, bytes:Buffer.alloc(1024*1024)},
+  ]);
+  try {
+    await db.command({profile:2});
+    const plan = await supplementPlan();
+    expect(plan.staged.sort()).toEqual([a,b].sort());
+    expect(plan.partial).toEqual([]);
+    const reads = await db.collection("system.profile").find({
+      ns:db.databaseName+".legal_review_pages",op:"query",
+    }).toArray();
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({docsExamined:0,keysExamined:2,nreturned:2});
+  } finally {
+    await db.command({profile:0});
+    await pages.deleteMany({_id:{$in:[a,b]}});
+  }
+});
+
 it("resumes, filters published and repeated records, preserves local identities and never overwrites", async () => {
   const old = mongoose.connection.db!.collection("legal_seed_20260723");
   await old.insertOne(original);
