@@ -1,3 +1,5 @@
+import { isLegalSituation, isSituationQuestion } from "../modules/legal-reference/services/legal-narrative";
+
 import type { AssistantReply, AssistantValue } from "../../src/shared/assistant-workflow";
 import { formatAssistantResultTable } from "../../src/shared/assistant-result-table";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
@@ -7,7 +9,7 @@ const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036
 const legalTopic = /\b(?:phap luat|phap ly|bo luat|luat\s+\S+|nghi dinh|thong tu|van ban quy pham|thu vien phap luat|kho van ban|rag|quy dinh ve|theo luat|dieu\s+\d+|khoan\s+\d+)\b/;
 const legalSubject = /\b(?:nghi phep|thai san|bao hiem xa hoi|bhxh|bao hiem that nghiep|thue\s+(?:vat|gtgt|tncn|tndn|thu nhap|gia tri gia tang)|luong toi thieu|xu phat|boi thuong|cham dut hop dong|thu viec)\b/;
 const knowledgeQuestion = /\b(?:bao nhieu|the nao|duoc khong|co duoc|khi nao|dieu kien|quy dinh|muc phat|thoi han|thoi gian|ty le|quyen loi)\b/;
-const isLegalQuestion = (text: string) => legalTopic.test(text) || (legalSubject.test(text) && knowledgeQuestion.test(text));
+const isLegalQuestion = (text: string) => legalTopic.test(text) || (legalSubject.test(text) && knowledgeQuestion.test(text)) || isLegalSituation(text);
 const mutation = /^(?:(?:hay|giup toi|giup minh|vui long)\s+)*(?:tao|them|sua|cap nhat|xoa|dong bo|tai len|duyet|nhap|xuat|lap)\b/;
 const applicationDate = /\b(?:tai ngay|vao ngay|ngay ap dung|ap dung ngay|tinh den ngay)\s+(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[/-](\d{1,2})[/-](\d{4}))\b/;
 
@@ -17,6 +19,15 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const task = text.replace(/^trong [^,]{1,100},\s*/, '');
   const repositoryStatus = /\b(?:xem|kiem tra|tra cuu|thong ke)\b.{0,50}\b(?:tinh trang|trang thai|suc khoe|so luong)\b.{0,40}\bkho van ban\b/.test(task);
   if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
+  const context: string[] = [];
+  if (lastLink === "/van-ban-phap-luat" && !isLegalQuestion(text) && !/^(?:huy|bo qua|cau hoi khac|xem|liet ke|tim kiem|bao cao)\b/.test(task)) {
+    for (let i = messages.length - 1; i > 0; i -= 2) {
+      const prompt = messages[i];
+      const previous = messages[i - 1];
+      if (prompt.role !== "assistant" || !isSituationQuestion(prompt.content) || previous.role !== "user") break;
+      context.unshift(previous.content, prompt.content.split("\n")[0]);
+    }
+  }
   const dateCorrection = pendingLegalDate && /^ngay\s+\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(text);
   const detail = /^(?:\d+(?:[.,]\d+)? (?:ngay|thang|nam|tuoi|tuan|gio|trieu|ty|met|m2)\b|(?:toi |minh )?(?:da|chua|khong|co)(?: (?:ky|dang ky|dong|nhan|nop|lam|du|tham gia|duoc cap)\b|[.!]?$)|(?:la )?(?:ca nhan|to chuc|doanh nghiep|nguoi lao dong|nguoi su dung lao dong)[.!]?$|o |tai |toi xay |nha (?:toi |co )?\d+ tang|\d+ tang|dien tich |dat (?:o|tho cu)\b)/;
   // A short answer can complete the previous fact pattern. Require the legal
@@ -24,7 +35,7 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const factReply = /^(?:(?:em|minh|toi|nha em|nha toi) )?(?:(?:o|thue|lam|lam viec|dong|tham gia|duoc|da o|da lam|o duoc|o tam|dinh o|moi o|moi lam) )?(?:(?:tam|khoang|hon|gan|duoc) )?\d+(?:[.,]\d+)? (?:ngay|hom|tuan|thang|nam|tieng|gio|tuoi)(?: (?:roi|thoi|a|moi ngay|mot ngay|nay)){0,2}[.!]?$/;
   const continuation = (value: string) => detail.test(value) || factReply.test(value)
     || /^(?:(?:em|minh|toi) )?(?:chua|roi|chua co|co roi|chua lam|chua nop|chua dang ky|da dang ky|khong co|ko co|k co)(?: a)?[.!]?$/.test(value);
-  const followUp = dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"
+  const followUp = context.length > 0 || dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"
     && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
   let prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
@@ -38,12 +49,12 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
     }
     if(history.length) prior=history.join("\n");
   }
-  const query = prior ? `Câu hỏi trước: ${prior}\nCâu hỏi tiếp: ${question}` : question;
+  const query = context.length ? [...context, question].join("\n") : prior ? `Câu hỏi trước: ${prior}\nCâu hỏi tiếp: ${question}` : question;
   // Do not silently truncate the user's question or its legal conditions.
   const values: Record<string, AssistantValue> = { query };
   const priorUserMessages = followUp ? [...messages].reverse().filter(message => message.role === "user") : [];
   const topicIndex = explicitLegalMode && prior ? prior.split("\n").length-1 : priorUserMessages.findIndex(message => explicitLegalMode || isLegalQuestion(normalize(message.content)));
-  const date = (dateCorrection ? "tai " + text : text).match(applicationDate) || (topicIndex >= 0
+  const date = (dateCorrection ? "tai " + text : text).match(applicationDate) || context.slice().reverse().map(value => normalize(value).match(applicationDate)).find(Boolean) || (topicIndex >= 0
     ? priorUserMessages.slice(0, topicIndex + 1).map(message => normalize(message.content).match(applicationDate)).find(Boolean)
     : null);
   if (date) values.asOf = date[1] ? `${date[1]}-${date[2]}-${date[3]}` : `${date[6]}-${date[5].padStart(2, "0")}-${date[4].padStart(2, "0")}`;
