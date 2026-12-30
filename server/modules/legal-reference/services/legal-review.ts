@@ -15,13 +15,26 @@ import { updatePublishedIndex } from "./legal-directory";
 import { identity } from "./legal-supplement";
 import { embedLegalText } from "./legal-reference.service";
 
+const catalogKeys = new WeakMap<object, Set<string>>();
+function existingKeys(rows: Awaited<ReturnType<typeof sharedCatalog>>["rows"]) {
+  let keys = catalogKeys.get(rows);
+  if (!keys) {
+    keys = new Set();
+    for (const r of rows) {
+      keys.add(identity(r));
+      keys.add(r.sourceUrl);
+    }
+    catalogKeys.set(rows, keys);
+  }
+  return keys;
+}
 export class ReviewError extends Error {}
 function requireValue(ok: unknown, message: string): asserts ok {
   if (!ok) throw new ReviewError(message);
 }
 function validId(id: string) {
   requireValue(
-    typeof id === "string" && /^legacy:\d{1,18}$/.test(id),
+    typeof id === "string" && /^(?:legacy|partial):\d{1,18}$/.test(id),
     "Mã văn bản không hợp lệ.",
   );
 }
@@ -37,6 +50,9 @@ function summary(row: ReviewRecord) {
   } = row;
   return {
     id: _id,
+    group: row.group,
+    reason: row.reason,
+    partial: row.partial,
     symbol,
     title,
     issuingAuthority,
@@ -50,11 +66,13 @@ export async function reviewList(
   status: string,
   symbol: string,
   after: string,
+  group = "",
 ) {
   requireValue(
     ["review", "published", "rejected", "withdrawn"].includes(status) &&
       typeof symbol === "string" &&
-      symbol.length <= 200,
+      symbol.length <= 200 &&
+      ["", "partial", "ready", "check", "blocked"].includes(group),
     "Bộ lọc không hợp lệ.",
   );
   if (after) validId(after);
@@ -63,6 +81,11 @@ export async function reviewList(
     .find(
       {
         status: status as Decision,
+        ...(group === "partial"
+          ? { partial: true }
+          : group
+            ? { group: group as ReviewRecord["group"] }
+            : {}),
         ...(after && { _id: { $gt: after } }),
         ...(symbol.trim() && { symbol: symbol.trim() }),
       },
@@ -93,7 +116,7 @@ type Snippet = {
 async function original(row: ReviewRecord): Promise<Snippet[]> {
   const page = await mongoose.connection
     .db!.collection<{ _id: string; bytes: Buffer; added?: number }>(
-      "legal_review_pages",
+      row.partial ? "legal_partial_pages" : "legal_review_pages",
     )
     .findOne(
       { _id: row.page, added: { $exists: true } },
@@ -142,6 +165,7 @@ export async function reviewDetail(id: string) {
   return {
     ...summary(row),
     chunks: await original(row),
+    articles: row.articles,
     sourceUrl: row.sourceUrl,
     field: row.field,
     jurisdiction: row.jurisdiction,
@@ -151,7 +175,7 @@ export async function reviewDetail(id: string) {
   };
 }
 
-function date(value: unknown): value is string {
+export function date(value: unknown): value is string {
   return (
     typeof value === "string" &&
     /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -175,8 +199,7 @@ function official(value: unknown): value is string {
     return false;
   }
 }
-async function stage(row: ReviewRecord) {
-  const parts = await original(row);
+async function stage(row: ReviewRecord, parts: Snippet[]) {
   requireValue(
     parts.length <= 5000 && parts.some((c) => c.text.trim()),
     "Cần kiểm tra lại độ dài và nội dung văn bản trước khi duyệt.",
@@ -207,6 +230,7 @@ export async function decideReview(
   id: string,
   input: Record<string, unknown>,
   actor: string,
+  batch?: { id: string; mode: "verify" | "publish" | "withdraw" },
 ) {
   requireValue(
     typeof actor === "string" && actor && input && input.confirmed === true,
@@ -231,8 +255,28 @@ export async function decideReview(
     "Hãy ghi căn cứ hoặc lý do quyết định.",
   );
   const note = input.note.trim();
-  const fields: Partial<ReviewRecord> = { status };
+  const verifying = batch?.mode === "verify";
+  const fields: Partial<ReviewRecord> = {
+    status: verifying ? "review" : status,
+    batch: batch?.id ?? "",
+    group: "check",
+    reason: "",
+  };
+  if (batch?.mode === "publish")
+    requireValue(
+      row.group === "ready" && row.verifiedBy === input.verifiedBy,
+      "Kết quả đối chiếu đã thay đổi.",
+    );
+  if (batch?.mode === "withdraw")
+    requireValue(
+      row.batch === input.parent,
+      "Văn bản không thuộc lần công bố này.",
+    );
   if (status === "published") {
+    requireValue(
+      row.group !== "blocked",
+      "Cần xử lý nguyên nhân cách ly và phân loại lại.",
+    );
     const { sourceUrl, effectiveDate, expiryDate, jurisdiction, field } = input;
     requireValue(
       official(sourceUrl),
@@ -261,11 +305,8 @@ export async function decideReview(
     const { rows, health } = await sharedCatalog();
     requireValue(
       health.seedDocuments &&
-        !rows.some(
-          (r) =>
-            r.id !== id &&
-            (r.sourceUrl === sourceUrl || identity(r) === row.identity),
-        ),
+        !existingKeys(rows).has(sourceUrl) &&
+        !existingKeys(rows).has(row.identity),
       "Kho gốc chưa sẵn sàng hoặc văn bản đã có trong kho.",
     );
     Object.assign(fields, {
@@ -275,7 +316,36 @@ export async function decideReview(
       jurisdiction,
       field: field.trim(),
     });
-    await stage(row);
+    const parts = await original(row);
+    requireValue(
+      parts.length <= 5000 && parts.every((p) => p.text.trim()),
+      "Có đoạn trống hoặc vượt số đoạn cho phép.",
+    );
+    if (row.partial) {
+      const selected = input.articles;
+      const available = new Set(parts.map((p) => p.article).filter(Boolean));
+      requireValue(
+        Array.isArray(selected) &&
+          selected.length > 0 &&
+          selected.every(
+            (a) => typeof a === "string" && a.trim() && available.has(a),
+          ),
+        "Chọn các điều đã xác minh còn hiệu lực.",
+      );
+      fields.articles = [...new Set<string>(selected)];
+    }
+    if (verifying) {
+      requireValue(
+        !row.partial &&
+          input.symbol === row.symbol &&
+          input.textHash === row.textHash &&
+          input.fullTextVerified === true,
+        "Chỉ nhận bản đối chiếu trùng nội dung và đã xác minh toàn văn.",
+      );
+      fields.verifiedBy = batch.id;
+      fields.group = "ready";
+      fields.checked = note;
+    } else await stage(row, parts);
   }
   // Only this compare-and-set makes staged chunks eligible. Concurrent
   // reviewers cannot overwrite a decision made since opening the detail.
@@ -288,7 +358,7 @@ export async function decideReview(
         history: {
           actor,
           at: new Date(),
-          status,
+          status: fields.status!,
           note,
           sourceUrl: fields.sourceUrl ?? row.sourceUrl,
         },
@@ -297,7 +367,7 @@ export async function decideReview(
     { returnDocument: "after" },
   );
   requireValue(saved, "Văn bản vừa được xử lý. Hãy tải lại danh sách.");
-  if (status === "published" || status === "withdrawn") {
+  if (!batch && (status === "published" || status === "withdrawn")) {
     invalidateCatalog();
     await updatePublishedIndex(id).catch(() =>
       console.warn("[LegalReview] Directory refresh failed", id),

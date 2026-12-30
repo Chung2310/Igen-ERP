@@ -56,7 +56,7 @@ export async function seedStatus() {
   return { available: job.status !== "idle" || !(await uploadPlan()).length, page: job.page, documents: job.documents, chunks: job.chunks + (job.offset || 0), status: job.status };
 }
 
-export async function readSelection(read = readPart) {
+export async function readSelection(read = readPart, bucketName: "current" | "partial" = "current") {
   const raw = await read("manifest.json");
   if (hash(raw) !== digest) throw Error("Manifest");
   const manifest = JSON.parse(raw.toString());
@@ -67,12 +67,12 @@ export async function readSelection(read = readPart) {
   for (let start = 0; start < selected.length;) {
     const end = selected.indexOf(10, start);
     const [id, page, index, bucket] = JSON.parse(selected.toString("utf8", start, end < 0 ? selected.length : end));
-    if (bucket === "current") ids.set(page * 1000 + index, id);
+    if (bucket === bucketName) ids.set(page * 1000 + index, id);
     if (end < 0) break;
     start = end + 1;
     if (++lines % 2000 === 0) await yieldTurn();
   }
-  if (ids.size !== 53204) throw Error("Count");
+  if (ids.size !== (bucketName === "current" ? 53204 : 4967)) throw Error("Count");
   return { ids, manifest };
 }
 
@@ -81,6 +81,13 @@ export async function readSelection(read = readPart) {
 export async function* seedRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
   source: (name: string) => AsyncIterable<Buffer> = slices) {
   yield* streamRows(page, selection, source, "effective");
+}
+
+// Consumers must not persist any rows until the entire shard checksum has passed.
+export async function partialPage(page: number, selection: Awaited<ReturnType<typeof readSelection>>) {
+  const verified: Row[] = [];
+  for await (const row of streamRows(page, selection, slices, "partially_effective")) verified.push(row);
+  return verified;
 }
 
 async function* streamRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
@@ -316,7 +323,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
       rows.push(part);
     }
   }
-  if (!target.ids || target.ids.some(id => id.startsWith("legacy:"))) {
+  if (!target.ids || target.ids.some(id => /^(legacy|partial):/.test(id))) {
     const catalog = await sharedCatalog();
     const allowed = target.ids ? target.ids.filter(id => catalog.approved.has(id)) : [...catalog.approved];
     rows.push(...await publishedMatches(query,day,filters,target,allowed));

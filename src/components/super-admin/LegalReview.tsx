@@ -1,3 +1,4 @@
+import { LegalBulk } from "./LegalBulk";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { superAdminRequest } from "../../services/superAdminRequest";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
@@ -20,6 +21,10 @@ const labels = {
 type Status = keyof typeof labels;
 type Item = {
   id: string;
+  partial?: boolean;
+  reason?: string;
+  group?: string;
+  articles?: string[];
   title: string;
   symbol: string;
   issuingAuthority: string;
@@ -77,6 +82,7 @@ function DecisionForm({
     const values = Object.fromEntries(new FormData(event.currentTarget));
     save({
       ...values,
+      articles: new FormData(event.currentTarget).getAll("article"),
       expiryDate: values.expiryDate || null,
       jurisdiction,
       status: action,
@@ -116,6 +122,28 @@ function DecisionForm({
           <legend className="mb-2 font-medium text-on-surface">
             Đối chiếu văn bản còn hiệu lực
           </legend>
+          {doc.partial && (
+            <fieldset className="sm:col-span-2">
+              <legend>
+                Chỉ chọn các điều đã xác minh còn hiệu lực toàn bộ
+              </legend>
+              <div className="grid max-h-48 grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
+                {[
+                  ...new Set(doc.chunks.map((c) => c.article).filter(Boolean)),
+                ].map((a) => (
+                  <label key={a}>
+                    <input
+                      type="checkbox"
+                      name="article"
+                      value={a}
+                      defaultChecked={doc.articles?.includes(a!)}
+                    />{" "}
+                    {a}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <label className="sm:col-span-2">
             Liên kết văn bản chính thức (.gov.vn, vbpl.vn hoặc quochoi.vn)
             <input
@@ -207,6 +235,7 @@ function DecisionForm({
 }
 
 export function LegalReview() {
+  const [group, setGroup] = useState("");
   const [symbol, setSymbol] = useState("");
   const [status, setStatus] = useState<Status>("review");
   const [items, setItems] = useState<Item[]>();
@@ -248,6 +277,7 @@ export function LegalReview() {
     void run(async () => {
       const params = new URLSearchParams({
         symbol: symbol.trim(),
+        group,
         status,
         after,
       });
@@ -272,8 +302,9 @@ export function LegalReview() {
   }
   return (
     <div className="min-w-0 space-y-3 text-pretty">
+      <LegalBulk input={input} onChange={clear} />
       <form
-        className="grid items-end gap-3 sm:grid-cols-3"
+        className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
           load();
@@ -288,6 +319,25 @@ export function LegalReview() {
             disabled={busy}
             onChange={(value) => {
               setStatus(value as Status);
+              clear();
+            }}
+          />
+        </div>
+        <div>
+          Nhóm rà soát
+          <StyledSelect
+            ariaLabel="Nhóm rà soát"
+            options={[
+              { value: "", label: "Tất cả nhóm" },
+              { value: "partial", label: "Hiệu lực một phần" },
+              { value: "ready", label: "Đủ điều kiện" },
+              { value: "check", label: "Cần xác minh" },
+              { value: "blocked", label: "Cách ly" },
+            ]}
+            value={group}
+            disabled={busy}
+            onChange={(value) => {
+              setGroup(value);
               clear();
             }}
           />
@@ -349,7 +399,8 @@ export function LegalReview() {
                 >
                   <strong>{item.symbol}</strong> · {item.title}
                   <span className="block text-on-surface-variant">
-                    {item.issuingAuthority} · {dateText(item.issueDate)}
+                    {item.issuingAuthority} · {dateText(item.issueDate)}{" "}
+                    {item.reason && " · " + item.reason}
                   </span>
                 </button>
               </li>

@@ -1,3 +1,4 @@
+import { approvedParts } from "./legal-approved";
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -158,7 +159,7 @@ export async function buildEntry(row: Row, parts: Part[], catalog: Catalog) {
     headings.push({ article: p.article, title });
   }
   const ids = new Set(((await researchIndex()).links[row.id] ?? []).map(([id]) => id));
-  if (catalog.versions.has(row.id) || row.id.startsWith("legacy:")) {
+  if (catalog.versions.has(row.id) || catalog.approved?.has(row.id)) {
     const citations = new Set(
       (
         row.title +
@@ -197,10 +198,7 @@ async function loadParts(row: Row, catalog: Catalog): Promise<Part[]> {
   const version = catalog.versions.get(id);
   const projection = { _id: 0, article: 1, clause: 1, point: 1, text: 1 };
   if (!version) {
-    if (id.startsWith("legacy:")) {
-      return mongoose.connection.db!.collection<Part & { id: string; position: number }>("legal_review_chunks")
-        .find({id}, {projection, maxTimeMS: 5000}).sort({position:1}).limit(5001).toArray();
-    }
+    if (/^(legacy|partial):/.test(id)) return approvedParts(id);
     if (id === "139264") return loadReviewed();
     const parts = await mongoose.connection
       .db!.collection<Part & { id: string; _id: string; status: string }>("legal_seed_20260723")

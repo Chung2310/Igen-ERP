@@ -15,6 +15,13 @@ export type ReviewRecord = {
   textHash: string;
   status: Decision;
   revision?: number;
+  group?: "ready" | "check" | "blocked";
+  reason?: string;
+  batch?: string;
+  verifiedBy?: string;
+  articles?: string[];
+  checked?: string;
+  partial?: boolean;
   sourceUrl?: string;
   effectiveDate?: string;
   expiryDate?: string | null;
@@ -47,6 +54,9 @@ export function prepareReview() {
   return (prepared ??= reviewRecords()
     .createIndexes([
       { key: { status: 1, _id: 1 } },
+      { key: { status: 1, group: 1, _id: 1 } },
+      { key: { status: 1, partial: 1, _id: 1 } },
+      { key: { batch: 1, status: 1 } },
       { key: { status: 1, symbol: 1, _id: 1 } },
       {
         key: { identity: 1 },
@@ -85,7 +95,7 @@ function metadata(row: ReviewRecord) {
       effectiveDate: row.effectiveDate,
       expiryDate: row.expiryDate ?? null,
       sourceUrl: row.sourceUrl,
-      status: "effective",
+      status: row.partial ? "partially_effective" : "effective",
     },
   ];
 }
@@ -139,6 +149,9 @@ export async function publishedMatches(
       { projection: { history: 0 } },
     )
     .toArray();
+  const scopes = new Map(
+    rows.map((r) => [r._id, r.partial ? (r.articles ?? []) : undefined]),
+  );
   const live = new Map(
     rows
       .flatMap(metadata)
@@ -147,6 +160,31 @@ export async function publishedMatches(
   );
   return matches.flatMap(({ position, ...chunk }) => {
     const doc = live.get(chunk.id);
-    return doc ? [{ ...chunk, ...doc }] : [];
+    const scope = scopes.get(chunk.id);
+    return doc && (!scope || scope.includes(chunk.article ?? ""))
+      ? [{ ...chunk, ...doc }]
+      : [];
   });
+}
+export async function approvedParts(id: string) {
+  const row = await reviewRecords().findOne({ _id: id, status: "published" });
+  if (!row) return [];
+  return reviewChunks()
+    .find(
+      { id, ...(row.partial && { article: { $in: row.articles ?? [] } }) },
+      {
+        projection: {
+          _id: 0,
+          article: 1,
+          clause: 1,
+          point: 1,
+          text: 1,
+          chapter: 1,
+        },
+        maxTimeMS: 5000,
+      },
+    )
+    .sort({ position: 1 })
+    .limit(5001)
+    .toArray();
 }

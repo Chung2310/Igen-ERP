@@ -1,3 +1,4 @@
+import { startBulk } from "./legal-bulk";
 import { prepareReview } from "./legal-approved";
 import { startSupplementWorker } from "./legal-supplement";
 import { randomUUID } from "node:crypto";
@@ -137,6 +138,7 @@ export function startApiBoxSyncScheduler() {
     void startDirectory().catch(() => console.warn("[LegalDirectory] Recovery unavailable"));
     void prepareReview().catch(() => console.warn("[LegalReview] Cannot prepare review indexes"));
     startSupplementWorker();
+    startBulk();
     void startSeed().catch(() => console.error("[LegalSeed] Recovery unavailable"));
   };
   tick();

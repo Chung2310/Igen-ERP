@@ -1,0 +1,553 @@
+import mongoose from "mongoose";
+import { createHash, randomUUID } from "node:crypto";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  reviewRecords,
+  prepareReview,
+  type ReviewRecord,
+} from "./legal-approved";
+import { date, decideReview, ReviewError } from "./legal-review";
+import { updatePublishedIndex } from "./legal-directory";
+import {
+  invalidateCatalog,
+  partialPage,
+  readSelection,
+  sharedCatalog,
+} from "./legal-seed";
+import { identity } from "./legal-supplement";
+
+type Mode = "scan" | "verify" | "publish" | "withdraw";
+type Item = { id: string; revision: number; [key: string]: unknown };
+type Task = {
+  _id: string;
+  mode: Mode;
+  parent?: string;
+  actor: string;
+  note: string;
+  created: Date;
+  status: "running" | "failed" | "done";
+  total: number;
+  next: number;
+  skipped: number;
+  items: Item[];
+  owner?: string;
+  until?: Date;
+  error?: string;
+  cursor: string;
+  failures: string[];
+};
+const tasks = () =>
+  mongoose.connection.db!.collection<Task>("legal_review_batches");
+function check(value: unknown, msg: string): asserts value {
+  if (!value) throw new ReviewError(msg);
+}
+async function setup() {
+  await prepareReview();
+  await tasks().createIndex(
+    { status: 1 },
+    { unique: true, partialFilterExpression: { status: "running" } },
+  );
+}
+const project = { actor: 0, owner: 0, items: 0, until: 0, note: 0, cursor: 0 };
+export async function bulkStatus() {
+  await prepareReview();
+  const recent = await tasks()
+    .find({}, { projection: project })
+    .sort({ created: -1 })
+    .limit(10)
+    .toArray();
+  const groups = await reviewRecords()
+    .aggregate(
+      [
+        { $match: { status: "review" } },
+        { $group: { _id: "$group", count: { $sum: 1 } } },
+      ],
+      { hint: { status: 1, group: 1, _id: 1 }, maxTimeMS: 8000 },
+    )
+    .toArray();
+  const totals = { ready: 0, check: 0, blocked: 0, pending: 0 };
+  for (const group of groups)
+    totals[(group._id ?? "pending") as keyof typeof totals] += group.count;
+  const partial = await reviewRecords().countDocuments({
+    status: "review",
+    partial: true,
+  });
+  const batches = await reviewRecords()
+    .aggregate(
+      [
+        {
+          $match: {
+            batch: { $gt: "" },
+            status: { $in: ["review", "published"] },
+          },
+        },
+        {
+          $group: {
+            _id: { batch: "$batch", status: "$status", group: "$group" },
+            count: { $sum: 1 },
+          },
+        },
+      ],
+      { hint: { batch: 1, status: 1 }, maxTimeMS: 5000 },
+    )
+    .toArray();
+  const available = batches
+    .filter((b) => b._id.status === "published" || b._id.group === "ready")
+    .map((b) => ({
+      id: b._id.batch,
+      mode: b._id.status === "published" ? "withdraw" : "publish",
+      count: b.count,
+    }));
+  return { totals, partial, recent, available };
+}
+export async function previewBatch(batch: string) {
+  check(/^[a-f0-9-]{36}$/.test(batch), "Mã đợt không hợp lệ.");
+  return reviewRecords()
+    .find(
+      {
+        batch,
+        $or: [{ status: "published" }, { status: "review", group: "ready" }],
+      },
+      {
+        projection: {
+          _id: 0,
+          symbol: 1,
+          title: 1,
+          sourceUrl: 1,
+          effectiveDate: 1,
+        },
+      },
+    )
+    .limit(200)
+    .toArray();
+}
+export async function template(after = "") {
+  check(!after || /^legacy:\d{1,18}$/.test(after), "Vị trí không hợp lệ.");
+  const rows = await reviewRecords()
+    .find(
+      {
+        status: "review",
+        group: "check",
+        _id: { $gt: after, $lt: "partial:" },
+      },
+      { projection: { history: 0 } },
+    )
+    .sort({ _id: 1 })
+    .limit(201)
+    .toArray();
+  return {
+    next: rows.length > 200 ? rows[199]._id : "",
+    items: rows.slice(0, 200).map((r) => ({
+      id: r._id,
+      symbol: r.symbol,
+      title: r.title,
+      issueDate: r.issueDate,
+      issuingAuthority: r.issuingAuthority,
+      textHash: r.textHash,
+      revision: r.revision ?? 0,
+      sourceUrl: "",
+      effectiveDate: "",
+      expiryDate: null,
+      jurisdiction: "",
+      field: "",
+      fullTextVerified: false,
+    })),
+  };
+}
+export async function queueBulk(input: Record<string, unknown>, actor: string) {
+  check(input && typeof actor === "string" && actor, "Thiếu người thực hiện.");
+  await setup();
+  const { parent, mode } = input;
+  if (mode === "resume") {
+    check(typeof parent === "string", "Thiếu mã tác vụ.");
+    const saved = await tasks().updateOne(
+      { _id: parent, status: "failed" },
+      {
+        $set: { status: "running", created: new Date() },
+        $unset: { until: 1, error: 1, owner: 1 },
+      },
+    );
+    check(saved.modifiedCount, "Tác vụ đã thay đổi.");
+    return parent;
+  }
+  check(
+    mode === "scan" ||
+      mode === "verify" ||
+      mode === "publish" ||
+      mode === "withdraw",
+    "Tác vụ không hợp lệ.",
+  );
+  const note = typeof input.note === "string" ? input.note.trim() : "";
+  let items: Item[] = [];
+  if (mode !== "scan")
+    check(
+      input.confirmed === true && note && note.length <= 1000,
+      "Cần xác nhận và ghi căn cứ.",
+    );
+  if (mode === "verify") {
+    check(
+      Array.isArray(input.items) &&
+        input.items.length > 0 &&
+        input.items.length <= 200 &&
+        Buffer.byteLength(JSON.stringify(input.items)) <= 1000000,
+      "Mỗi tệp cần có từ 1 tới 200 văn bản, tối đa 1 MB.",
+    );
+    items = input.items;
+    check(
+      items.every(
+        (i) =>
+          i &&
+          typeof i.id === "string" &&
+          /^legacy:\d{1,18}$/.test(i.id) &&
+          Number.isSafeInteger(i.revision) &&
+          i.fullTextVerified === true,
+      ) && new Set(items.map((i) => i.id)).size === items.length,
+      "Chỉ giữ các dòng đã đối chiếu toàn văn, không trùng mã.",
+    );
+  } else if (mode !== "scan") {
+    check(typeof parent === "string", "Chọn đợt cần xử lý.");
+    const prev = await tasks().findOne({
+      _id: parent,
+      mode: mode === "publish" ? "verify" : "publish",
+    });
+    check(prev && prev.status !== "running", "Đợt chưa sẵn sàng.");
+    const rows = await reviewRecords()
+      .find({
+        batch: parent,
+        ...(mode === "publish"
+          ? { status: "review" as const, group: "ready" as const }
+          : { status: "published" as const }),
+      })
+      .toArray();
+    check(
+      rows.length > 0 && rows.length === input.count && rows.length <= 200,
+      "Số lượng đã thay đổi. Hãy tải lại thống kê.",
+    );
+    items = rows.map((r) => ({ id: r._id, revision: r.revision ?? 0 }));
+  }
+  const id = randomUUID();
+  try {
+    await tasks().insertOne({
+      _id: id,
+      mode,
+      actor,
+      note,
+      created: new Date(),
+      status: "running",
+      next: 0,
+      total: mode === "scan" ? 171 : items.length,
+      items,
+      skipped: 0,
+      cursor: "",
+      failures: [],
+      ...(typeof parent === "string" && { parent }),
+    });
+  } catch (e) {
+    if ((e as { code: number }).code === 11000)
+      throw new ReviewError("Đang có một tác vụ chạy nền.");
+    throw e;
+  }
+  return id;
+}
+
+const sha = (s: string | Buffer) =>
+  createHash("sha256").update(s).digest("hex");
+export async function storePartial(
+  rows: Awaited<ReturnType<typeof partialPage>>,
+) {
+  if (!rows.length) return;
+  const entries = rows.map((row) => {
+    const id = "partial:" + row.id;
+    const chunks = row.chunks.map(
+      ({ text, chapter, article, clause, point }) => ({
+        text,
+        chapter,
+        article,
+        clause,
+        point,
+      }),
+    );
+    const textHash = sha(JSON.stringify(chunks));
+    const data = {
+      ...row,
+      id,
+      chunks,
+      textHash,
+      issueDate: row.issueDate ?? "",
+      issuingAuthority: row.issuingAuthority ?? "",
+    };
+    return data;
+  });
+  const bytes = await promisify(gzip)(
+    entries.map((r) => JSON.stringify(r)).join("\n") + "\n",
+  );
+  const page = sha(bytes);
+  await mongoose.connection
+    .db!.collection<{ _id: string; bytes: Buffer; added: number }>(
+      "legal_partial_pages",
+    )
+    .updateOne(
+      { _id: page },
+      { $setOnInsert: { bytes, added: rows.length } },
+      { upsert: true },
+    );
+  const ops = entries.map((r, i) => {
+    const row: ReviewRecord = {
+      _id: r.id,
+      identity: identity(r) || r.id,
+      page,
+      line: i + 1,
+      symbol: r.symbol,
+      title: r.title,
+      issueDate: r.issueDate,
+      issuingAuthority: r.issuingAuthority,
+      sourceUrl: r.sourceUrl,
+      field: r.field,
+      effectiveDate: r.effectiveDate,
+      expiryDate: r.expiryDate,
+      textHash: r.textHash,
+      partial: true,
+      status: "review",
+      group: "check",
+      reason: "Chỉ công bố các điều đã đối chiếu.",
+    };
+    return {
+      updateOne: {
+        filter: { _id: r.id },
+        update: { $setOnInsert: row },
+        upsert: true,
+      },
+    };
+  });
+  await reviewRecords().bulkWrite(ops);
+}
+async function classify(cursor: string, known: Set<string>) {
+  const records = reviewRecords();
+  const rows = await records
+    .find(
+      { status: "review", _id: { $gt: cursor, $lt: "partial:" } },
+      { projection: { history: 0 } },
+    )
+    .sort({ _id: 1 })
+    .limit(500)
+    .toArray();
+  if (!rows.length) return "";
+  const duplicates = await records
+    .aggregate([
+      {
+        $match: {
+          identity: { $in: rows.map((r) => r.identity) },
+          status: { $in: ["review", "published"] },
+        },
+      },
+      { $group: { _id: "$identity", n: { $sum: 1 } } },
+      { $match: { n: { $gt: 1 } } },
+    ])
+    .toArray();
+  const repeated = new Set(duplicates.map((r) => r._id));
+  const ops = rows
+    .filter((r) => r.group !== "ready")
+    .map((r) => {
+      const reason = known.has(r.identity)
+        ? "Đã có trong kho."
+        : repeated.has(r.identity)
+          ? "Trùng định danh, cần đối chiếu các phiên bản."
+          : !identity(r) || !r.title.trim() || !date(r.issueDate)
+            ? "Thiếu thông tin định danh hợp lệ."
+            : "";
+      const group: ReviewRecord["group"] = reason ? "blocked" : "check";
+      return {
+        updateOne: {
+          filter: {
+            _id: r._id,
+            status: "review" as const,
+            revision: r.revision ?? { $exists: false },
+          },
+          update: {
+            $set: {
+              group,
+              reason: reason || "Cần nguồn chính thức và xác minh hiệu lực.",
+            },
+          },
+        },
+      };
+    });
+  if (ops.length) await records.bulkWrite(ops);
+  return rows.at(-1)!._id;
+}
+
+async function processItem(job: Task, item: Item) {
+  const row = await reviewRecords().findOne({ _id: item.id });
+  if (row?.batch === job._id) return;
+  check(
+    (row && row.revision === item.revision) ||
+      (row && row.revision === undefined && item.revision === 0),
+    "Phiên bản đã thay đổi.",
+  );
+  const { mode, parent } = job;
+  if (mode === "verify" || mode === "publish") {
+    check(
+      row.group === (mode === "verify" ? "check" : "ready") && !row.partial,
+      "Văn bản chưa được phân loại hoặc bị cách ly.",
+    );
+    if (mode === "verify")
+      check(
+        item.issuingAuthority === row.issuingAuthority &&
+          item.issueDate === row.issueDate &&
+          item.title === row.title,
+        "Thông tin văn bản không khớp mẫu.",
+      );
+    const other = await reviewRecords().findOne({
+      identity: row.identity,
+      _id: { $ne: row._id },
+      status: { $in: ["published", "review"] },
+    });
+    check(!other, "Trùng định danh.");
+  }
+  const data =
+    mode === "verify"
+      ? item
+      : {
+          sourceUrl: row.sourceUrl,
+          field: row.field,
+          jurisdiction: row.jurisdiction,
+          effectiveDate: row.effectiveDate,
+          expiryDate: row.expiryDate,
+          verifiedBy: parent,
+        };
+  await decideReview(
+    item.id,
+    {
+      ...data,
+      revision: item.revision,
+      parent,
+      status: mode === "withdraw" ? "withdrawn" : "published",
+      confirmed: true,
+      note: job.note,
+    },
+    job.actor,
+    { id: job._id, mode: mode === "scan" ? "verify" : mode },
+  );
+}
+
+export async function runBulk() {
+  const owner = randomUUID();
+  const lease = () => new Date(Date.now() + 120000);
+  const job = await tasks().findOneAndUpdate(
+    {
+      status: "running",
+      $or: [{ until: { $exists: false } }, { until: { $lt: new Date() } }],
+    },
+    { $set: { owner, until: lease() } },
+    { returnDocument: "after" },
+  );
+  if (!job) return;
+  const lock = { _id: job._id, owner, status: "running" as const };
+  try {
+    const scan = job.mode === "scan";
+    const selection =
+      scan && job.next < 171
+        ? await readSelection(undefined, "partial")
+        : undefined;
+    const known = new Set<string>();
+    if (scan) {
+      const { rows, health } = await sharedCatalog();
+      check(health.seedDocuments, "Kho gốc chưa sẵn sàng.");
+      for (const row of rows) known.add(identity(row));
+      if (!job.next)
+        job.total =
+          171 +
+          Math.ceil(
+            (await reviewRecords().countDocuments({
+              status: "review",
+              _id: { $lt: "partial:" },
+            })) / 500,
+          );
+    }
+    // Refresh once per small group. Replaying an interrupted group is safe:
+    // live status gates reads and the batch ID prevents a second decision.
+    const changes = job.mode === "publish" || job.mode === "withdraw";
+    let from = job.next - (job.next % 10);
+    for (;;) {
+      if (scan) {
+        if (job.next < 171)
+          await storePartial(await partialPage(job.next, selection!));
+        else {
+          const cursor = await classify(job.cursor, known);
+          if (!cursor) break;
+          job.cursor = cursor;
+        }
+      } else {
+        if (job.next >= job.items.length) break;
+        const item = job.items[job.next];
+        try {
+          await processItem(job, item);
+        } catch (e) {
+          if (
+            !(e instanceof ReviewError) &&
+            (e as { code: number }).code !== 11000
+          )
+            throw e;
+          job.skipped++;
+          if (job.failures.length < 10)
+            job.failures.push(
+              item.id +
+                " · " +
+                (e instanceof ReviewError
+                  ? e.message
+                  : "Trùng nguồn hoặc văn bản."),
+            );
+        }
+      }
+      job.next++;
+      if (changes && (job.next % 10 === 0 || job.next === job.total)) {
+        invalidateCatalog();
+        for (const item of job.items.slice(from, job.next))
+          await updatePublishedIndex(item.id);
+        from = job.next;
+      }
+      job.total = Math.max(job.next, job.total);
+      const saved = await tasks().updateOne(lock, {
+        $set: {
+          next: job.next,
+          total: job.total,
+          cursor: job.cursor,
+          skipped: job.skipped,
+          failures: job.failures,
+          until: lease(),
+        },
+      });
+      if (!saved.matchedCount) return;
+      await sleep(150);
+    }
+    await tasks().updateOne(lock, {
+      $set: { status: "done", total: job.next },
+      $unset: { owner: 1, until: 1 },
+    });
+  } catch (e) {
+    invalidateCatalog();
+    console.error("[LegalBulk]", e instanceof Error ? e.name : "Error");
+    await tasks().updateOne(lock, {
+      $set: {
+        status: "failed",
+        error:
+          e instanceof ReviewError
+            ? e.message
+            : "Tác vụ gián đoạn. Kiểm tra kho gốc và kết nối rồi tiếp tục.",
+      },
+      $unset: { owner: 1, until: 1 },
+    });
+  }
+}
+let running = false;
+export function startBulk() {
+  if (running) return;
+  running = true;
+  void runBulk()
+    .catch(() => console.warn("[LegalBulk] Worker unavailable"))
+    .finally(() => {
+      running = false;
+    });
+}
