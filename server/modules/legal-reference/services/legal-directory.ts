@@ -1,3 +1,4 @@
+import { reviewById } from "./legal-snapshot-reviews";
 import { approvedParts } from "./legal-approved";
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
@@ -199,7 +200,7 @@ async function loadParts(row: Row, catalog: Catalog): Promise<Part[]> {
   const projection = { _id: 0, article: 1, clause: 1, point: 1, text: 1 };
   if (!version) {
     if (/^(legacy|partial):/.test(id)) return approvedParts(id);
-    if (id === "139264") return loadReviewed();
+    if (reviewById.has(id)) return loadReviewed(id);
     const parts = await mongoose.connection
       .db!.collection<Part & { id: string; _id: string; status: string }>("legal_seed_20260723")
       .find(

@@ -32,7 +32,11 @@ export function focusQuestion(options:string[]) {
   return "Bạn muốn tìm hiểu kỹ hơn về " + labels.slice(0,-1).join(", ") + " hay " + labels.at(-1) + "?";
 }
 
-export function incompleteConsultation(query:string, options:string[] = []) {
+export function incompleteConsultation(query:string, options:string[] = [], activity=false) {
+  if(activity) {
+    const topics=focusQuestion(options);
+    return "Mình chưa xác minh được đầy đủ các điều kiện áp dụng. " + (topics.startsWith("Bạn muốn tìm hiểu") ? topics : "Bạn đang chuẩn bị thực hiện hay đã bắt đầu rồi?");
+  }
   const text = normalizeLegal(query);
   const limit = /\b(?:moi nhat|diem moi|cap nhat|thay doi|co gi moi)\b/.test(text)
     ? "Mình chưa xác nhận được những thay đổi mới nhất liên quan đến câu hỏi của bạn."
