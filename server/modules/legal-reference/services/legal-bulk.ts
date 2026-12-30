@@ -1,6 +1,7 @@
+import { readFile } from "node:fs/promises";
 import mongoose from "mongoose";
 import { createHash, randomUUID } from "node:crypto";
-import { gzip } from "node:zlib";
+import { gzip, gunzipSync } from "node:zlib";
 import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -19,7 +20,8 @@ import {
 import { identity } from "./legal-supplement";
 
 import { central, SourceUnavailable, verifySource } from "./legal-official";
-type Mode = "official" | "scan" | "verify" | "publish" | "withdraw";
+type Mode =
+  "continuous" | "official" | "scan" | "verify" | "publish" | "withdraw";
 type Item = { id: string; revision: number; [key: string]: unknown };
 type Task = {
   _id: string;
@@ -28,7 +30,16 @@ type Task = {
   actor: string;
   note: string;
   created: Date;
-  status: "running" | "failed" | "done";
+  status: "running" | "failed" | "done" | "paused";
+  page?: string;
+  offset?: number;
+  end?: string;
+  previous?: number;
+  published?: number;
+  retries?: number;
+  retryAt?: Date | null;
+  pause?: boolean;
+  internal?: boolean;
   total: number;
   next: number;
   skipped: number;
@@ -57,10 +68,15 @@ const project = { actor: 0, owner: 0, items: 0, until: 0, note: 0, cursor: 0 };
 export async function bulkStatus() {
   await prepareReview();
   const recent = await tasks()
-    .find({}, { projection: project })
+    .find({ internal: { $ne: true } }, { projection: project })
     .sort({ created: -1 })
     .limit(10)
     .toArray();
+  const paused = await tasks().findOne(
+    { mode: "continuous", status: "paused" },
+    { projection: project },
+  );
+  if (paused && !recent.some((r) => r._id === paused._id)) recent.push(paused);
   const groups = await reviewRecords()
     .aggregate(
       [
@@ -164,13 +180,75 @@ export async function queueBulk(input: Record<string, unknown>, actor: string) {
   check(input && typeof actor === "string" && actor, "Thiếu người thực hiện.");
   await setup();
   const { parent, mode } = input;
+
+  if (mode === "pause") {
+    check(
+      typeof parent === "string" && input.confirmed === true,
+      "Cần xác nhận tạm dừng.",
+    );
+    const lock = {
+      _id: parent,
+      status: "running" as const,
+      mode: "continuous" as const,
+    };
+    const saved = await tasks().updateOne(lock, { $set: { pause: true } });
+    check(saved.matchedCount, "Tác vụ không còn chạy.");
+    await tasks().updateOne(
+      { ...lock, owner: { $exists: false }, pause: true },
+      { $set: { status: "paused" }, $unset: { pause: 1 } },
+    );
+    return parent;
+  }
+  if (mode === "continuous") {
+    check(
+      input.confirmed === true && input.autoPublish === true,
+      "Cần xác nhận rà soát và tự công bố.",
+    );
+    check(
+      !(await tasks().findOne({ mode: "continuous", status: "paused" })),
+      "Hãy tiếp tục lượt rà soát đang tạm dừng.",
+    );
+    const filter = { status: "review" as const, group: "check" as const };
+    const last = await reviewRecords().findOne(filter, {
+      sort: { _id: -1 },
+      projection: { _id: 1 },
+    });
+    check(last, "Không còn hồ sơ cần xác minh.");
+    const total = await reviewRecords().countDocuments({
+      ...filter,
+      _id: { $lte: last._id },
+    });
+    const id = randomUUID();
+    try {
+      await tasks().insertOne({
+        _id: id,
+        mode,
+        actor,
+        note: "Đối chiếu liên tục với VBPL, chỉ công bố sau hai lượt xác minh toàn văn và hiệu lực.",
+        created: new Date(),
+        status: "running",
+        total,
+        next: 0,
+        skipped: 0,
+        items: [],
+        cursor: "",
+        end: last._id,
+        failures: [],
+      });
+    } catch (e) {
+      if ((e as { code: number }).code === 11000)
+        throw new ReviewError("Đang có một tác vụ chạy nền.");
+      throw e;
+    }
+    return id;
+  }
   if (mode === "resume") {
     check(typeof parent === "string", "Thiếu mã tác vụ.");
     const saved = await tasks().updateOne(
-      { _id: parent, status: "failed" },
+      { _id: parent, status: { $in: ["failed", "paused"] } },
       {
         $set: { status: "running", created: new Date() },
-        $unset: { until: 1, error: 1, owner: 1 },
+        $unset: { error: 1, owner: 1, pause: 1 },
       },
     );
     check(saved.modifiedCount, "Tác vụ đã thay đổi.");
@@ -298,7 +376,10 @@ export async function queueBulk(input: Record<string, unknown>, actor: string) {
     check(typeof parent === "string", "Chọn đợt cần xử lý.");
     const prev = await tasks().findOne({
       _id: parent,
-      mode: mode === "publish" ? { $in: ["verify", "official"] } : "publish",
+      mode:
+        mode === "publish"
+          ? { $in: ["verify", "official", "continuous"] }
+          : "publish",
     });
     check(prev && prev.status !== "running", "Đợt chưa sẵn sàng.");
     const rows = await reviewRecords()
@@ -373,9 +454,11 @@ export async function storePartial(
   );
   const page = sha(bytes);
   await mongoose.connection
-    .db!.collection<{ _id: string; bytes: Buffer; added: number }>(
-      "legal_partial_pages",
-    )
+    .db!.collection<{
+      _id: string;
+      bytes: Buffer;
+      added: number;
+    }>("legal_partial_pages")
     .updateOne(
       { _id: page },
       { $setOnInsert: { bytes, added: rows.length } },
@@ -479,6 +562,7 @@ async function processItem(job: Task, item: Item) {
     "Phiên bản đã thay đổi.",
   );
   const { mode, parent } = job;
+  check(mode !== "continuous", "Chọn bước đối chiếu hoặc công bố.");
   let evidence: Awaited<ReturnType<typeof verifySource>> | undefined;
   let sourceCheck: ReviewRecord["sourceCheck"];
   if (
@@ -631,6 +715,202 @@ async function processItem(job: Task, item: Item) {
   return evidence?.outcome;
 }
 
+// Keep a bounded page in Mongo so a restart can replay an in-flight decision
+// even when that decision already removed the row from the review queue.
+async function runContinuous(job: Task, owner: string) {
+  const hints: Record<string, string> = JSON.parse(
+    gunzipSync(
+      await readFile("server/assets/legal/vbpl-hints-20260723.json.gz"),
+    ).toString(),
+  );
+  const lock = { _id: job._id, owner, status: "running" as const };
+  const save = async (fields: Partial<Task>) => {
+    const result = await tasks().updateOne(lock, {
+      $set: { ...fields, until: new Date(Date.now() + 120000) },
+    });
+    return result.matchedCount > 0;
+  };
+  for (;;) {
+    const state = await tasks().findOne(lock, { projection: { pause: 1 } });
+    if (!state) return;
+    if (state.pause) {
+      await tasks().updateOne(lock, {
+        $set: { status: "paused" },
+        $unset: { owner: 1, until: 1, pause: 1 },
+      });
+      return;
+    }
+    if (job.next === (job.offset ?? 0) + job.items.length) {
+      const rows = await reviewRecords()
+        .find(
+          {
+            status: "review",
+            group: "check",
+            _id: { $gt: job.cursor, $lte: job.end! },
+          },
+          { projection: { _id: 1, revision: 1, sourceCheck: 1, partial: 1 } },
+        )
+        .sort({ _id: 1 })
+        .limit(200)
+        .toArray();
+      if (!rows.length) {
+        await tasks().updateOne(lock, {
+          $set: { status: "done", total: job.next, items: [] },
+          $unset: { owner: 1, until: 1 },
+        });
+        return;
+      }
+      job.offset = job.next;
+      job.page = randomUUID();
+      job.items = rows.map((r) => {
+        const officialId = r.sourceCheck?.officialId || hints[r._id];
+        return {
+          id: r._id,
+          revision: r.revision ?? 0,
+          officialId,
+          checked:
+            !!r.sourceCheck && (!officialId || !!r.sourceCheck.officialId),
+        };
+      });
+      if (
+        !(await save({ items: job.items, page: job.page, offset: job.offset }))
+      )
+        return;
+    }
+    const item = job.items[job.next - job.offset!];
+    try {
+      if (item.checked) job.previous = (job.previous ?? 0) + 1;
+      else {
+        const outcome = await processItem({ ...job, mode: "official" }, item);
+        if (outcome === "verified") {
+          const current = await reviewRecords().findOne({ _id: item.id });
+          check(
+            current?.sourceCheck?.batch === job._id &&
+              current.sourceCheck.outcome === "verified",
+            "Kết quả đối chiếu đã thay đổi.",
+          );
+          if (current.status === "review") {
+            check(
+              current.batch === job._id &&
+                current.revision === item.revision + 1,
+              "Phiên bản đã thay đổi.",
+            );
+            // Retain a separate withdrawal handle for each group of at most 200.
+            await tasks().updateOne(
+              { _id: job.page! },
+              {
+                $setOnInsert: {
+                  _id: job.page!,
+                  mode: "publish",
+                  parent: job._id,
+                  actor: job.actor,
+                  note: job.note,
+                  created: new Date(),
+                  status: "done",
+                  internal: true,
+                  items: [],
+                  next: 0,
+                  total: 0,
+                  skipped: 0,
+                  cursor: "",
+                  failures: [],
+                },
+              },
+              { upsert: true },
+            );
+            if (
+              !(await tasks().findOne(
+                { ...lock, pause: { $ne: true } },
+                { projection: { _id: 1 } },
+              ))
+            )
+              continue;
+            await processItem(
+              { ...job, _id: job.page!, parent: job._id, mode: "publish" },
+              { id: item.id, revision: current.revision },
+            );
+          } else
+            check(
+              current.status === "published" && current.batch === job.page,
+              "Trạng thái đã thay đổi.",
+            );
+          invalidateCatalog();
+          await updatePublishedIndex(item.id);
+          job.published = (job.published ?? 0) + 1;
+        }
+        if (outcome && outcome !== "unmatched")
+          job.matched = (job.matched ?? 0) + 1;
+      }
+    } catch (cause) {
+      let e = cause;
+      if (
+        e instanceof SourceUnavailable &&
+        (e.retryMs > 0 || (job.retries ?? 0) < 3)
+      ) {
+        const retries = (job.retries ?? 0) + 1;
+        const delay = Math.max(
+          e.retryMs,
+          Math.min(3600000, 60000 * 2 ** Math.min(6, retries - 1)),
+        );
+        const retryAt = new Date(Date.now() + delay);
+        await tasks().updateOne(lock, {
+          $set: { retries, retryAt, until: retryAt },
+          $unset: { owner: 1 },
+        });
+        await tasks().updateOne(
+          {
+            _id: job._id,
+            status: "running",
+            pause: true,
+            owner: { $exists: false },
+          },
+          { $set: { status: "paused" }, $unset: { pause: 1 } },
+        );
+        return;
+      }
+      if (e instanceof SourceUnavailable) {
+        // Keep the record eligible for the next pass if a single endpoint is unreadable.
+        e = new ReviewError(
+          "Không đọc được nguồn sau 3 lần thử lại. Giữ để rà soát.",
+        );
+      }
+      if (
+        !(e instanceof ReviewError) &&
+        (e as { code?: number }).code !== 11000
+      )
+        throw e;
+      job.skipped++;
+      if (job.failures.length < 10)
+        job.failures.push(
+          item.id +
+            " · " +
+            (e instanceof ReviewError
+              ? e.message
+              : "Trùng nguồn hoặc văn bản."),
+        );
+    }
+    job.next++;
+    job.cursor = item.id;
+    job.retries = 0;
+    if (
+      !(await save({
+        next: job.next,
+        total: Math.max(job.next, job.total),
+        cursor: job.cursor,
+        skipped: job.skipped,
+        failures: job.failures,
+        previous: job.previous ?? 0,
+        matched: job.matched ?? 0,
+        published: job.published ?? 0,
+        retries: 0,
+        retryAt: null,
+      }))
+    )
+      return;
+    if (!item.checked) await sleep(1000);
+  }
+}
+
 export async function runBulk() {
   const owner = randomUUID();
   const lease = () => new Date(Date.now() + 120000);
@@ -645,6 +925,7 @@ export async function runBulk() {
   if (!job) return;
   const lock = { _id: job._id, owner, status: "running" as const };
   try {
+    if (job.mode === "continuous") return await runContinuous(job, owner);
     const scan = job.mode === "scan";
     const selection =
       scan && job.next < 171
