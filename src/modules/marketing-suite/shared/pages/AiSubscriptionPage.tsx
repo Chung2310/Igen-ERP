@@ -1,3 +1,4 @@
+import { HardDrive } from "lucide-react";
 import { useAiBalance } from "../../../../hooks/useAiBalance";
 import { ErpLimitsPanel } from "../../../../components/ErpLimitsPanel";
 import { useEffect, type SVGProps } from "react";
@@ -47,13 +48,13 @@ function CompanyAiSubscription() {
   const admin = userProfile?.role === "admin";
   const extras = admin && view !== "usage";
   useEffect(() => {
-    if (admin && view !== "usage" && view !== "extras") setView("extras");
+    if (admin && view !== "usage" && view !== "extras" && view !== "storage") setView("extras");
     if (!admin && view !== "credits") setView("credits");
   }, [view, setView, admin]);
 
   return (
     <div className="ai-subscription-page flex h-full min-h-0 flex-col bg-surface font-sans" id="company_ai_subscription_page">
-      <ModuleNavigation label="Gói dịch vụ và nạp thêm" activeValue={extras ? "extras" : admin ? "usage" : "credits"}>
+      <ModuleNavigation label="Gói dịch vụ và nạp thêm" activeValue={extras ? view : admin ? "usage" : "credits"}>
         <ModuleNavigationButton
           active={!extras}
           icon={<CurrentPlanFilledIcon />}
@@ -66,14 +67,26 @@ function CompanyAiSubscription() {
         </ModuleNavigationButton>
         {admin && (
           <ModuleNavigationButton
-            active={extras}
+            active={view === "extras"}
             icon={<TopUpFilledIcon />}
             preferProvidedIcon
-            aria-pressed={extras}
+            aria-pressed={view === "extras"}
             aria-controls="erp_topups"
             onClick={() => setView("extras")}
           >
-            Nạp thêm ngoài gói
+            Gói Credit
+          </ModuleNavigationButton>
+        )}
+        {admin && (
+          <ModuleNavigationButton
+            active={view === "storage"}
+            icon={<HardDrive aria-hidden="true" />}
+            preferProvidedIcon
+            aria-pressed={view === "storage"}
+            aria-controls="erp_topups"
+            onClick={() => setView("storage")}
+          >
+            Gói dung lượng
           </ModuleNavigationButton>
         )}
       </ModuleNavigation>
@@ -90,7 +103,7 @@ function CompanyAiSubscription() {
               <p className="text-pretty text-on-surface-variant">Lượt AI dùng chung cho doanh nghiệp. Trợ lý AI và các tác vụ tính theo Credit dùng số dư riêng.</p>
             </section>
           )}
-          {admin && <div id="erp_topups" hidden={!extras}>{extras && <ErpTopUpPage company={userProfile.companyName || userProfile.companyCode || "Doanh nghiệp"} />}</div>}
+          {admin && <div id="erp_topups" hidden={!extras}>{extras && <ErpTopUpPage category={view === "storage" ? "storage" : "credit"} company={userProfile.companyName || userProfile.companyCode || "Doanh nghiệp"} />}</div>}
           <div id="ai_subscription_credits" hidden={extras} className="space-y-5">
             {!extras && admin && <ErpLimitsPanel key={userProfile.subscriptionVersion + "/" + userProfile.subscriptionExpiresAt} />}
             {!admin && <AiCreditPricingPage balance={balance} />}

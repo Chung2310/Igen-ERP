@@ -14,11 +14,11 @@ export function HistoryEmpty({ message = "Chưa có lịch sử", compact = fals
   </div>;
 }
 
-export function HistoryRow({ title, date, detail, disabled, onOpen, children }: {
-  title: string; date: string; detail: string; disabled?: boolean; onOpen: () => void; children?: ReactNode;
+export function HistoryRow({ title, date, detail, disabled, expanded, onOpen, children }: {
+  title: string; date: string; detail: string; disabled?: boolean; expanded?: boolean; onOpen: () => void; children?: ReactNode;
 }) {
   return <li>
-    <button type="button" disabled={disabled} onClick={onOpen}
+    <button type="button" disabled={disabled} aria-expanded={expanded} onClick={onOpen}
       className="block w-full min-w-0 px-1 py-4 text-left hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary disabled:cursor-default">
       <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="min-w-0 break-words text-sm font-semibold text-on-surface">{title}</span>

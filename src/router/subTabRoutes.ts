@@ -102,11 +102,12 @@ export const STUDENT_SUB_TAB_ROUTES: SubTabRouteMap<string> = [
   { slug: "lo-trinh-va-cho-lop", value: "LO_TRINH_CHO_LOP" },
 ];
 
-export const AI_SUBSCRIPTION_SUB_TAB_ROUTES: SubTabRouteMap<"usage" | "plans" | "credits" | "extras"> = [
+export const AI_SUBSCRIPTION_SUB_TAB_ROUTES: SubTabRouteMap<"usage" | "plans" | "credits" | "extras" | "storage"> = [
   { slug: "han-muc", value: "usage" },
   { slug: "goi-nang-cap", value: "plans" },
   { slug: "nap-credit", value: "credits" },
   { slug: "nap-ngoai-goi", value: "extras" },
+  { slug: "goi-dung-luong", value: "storage" },
 ];
 
 const SUB_TAB_ROUTES_BY_TAB: Partial<Record<TabType, SubTabRouteMap<string>>> = {

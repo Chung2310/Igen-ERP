@@ -33,6 +33,16 @@ it("requests the selected Vbee voice for a meeting MP3", async () => {
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ provider: "vbee", voice: "voice-code", text: "Tóm tắt" });
 });
 
+it("requests speech filtering only for meeting uploads", async () => {
+  const fetcher = vi.fn(async (_url: string, _init: RequestInit) => jsonResponse({ status: "completed", text: "Chốt lịch" }));
+  vi.stubGlobal("fetch", fetcher);
+  const file = new File(["audio"], "hop.webm");
+  await assistantService.transcribeStudioAudio(file, "meeting");
+  await assistantService.transcribeStudioAudio(file);
+  expect((fetcher.mock.calls[0][1].body as FormData).get("purpose")).toBe("meeting");
+  expect((fetcher.mock.calls[1][1].body as FormData).has("purpose")).toBe(false);
+});
+
 it("reads a background job result directly", async () => {
   const result = { status: "completed", reply: "Đã xong." } as const;
   const fetcher = vi.fn().mockResolvedValue(jsonResponse({ result }));
