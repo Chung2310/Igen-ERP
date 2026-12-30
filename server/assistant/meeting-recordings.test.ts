@@ -61,6 +61,21 @@ describe("server meeting recovery", () => {
     expect((await meetingStatus(owner, id)).status).toBe("completed");
   });
 
+  it("keeps silent audio available and skips empty segments in mixed meetings", async () => {
+    const { id } = await beginMeeting(owner);
+    await appendMeeting(owner, id, part, 0, Buffer.from("silent"));
+    vi.mocked(transcribeAudioToText).mockResolvedValueOnce("");
+    await updateMeeting(owner, id, "finish", "", "");
+    await processDueMeeting();
+    expect(await meetingStatus(owner, id)).toMatchObject({ status: "failed", error: expect.stringContaining("Không phát hiện lời nói") });
+    expect((await getMeetingAudio(owner, id, part)).toString()).toBe("silent");
+    await appendMeeting(owner, id, later, 0, Buffer.from("Họp sáng mai."), true);
+    vi.mocked(transcribeAudioToText).mockResolvedValueOnce("");
+    await processDueMeeting(new Date(Date.now() + 20000));
+    expect(await meetingStatus(owner, id)).toMatchObject({ status: "completed", transcript: "Họp sáng mai." });
+    expect(transcribeAudioToText).toHaveBeenLastCalledWith(expect.objectContaining({ meeting: true }));
+  });
+
   it("starts minutes on last-tab close even when the last upload and an old heartbeat arrive later", async () => {
     const { id } = await beginMeeting(owner);
     await updateMeeting(owner, id, "leave", "Chốt lịch", "Đã duyệt", 200);
@@ -70,6 +85,20 @@ describe("server meeting recovery", () => {
     expect(await meetingStatus(owner, id)).toMatchObject({
       status: "completed", title: "Chốt lịch", notes: "Đã duyệt", transcript: "Phần cuối", summary: "Biên bản đã tạo",
     });
+  });
+
+  it("continues an idle recording with late audio but never reopens an explicitly finished one", async () => {
+    const { id } = await beginMeeting(owner);
+    await appendMeeting(owner, id, part, 0, Buffer.from("Đầu "));
+    await updateMeeting(owner, id, "heartbeat", "", "", 100);
+    await processDueMeeting(new Date(Date.now() + 120000));
+    expect((await meetingStatus(owner, id)).status).toBe("completed");
+    expect((await updateMeeting(owner, id, "resume", "", "", 99))).toMatchObject({ status: "completed" });
+    expect((await updateMeeting(owner, id, "resume", "", "", 200))).toMatchObject({ status: "recording" });
+    await appendMeeting(owner, id, part, 1, Buffer.from("cuối"));
+    await updateMeeting(owner, id, "finish", "", "", 300);
+    await processDueMeeting();
+    expect(await updateMeeting(owner, id, "resume", "", "", 400)).toMatchObject({ status: "completed", transcript: "Đầu cuối" });
   });
 
   it("discards cancelled audio without invoking the worker", async () => {

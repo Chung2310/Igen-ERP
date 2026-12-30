@@ -35,6 +35,24 @@ describe("OpenRouter-only transcription", () => {
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer shared-key" }) }));
   });
 
+  it.skipIf(!ffmpegAvailable)("skips silent meeting segments before billing or calling OpenRouter", async () => {
+    const original = Buffer.from(input.buffer);
+    await expect(transcribeAudioToText({ ...input, meeting: true })).resolves.toBe("");
+    expect(request).not.toHaveBeenCalled();
+    expect(input.buffer.equals(original)).toBe(true);
+  });
+
+  it.skipIf(!ffmpegAvailable)("checks even MP3 meeting uploads for silence", async () => {
+    const mp3 = await normalizeStudioAudio(input.buffer);
+    const create = vi.spyOn(model("AssistantStudioTranscript"), "create").mockResolvedValue({ _id: "id" } as never);
+    const update = vi.spyOn(model("AssistantStudioTranscript"), "updateOne").mockResolvedValue({} as never);
+    await transcribeStudioAudio({ ...input, meeting: true, buffer: mp3, fileName: "hop.mp3" });
+    await vi.waitFor(() => expect(update).toHaveBeenCalled(), { timeout: 5000 });
+    expect(create).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0][1]).toMatchObject({ $set: { status: "failed", error: expect.stringContaining("Không phát hiện lời nói") } });
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("does not send audio to Vbee after a timeout", async () => {
     request.mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"));
     await expect(transcribeAudioToText(input)).rejects.toThrow("timeout");

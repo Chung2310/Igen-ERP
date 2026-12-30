@@ -74,6 +74,13 @@ export const expensiveApiRateLimiter = redisLimiter({
   skip: isStudioVideoReadRequest,
 });
 
+export const meetingSyncRateLimiter = redisLimiter({
+  prefix: "http:meeting-sync",
+  windowMs: 60_000,
+  limit: 180,
+  message: "Đã đạt giới hạn đồng bộ bản ghi. Vui lòng chờ trước khi thử lại.",
+});
+
 /**
  * Backstop theo IP cho các endpoint xác thực (login, register, change-password): chỉ để chặn spray
  * ồ ạt từ MỘT IP. Đặt rộng (mặc định 300/15ph, chỉnh qua DDOS_AUTH_IP_LIMIT) để văn phòng nhiều
