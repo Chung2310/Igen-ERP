@@ -10,6 +10,8 @@ const quiet = {
   suppressErrorToast: true,
 };
 const labels = {
+  continuous: "Rà soát liên tục",
+  pause: "Tạm dừng",
   scan: "Phân loại",
   official: "Đối chiếu nguồn chính thức",
   verify: "Nhập kết quả đối chiếu",
@@ -21,6 +23,7 @@ type Mode = keyof typeof labels;
 type Choice = {
   mode: Mode;
   parent?: string;
+  autoPublish?: boolean;
   scope?: string;
   lookup?: string;
   count?: number;
@@ -38,7 +41,11 @@ type State = {
   recent: {
     _id: string;
     mode: Mode;
-    status: "running" | "done" | "failed";
+    status: "running" | "done" | "failed" | "paused";
+    published?: number;
+    previous?: number;
+    retryAt?: string;
+    pause?: boolean;
     next: number;
     total: number;
     skipped: number;
@@ -60,6 +67,7 @@ export function LegalBulk({
   onChange: () => void;
 }) {
   const [data, setData] = useState<State>();
+  const [confirmAll, setConfirmAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<Choice>();
@@ -70,7 +78,10 @@ export function LegalBulk({
   const [lookup, setLookup] = useState("");
   const [scope, setScope] = useState("central");
   const file = useRef<HTMLInputElement>(null);
-  const current = data?.recent[0];
+  const current =
+    data?.recent.find((r) => r.status === "running") ??
+    data?.recent.find((r) => r.status === "paused") ??
+    data?.recent[0];
   const active = current?.status === "running";
   async function run(fn: () => Promise<void>) {
     if (busy) return;
@@ -97,10 +108,10 @@ export function LegalBulk({
         void run(async () => {
           await refresh();
         }),
-      8000,
+      current?.mode === "continuous" ? 30000 : 8000,
     );
     return () => clearTimeout(timer);
-  }, [active, busy]);
+  }, [active, busy, current?.mode]);
   async function start(c: Choice) {
     await run(async () => {
       await superAdminRequest(base, {
@@ -113,6 +124,7 @@ export function LegalBulk({
           confirmed: true,
         }),
       });
+      setConfirmAll(false);
       setOpen(false);
       setChoice(undefined);
       setNote("");
@@ -192,15 +204,63 @@ export function LegalBulk({
           >
             Phân loại kho
           </button>
+          <div className="space-y-2">
+            <p className="text-pretty tabular-nums">
+              Rà soát liên tục toàn bộ {format(data.totals.check)} hồ sơ cần xác
+              minh. Có thể đóng trang. Hồ sơ thiếu căn cứ và văn bản chỉ còn
+              hiệu lực một phần sẽ chờ duyệt riêng.
+            </p>
+            {current?.mode === "continuous" && current.status !== "done" ? (
+              <button
+                type="button"
+                className={link}
+                disabled={busy || current.pause}
+                onClick={() =>
+                  void start({
+                    mode: active ? "pause" : "resume",
+                    parent: current._id,
+                  })
+                }
+              >
+                {current.pause
+                  ? "Đang tạm dừng…"
+                  : active
+                    ? "Tạm dừng rà soát"
+                    : "Tiếp tục rà soát"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy || active || !data.totals.check}
+                className={primaryCreateButtonClass}
+                onClick={() => {
+                  setError("");
+                  setConfirmAll(true);
+                }}
+              >
+                Rà soát và tự công bố
+              </button>
+            )}
+            <ConfirmDialog
+              isOpen={confirmAll}
+              title="Rà soát và tự công bố?"
+              description="Kho Hỏi đáp dùng chung sẽ nhận các văn bản khớp toàn văn, cơ quan, ngày và hiệu lực qua hai lần kiểm tra VBPL. Tác vụ chạy đến hết hàng chờ. Bạn có thể tạm dừng hoặc thu hồi theo từng lô."
+              tone="primary"
+              error={error}
+              isSubmitting={busy}
+              onClose={() => setConfirmAll(false)}
+              onConfirm={() => start({ mode: "continuous", autoPublish: true })}
+            />
+          </div>
           <fieldset className="space-y-2" disabled={busy || active}>
             <legend className="font-medium text-on-surface">
               Đối chiếu nguồn chính thức
             </legend>
             <p>
-              Mỗi đợt kiểm tra tối đa 200 văn bản. Cổng Chính phủ giúp tìm nguồn
-              theo số hiệu, ngày và cơ quan. Khi có mã VBPL, hệ thống kiểm tra
-              thêm hiệu lực và nội dung từ Bộ Tư pháp. Superadmin xác nhận riêng
-              trước khi công bố.
+              Chế độ thủ công kiểm tra tối đa 200 văn bản mỗi đợt. Cổng Chính
+              phủ giúp tìm nguồn theo số hiệu, ngày và cơ quan. Khi có mã VBPL,
+              hệ thống kiểm tra thêm hiệu lực và nội dung từ Bộ Tư pháp.
+              Superadmin xác nhận riêng trước khi công bố.
             </p>
             <div className="flex flex-wrap gap-3">
               {[
@@ -252,6 +312,7 @@ export function LegalBulk({
                 {labels[current.mode]} ·{" "}
                 {
                   {
+                    paused: "Đã tạm dừng",
                     running: "Đang chạy",
                     done: "Hoàn tất",
                     failed: "Gián đoạn",
@@ -260,6 +321,23 @@ export function LegalBulk({
                 · {format(current.next)}/{format(current.total)}{" "}
                 {current.mode === "scan" ? "lô" : "văn bản"} · Bỏ qua{" "}
                 {format(current.skipped)}
+                {current.mode === "continuous" && (
+                  <p className="tabular-nums">
+                    Đã công bố {format(current.published ?? 0)} · Đã kiểm tra từ
+                    trước {format(current.previous ?? 0)} · Chờ rà soát riêng{" "}
+                    {format(
+                      Math.max(
+                        0,
+                        current.next -
+                          (current.published ?? 0) -
+                          (current.previous ?? 0),
+                      ),
+                    )}
+                    {active &&
+                      current.retryAt &&
+                      " · Đang chờ nguồn, hệ thống sẽ tự thử lại."}
+                  </p>
+                )}
                 {current.mode === "official" && (
                   <p>
                     Khớp nguồn {format(current.matched ?? 0)} · Đủ điều kiện{" "}
@@ -286,16 +364,18 @@ export function LegalBulk({
           {current?.error && (
             <p role="alert">
               {current.error}{" "}
-              <button
-                type="button"
-                className={link}
-                disabled={busy || active}
-                onClick={() =>
-                  void start({ mode: "resume", parent: current._id })
-                }
-              >
-                Tiếp tục
-              </button>
+              {current.mode !== "continuous" && (
+                <button
+                  type="button"
+                  className={link}
+                  disabled={busy || active}
+                  onClick={() =>
+                    void start({ mode: "resume", parent: current._id })
+                  }
+                >
+                  Tiếp tục
+                </button>
+              )}
             </p>
           )}
           {current && current.failures.length > 0 && (
@@ -486,7 +566,7 @@ export function LegalBulk({
           )}
         </>
       )}
-      {!open && error && (
+      {!open && !confirmAll && error && (
         <p role="alert" className="text-error">
           {error}
         </p>

@@ -8,7 +8,14 @@ import {
 
 const portal = "https://vanban.chinhphu.vn/";
 const ministry = "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/";
-export class SourceUnavailable extends Error {}
+export class SourceUnavailable extends Error {
+  constructor(
+    message: string,
+    readonly retryMs = 0,
+  ) {
+    super(message);
+  }
+}
 const unavailable = () =>
   new SourceUnavailable(
     "Nguồn chính thức chưa phản hồi đúng định dạng. Hãy tiếp tục sau.",
@@ -59,10 +66,16 @@ async function request(url: string, form?: URLSearchParams) {
       });
       if (!res.ok || !res.body) {
         await res.body?.cancel();
-        if (res.status === 429)
+        if (res.status === 429) {
+          const header = res.headers.get("retry-after") || "";
+          const wait = /^\d+$/.test(header)
+            ? Number(header) * 1000
+            : Date.parse(header) - Date.now();
           throw new SourceUnavailable(
             "Nguồn đang giới hạn lượt tra cứu. Hãy tiếp tục sau.",
+            Number.isFinite(wait) ? Math.max(60000, wait) : 60000,
           );
+        }
         if (res.status < 500) throw unavailable();
         throw Error("temporary");
       }
