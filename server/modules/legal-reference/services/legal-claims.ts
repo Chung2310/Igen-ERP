@@ -441,8 +441,8 @@ export async function reviewLegalAnswer<T extends Evidence>(answer: string, sour
   const review = await openrouterChat({
     ...(retry ? { model: ERP_LLM_MODEL } : LEGAL_PRIMARY_CHAT),
     temperature: 0,
-    maxTokens: overview ? 4200 : analysis && sources.length > 8 ? 2600 : 1200,
-    ...(overview ? {lengthRetryMaxTokens: 5600} : {}),
+    maxTokens: overview ? 4200 : analysis ? 2600 : 1200,
+    ...(analysis ? {lengthRetryMaxTokens: overview ? 5600 : 4200} : {}),
     jsonMode: true,
     // The transport shares one deadline across attempts, including backoff.
     maxRetries: overview || (analysis && !retry) ? 2 : 1,

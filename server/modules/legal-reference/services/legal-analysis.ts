@@ -3,6 +3,7 @@ import { normalizeLegal } from "./legal-research";
 
 export type LegalAnalysis = {
   query: string;
+  context?: string;
   topics: string[];
   tasks: string[];
 };

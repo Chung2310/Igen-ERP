@@ -621,7 +621,12 @@ async function researchLookup(phrase: string, day: string, mode: "issued" | "eff
 legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answer"), async (request, response) => {
   try {
     const scope = userScope(request as AuthenticatedRequest);
-    const { query, asOf, filters } = parseSearchInput(request.body || {});
+    const parsed = parseSearchInput(request.body || {});
+    const { filters } = parsed;
+    // Keep the date and field as context without re-running the earlier broad search.
+    const selection = parsed.query.match(/^Câu hỏi trước: ([^\n]+)\nChủ đề đã chọn: ([\p{L}\p{M} ]{3,100})$/u);
+    const query = selection?.[2] ?? parsed.query;
+    let asOf = parsed.asOf;
     if (!query) return response.status(400).json({ status: "error", message: "Nhập nội dung cần tra cứu." });
     if (Number.isNaN(asOf.getTime())) return response.status(400).json({ status: "error", message: "Ngày tra cứu không hợp lệ." });
     const report = stageReporter(request as AuthenticatedRequest);
@@ -632,7 +637,11 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       const { question } = await analyzeLegalSituation(query);
       if (question) return response.json({ query, sources: [], answer: question });
     }
-    const requestPlan = researchRequest(query,asOf);
+    if (selection) {
+      const original = researchRequest(selection[1],asOf);
+      if (original && "dates" in original && original.dates.length === 1) asOf = new Date(original.dates[0]);
+    }
+    const requestPlan = selection ? undefined : researchRequest(query,asOf);
     if (requestPlan && "question" in requestPlan) return response.json({query,answer:requestPlan.question,sources:[]});
     const plan = requestPlan && "dates" in requestPlan ? requestPlan : undefined;
     if (!plan) report("searching");
@@ -654,7 +663,9 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         }
         return hits;
       }} : undefined) : undefined;
-    const fallbackText = () => incompleteConsultation(query, overviewData?.options.length ? overviewData.options : overviewData?.topics);
+    const fallbackText = () => selection
+      ? "Mình chưa đủ căn cứ để trả lời chắc chắn về " + query + ". Bạn có thể kể ngắn gọn tình huống bạn đang gặp không?"
+      : incompleteConsultation(query, overviewData?.options.length ? overviewData.options : overviewData?.topics);
     const matches = overviewData?.evidence ?? await lookupLegalMatches(query, asOf, filters);
     if (matches === null) response.locals.legalOutcome = "ambiguous";
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
@@ -714,7 +725,9 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     };
     const clarificationWithSources = !plan && durationClarification(query, sources);
     if (clarificationWithSources) return sendExcerpts(clarificationWithSources, clarificationWithSources.answer.split("\n")[0]);
-    let analysis = overviewData ? { query, topics: overviewData.topics, tasks: overviewData.tasks, missingEvidence: overviewData.missing, scopeNotice:scopeNote } : await analysisFor(query);
+    let analysis = overviewData ? { query, topics: overviewData.topics, tasks: overviewData.tasks, missingEvidence: overviewData.missing, scopeNotice:scopeNote } : selection ? {
+      query, topics:[query], context:selection[1], tasks:["Người dùng đã chọn chủ đề này. Trả lời ngay những điều cần biết, điều kiện và việc nên làm về chủ đề đã chọn. Không hỏi lại họ muốn tìm hiểu chủ đề nào, không tổng hợp lại câu hỏi trước. Chỉ nói về việc của người dùng. Không dùng các cụm đoạn trích, theo nguồn, tài liệu, dữ liệu hay nhận xét về nguồn. Khi thiếu căn cứ, nói ngắn gọn bạn chưa thể xác nhận điều gì và hỏi một dữ kiện cụ thể."],
+    } : await analysisFor(query);
     const key = verifiedAnswerKey(scope, query, asOf, filters,
       sources.map(source => [source, !!source[pairedEvidence]]), analysis);
     const cached = verifiedAnswer(key);
@@ -723,6 +736,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const generate = (retry?: {draft:string; hint:string}) => {
       const context = legalAnswerContext(sources);
       const [system, input] = legalAnswerMessages(query, context, !!overviewData);
+      if (selection) input.content += "\nBối cảnh để hiểu lĩnh vực, không phải yêu cầu mới: " + JSON.stringify(selection[1]);
       const practical = overviewData && !wantsReferences(query);
       if (practical) {
         system.content = [
@@ -768,6 +782,9 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     let result = cached ? { text:cached.text } : await generate();
     const check = (text:string, retry = false) => {
       report("verifying");
+      if (selection && /\b(?:doan trich|phan trich|trong nguon|theo nguon|nguon hien co|du lieu hien co)\b/.test(normalizeLegal(text))) {
+        return Promise.resolve({used:[],retryHint:"Giải thích trực tiếp cho người hỏi. Không mô tả đoạn trích hay tình trạng dữ liệu. Giữ nguyên điều kiện, ngoại lệ và mã căn cứ cho từng nhận định."});
+      }
       const reviewContext = overviewData && named && plan?.dates.length === 1 && !wantsReferences(query) && analysis
         ? {...analysis, brief:overviewData.brief(),
           readerGoal:"Người hỏi muốn hiểu những việc thường gặp trong lĩnh vực này tại thời điểm hỏi. Cần giải thích bằng lời thường hai đến ba vấn đề thực tế có căn cứ. Không yêu cầu danh sách văn bản, ngày hiệu lực hay so sánh năm trước."}

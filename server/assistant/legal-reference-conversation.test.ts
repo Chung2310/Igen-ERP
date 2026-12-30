@@ -249,3 +249,10 @@ it("recovers the topic and original context when customers ask to see supporting
   expect(choice?.query).toContain("Hợp đồng");
   expect(legalQuestionValues("Cho tôi xem nguồn",[...history,{role:"user",content:"Hợp đồng"},{role:"assistant",content:"Trả lời"}],link,false,true)).toEqual(choice);
 });
+
+it.each(["hợp đồng lao động","Tôi chọn hợp đồng lao động."])("narrows the previous overview when the user selects %s",selection=>{
+  const history=[{role:"user",content:"luật lao động mới nhất 2026"},
+    {role:"assistant",content:"Mình chưa xác nhận được những thay đổi mới nhất liên quan đến câu hỏi của bạn.\n\nBạn muốn tìm hiểu kỹ hơn về ký hợp đồng lao động, tính lương làm thêm hay nghỉ việc và trợ cấp?"}];
+  expect(legalQuestionValues(selection,history,"/van-ban-phap-luat",false,true)?.query)
+    .toBe("Câu hỏi trước: luật lao động mới nhất 2026\nChủ đề đã chọn: hợp đồng lao động");
+});

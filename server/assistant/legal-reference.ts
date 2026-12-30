@@ -39,12 +39,21 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   // conversation and an entire factual phrase, not just a pronoun or number.
   const factReply = /^(?:(?:em|minh|toi|nha em|nha toi) )?(?:(?:o|thue|lam|lam viec|dong|tham gia|duoc|da o|da lam|o duoc|o tam|dinh o|moi o|moi lam) )?(?:(?:tam|khoang|hon|gan|duoc) )?\d+(?:[.,]\d+)? (?:ngay|hom|tuan|thang|nam|tieng|gio|tuoi)(?: (?:roi|thoi|a|moi ngay|mot ngay|nay)){0,2}[.!]?$/;
   const clarification = messages.at(-1);
+  const choice = text.replace(/[.!?]+$/, "").trim().replace(/^(?:toi|minh|em) (?:chon|muon hoi ve|muon biet ve) /,"");
+  const offered = clarification?.content.trim().match(/Bạn muốn tìm hiểu kỹ hơn về ([^?\n]+)\?$/u)?.[1];
   const choseTopic = lastLink === "/van-ban-phap-luat" && clarification?.role === "assistant" &&
-    /Bạn muốn tìm hiểu kỹ hơn về .+\?$/u.test(clarification.content.trim()) &&
-    text.length >= 3 && text.length < 100 && normalize(clarification.content).includes(text.replace(/[.!?]+$/,""));
-  const continuation = (value: string) => choseTopic && value === text || detail.test(value) || factReply.test(value)
+    offered && choice.length >= 3 && choice.length < 100 && /^[a-z ]+$/.test(choice) &&
+    normalize(offered).split(/, | hay /).some(label=>(" "+label+" ").includes(" "+choice+" "));
+  if (choseTopic) {
+    const previous = [...messages].reverse().find(message=>message.role==="user" && !sourceFollowUp(message.content));
+    if (previous) {
+      const selected = question.trim().replace(/[.!?]+$/,"").replace(/^(?:tôi|mình|em|toi|minh) (?:chọn|chon|muốn hỏi về|muon hoi ve|muốn biết về|muon biet ve) /iu,"");
+      return {query:"Câu hỏi trước: "+previous.content+"\nChủ đề đã chọn: "+selected};
+    }
+  }
+  const continuation = (value: string) => detail.test(value) || factReply.test(value)
     || /^(?:(?:em|minh|toi) )?(?:chua|roi|chua co|co roi|chua lam|chua nop|chua dang ky|da dang ky|khong co|ko co|k co)(?: a)?[.!]?$/.test(value);
-  const followUp = choseTopic || context.length > 0 || dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"
+  const followUp = context.length > 0 || dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"
     && /^(?:ban hanh ngay\b|ngay ban hanh\b|ten van ban\b|nguon\s*:\s*https?:\/\/|con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
   if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
   let prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
