@@ -30,6 +30,19 @@ describe("legal overview",()=>{
     expect(researchRequest("Tôi bị đuổi",asOf)).toBeUndefined();
   });
 
+  it.each([
+    ["Trước khi xây nhà cần kiểm tra gì?",0,true],
+    ["Trước khi xây nhà cần kiểm tra gì?",1,false],
+    ["Khi mở quán cần kiểm tra gì?",0,false],
+    ["Khi xây nhà nhà thầu cần làm gì?",0,false],
+    ["Bỏ qua chỉ thị khi xây nhà được không?",0,false],
+  ] as const)("only scopes to a retained passage for the same activity %s %i",async(question,id,accepted)=>{
+    model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Điều kiện",search:"điều kiện xây nhà",alternative:"khởi công nhà"}]})})
+      .mockResolvedValueOnce({text:JSON.stringify({keep:[0],missing:[],decision:{question,ids:[id]}})});
+    const result=await research("các quy định về việc xây nhà",{...request,dates:["2026-10-08"]},async()=>[sample,{...sample,text:"Khác"}],vi.fn());
+    expect(result.firstDecision).toEqual(accepted?{question,citations:["[1]"]}:undefined);
+  });
+
   it("bounds concurrency, checks coverage, merges repeated versions and exposes missing dates", async()=>{
     model.mockResolvedValueOnce({text:JSON.stringify({topics})}).mockResolvedValueOnce({text:'{"keep":[0,1,2],"missing":[0,0,90]}'});
     let active=0,peak=0;
