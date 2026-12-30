@@ -35,7 +35,7 @@ export type TopUpReceipt = {
   kind: TopUpLedgerKind;
   quantity: number;
   amount: number;
-  status: "pending" | "paid" | "failed" | "cancelled";
+  status: "pending" | "paid" | "granted" | "failed" | "cancelled";
   createdAt: string;
   expiresAt?: string;
   remaining: number;

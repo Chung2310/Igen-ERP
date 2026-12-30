@@ -49,7 +49,9 @@ it.each(["basic", "advanced", "complete"])("gates sales routes independently of 
 
 it("does not run previously configured intake after a downgrade", async () => {
   const sub = company("advanced");
-  const profiles = vi.spyOn(LeadIntakeProfileModel, "exists").mockResolvedValue({ _id: "x" } as any);
+  const profiles = vi.spyOn(LeadIntakeProfileModel, "find").mockReturnValue({ sort: () => ({ lean: async () => [
+    { _id: "x", version: 1, fields: [{ key: "phone", label: "Điện thoại", question: "Số liên hệ?" }] },
+  ] }) } as never);
   expect((await chatOrderFlowRegistry.resolveForCompanyPage("A", "p"))?.key).toBe("page-intake");
   sub.contract.pricing.plan = "basic";
   expect(await chatOrderFlowRegistry.resolveForCompanyPage("A", "p")).toBeUndefined();

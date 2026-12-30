@@ -1,3 +1,4 @@
+import { messengerDepositPercent, summaryHasTotal } from "./chat-deposit-policy";
 import { createHash, randomUUID } from "node:crypto";
 import { FBConversationModel, FBMessageModel } from "../model/fb-messenger.model.ts";
 import { MessengerOrderModel } from "../model/messenger-order.model.ts";
@@ -327,32 +328,35 @@ export const messengerOrderService = {
   syncConfirmedDepositOrder: syncOrder,
   isConfirmationMessage: hasExplicitConfirmation,
 
-  async captureConfirmedOrder(pageId: string, conversationId: string, sourceMessageId: string, latestText: string, actionPayload = "") {
-    if (!hasExplicitConfirmation(latestText, actionPayload)) return null;
+  async captureConfirmedOrder(pageId: string, conversationId: string, sourceMessageId: string, latestText: string, actionPayload = "", lead?: { companyCode: string; summary: string }) {
+    if (!lead && !hasExplicitConfirmation(latestText, actionPayload)) return null;
     console.log(`[Messenger Order] Bắt đầu xử lý xác nhận: pageId=${pageId}, conversationId=${conversationId}, messageId=${sourceMessageId}`);
     const integration = await SocialIntegrationModel.findOne({
       platform: "Facebook",
       username: pageId,
       isConnected: true,
-      "orderSheetConfig.enabled": true,
+      ...(lead ? { companyCode: lead.companyCode } : { "orderSheetConfig.enabled": true }),
     }).lean();
-    if (!integration?.orderSheetConfig) {
-      console.warn(`[Messenger Order] Bỏ qua vì chưa bật cấu hình Google Sheets: pageId=${pageId}`);
-      return null;
-    }
-    if (!await hasAdvancedFeatures(integration.companyCode)) return null;
+    if (!integration || !await hasAdvancedFeatures(integration.companyCode)) return null;
+    const company = await CompanyModel.findOne({ code: integration.companyCode })
+      .select("sepayConfig telegramOrderConfig.enabled telegramOrderConfig.notifyNewOrder").lean();
+    const configuredDepositPercent = messengerDepositPercent(company?.sepayConfig);
+    const notify = company?.telegramOrderConfig?.enabled && company.telegramOrderConfig.notifyNewOrder !== false;
+    if (!integration.orderSheetConfig?.enabled && !notify && !configuredDepositPercent) return null;
     if (await isPendingTelecomConfirmation({ companyCode: integration.companyCode, pageId, conversationId }, latestText)) return null;
 
-    const existing = await MessengerOrderModel.findOne({ sourceMessageId });
+    const existing = await MessengerOrderModel.findOne({ sourceMessageId, companyCode: integration.companyCode, pageId, conversationId });
     if (existing) {
       if (existing.status === "confirmed" || existing.status === "failed") await syncOrder(existing.orderId);
       void companyTelegramOrderService.notifyMessengerOrder(existing.orderId);
       return existing;
     }
 
-    const conversation = await FBConversationModel.findById(conversationId).lean();
+    const conversation = await FBConversationModel.findOne({ _id: conversationId, pageId }).lean();
     if (!conversation) return null;
     const messages = await FBMessageModel.find({ conversationId }).sort({ timestamp: -1 }).limit(24).lean();
+    if (lead && (messages[0]?.messageId !== sourceMessageId || messages[1]?.direction !== "outbound"
+      || messages[1]?.text?.trim() !== lead.summary.trim())) return null;
     messages.reverse();
     const orderMessages = selectCurrentOrderContext(messages);
     const transcript = [`TEN FACEBOOK: ${conversation.senderName || ""}`, ...orderMessages.map((message) => `${message.direction === "inbound" ? "KHACH" : "SHOP"}: ${message.text || "[dinh kem]"}`)].join("\n").slice(-14000);
@@ -363,17 +367,20 @@ export const messengerOrderService = {
     }
 
     const clean = cleanExtractedOrder(extracted);
+    if (lead) {
+      const total = clean.totalAmount;
+      const lineTotal = clean.items.reduce((sum, item) => sum + (item.lineTotal || 0), 0);
+      if (clean.missingFields.length || !total || !Number.isSafeInteger(total) || total <= 0
+        || !clean.items.every(item => item.lineTotal && (!item.unitPrice || item.unitPrice * item.quantity === item.lineTotal))
+        || total !== lineTotal + (clean.shippingFee || 0) - (clean.discountAmount || 0)
+        || !summaryHasTotal(lead.summary, total)) return null;
+    }
     const confirmed = clean.missingFields.length === 0;
-    const company = await CompanyModel.findOne({ code: integration.companyCode }).lean();
-    const companyDepositEnabled = company?.sepayConfig?.enabled === true && company.sepayConfig.depositEnabled === true;
-    const configuredDepositPercent = Math.min(100, Math.max(1, Number(
-      company?.sepayConfig?.depositPercent || 30,
-    )));
-    const depositRequired = confirmed && companyDepositEnabled;
+    const depositRequired = confirmed && configuredDepositPercent > 0;
     const fingerprint = createHash("sha256")
       .update(JSON.stringify({ conversationId, ...clean }))
       .digest("hex");
-    const duplicateOrder = await MessengerOrderModel.findOne({ fingerprint });
+    const duplicateOrder = await MessengerOrderModel.findOne({ fingerprint, companyCode: integration.companyCode, pageId, conversationId });
     if (duplicateOrder) return duplicateOrder;
     const orderId = randomUUID();
     let paymentCode = "";
@@ -409,7 +416,7 @@ export const messengerOrderService = {
       });
     } catch (error: unknown) {
       const duplicate = error as { code?: number };
-      if (duplicate?.code === 11000) return MessengerOrderModel.findOne({ $or: [{ sourceMessageId }, { fingerprint }] });
+      if (duplicate?.code === 11000) return MessengerOrderModel.findOne({ companyCode: integration.companyCode, pageId, conversationId, $or: [{ sourceMessageId }, { fingerprint }] });
       throw error;
     }
 

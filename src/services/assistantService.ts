@@ -239,7 +239,7 @@ export const assistantService = {
     }
     return { provider: "openrouter", voices: [...assistantSpeechVoiceProfiles] };
   },
-  speech: async (text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls): Promise<Blob> => {
+  speech: async (text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls, provider?: "vbee"): Promise<Blob> => {
     const token = localStorage.getItem("accessToken");
     let response: Response;
     try {
@@ -247,7 +247,7 @@ export const assistantService = {
         method: "POST",
         signal,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ text, ...(voice ? { voice } : {}), ...(controls ? { controls } : {}) }),
+        body: JSON.stringify({ text, provider, ...(voice ? { voice } : {}), ...(controls ? { controls } : {}) }),
       });
     } catch (error) {
       if (signal?.aborted) throw error;

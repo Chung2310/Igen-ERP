@@ -13,13 +13,12 @@ const formatCreditLabel = (value: number) => `${new Intl.NumberFormat("en-US", {
 const formatVnd = (value: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value);
 const formatVietnamDate = (value: string) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
-export default function AiCreditPricingPage() {
+export default function AiCreditPricingPage({ balance }: { balance: AiCreditBalance | null | undefined }) {
   const [period, setPeriod] = useState<BillingPeriod>("month");
   const [page, setPage] = useState(0);
   const [selectedCredits, setSelectedCredits] = useState<number | null>(null);
   const [packages, setPackages] = useState<AiCreditPackage[]>([]);
   const [catalogError, setCatalogError] = useState("");
-  const [balance, setBalance] = useState<AiCreditBalance | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentOrder, setPaymentOrder] = useState<AiCreditPurchaseOrder | null>(null);
   const [submittingCredits, setSubmittingCredits] = useState<number | null>(null);
@@ -38,21 +37,6 @@ export default function AiCreditPricingPage() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const refreshBalance = () => {
-      void aiCreditService.getBalance().then((value) => { if (active) setBalance(value); }).catch(() => { if (active) setBalance(null); });
-    };
-    refreshBalance();
-    const intervalId = window.setInterval(refreshBalance, 30_000);
-    window.addEventListener("focus", refreshBalance);
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", refreshBalance);
-    };
-  }, []);
-
-  useEffect(() => {
     if (!paymentOrder || paymentOrder.status !== "pending") return;
     let active = true;
     let pending = false;
@@ -63,7 +47,7 @@ export default function AiCreditPricingPage() {
         const current = await aiCreditService.getOrder(paymentOrder.id);
         if (active) {
           setPaymentOrder((previous) => previous?.id === current.id ? { ...previous, ...current, qrUrl: previous.qrUrl } : previous);
-          if (current.status === "paid") void aiCreditService.getBalance().then(setBalance).catch(() => undefined);
+          if (current.status === "paid") window.dispatchEvent(new Event("ai-wallet:paid"));
         }
       } catch {
         // Keep the QR visible; manual refresh and the next poll can recover.
@@ -100,9 +84,9 @@ export default function AiCreditPricingPage() {
         <h2 id="ai_credit_pricing_title" className="text-balance text-2xl font-semibold text-primary">Gói AI</h2>
       </header>
 
-      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm" aria-busy={!balance}>
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm" aria-busy={balance === undefined}>
         <span className="font-medium text-on-surface">Số dư Credit AI:</span>
-        <span className="font-semibold tabular-nums text-primary">{balance ? formatNumber(balance.credits) : "Đang tải…"}</span>
+        <span className="font-semibold tabular-nums text-primary">{balance ? formatNumber(balance.credits) : balance === null ? "Chưa tải được" : "Đang tải…"}</span>
         {balance?.nextExpiryAt && <span className="text-on-surface-variant">Gói gần hết hạn: {formatVietnamDate(balance.nextExpiryAt)}</span>}
       </div>
 

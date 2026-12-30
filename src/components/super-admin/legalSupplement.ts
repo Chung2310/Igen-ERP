@@ -122,14 +122,18 @@ async function transfer<T>(url: string, signal: AbortSignal, step: string, ensur
       signal.throwIfAborted();
       const {status, correlationId} = (error ?? {}) as {status?: number; correlationId?: string};
       const timeout = controller.signal.aborted;
-      const retry = timeout || error instanceof RefreshInterrupted || error instanceof TypeError || (status && [408, 502, 503, 504].includes(status));
-      if (!retry || attempt >= 2) {
+      // A gateway may lose the response even after MongoDB saved the part.
+      // Replay only this idempotent request, with the same URL and bytes.
+      const gateway = status !== undefined && [502, 503, 504, 520, 521, 522, 523, 524].includes(status);
+      const retry = gateway || timeout || error instanceof RefreshInterrupted || error instanceof TypeError || status === 408;
+      if (!retry || attempt >= (gateway ? 5 : 2)) {
         const reason = timeout ? "Máy chủ không phản hồi trong 60 giây."
           : error instanceof RefreshInterrupted ? "Chưa làm mới được phiên. Hãy tiếp tục tải với cùng tệp."
           : status === 401 ? "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại và chọn cùng tệp để tiếp tục."
           : status === 403 ? "Tài khoản không có quyền nhập bổ sung."
           : status === 429 ? "Đã đạt giới hạn yêu cầu. Hãy đợi rồi tiếp tục với cùng tệp."
           : status === 413 ? "Máy chủ từ chối kích thước phần tải."
+          : gateway ? "Máy chủ chưa xác nhận sau nhiều lần thử. Hãy bấm Tiếp tục tải để kiểm tra các phần đã lưu."
           : error instanceof TypeError ? "Không kết nối được với máy chủ. Kiểm tra mạng rồi tiếp tục tải."
           : error instanceof Error ? error.message : "Không nhận được phản hồi hợp lệ.";
         const code = status ? " (HTTP " + status + ")" : "";
@@ -140,7 +144,7 @@ async function transfer<T>(url: string, signal: AbortSignal, step: string, ensur
       clearTimeout(timer);
       signal.removeEventListener("abort", cancel);
     }
-    await pause(2000 * (attempt + 1), signal);
+    await pause(2000 * 2 ** attempt, signal);
   }
 }
 

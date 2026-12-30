@@ -1,3 +1,4 @@
+import { publishedEntries, publishedMatches } from "./legal-approved";
 import { verifiedAuthority } from "./legal-authority";
 import { eligible, naturalRelevance } from "./legal-natural";
 import { readFile } from "node:fs/promises";
@@ -45,7 +46,7 @@ type Row = {
   issueDate?: string; effectiveDate: string; expiryDate: string | null; sourceUrl: string; status: string;
   chunks: { article?: string; clause?: string; chapter?: string; point?: string; text: string; embedding: number[] }[];
 };
-type Part = Omit<Row, "chunks" | "scope"> & Omit<Row["chunks"][number], "embedding"> &
+export type Part = Omit<Row, "chunks" | "scope"> & Omit<Row["chunks"][number], "embedding"> &
   { _id: string; jurisdiction: string; vector: Buffer };
 const jobs = () => mongoose.connection.db!.collection<Job>("legal_seed_jobs");
 const parts = () => mongoose.connection.db!.collection<Part>("legal_seed_20260723");
@@ -55,7 +56,7 @@ export async function seedStatus() {
   return { available: job.status !== "idle" || !(await uploadPlan()).length, page: job.page, documents: job.documents, chunks: job.chunks + (job.offset || 0), status: job.status };
 }
 
-export async function readSelection(read = readPart) {
+export async function readSelection(read = readPart, bucketName: "current" | "partial" = "current") {
   const raw = await read("manifest.json");
   if (hash(raw) !== digest) throw Error("Manifest");
   const manifest = JSON.parse(raw.toString());
@@ -66,12 +67,12 @@ export async function readSelection(read = readPart) {
   for (let start = 0; start < selected.length;) {
     const end = selected.indexOf(10, start);
     const [id, page, index, bucket] = JSON.parse(selected.toString("utf8", start, end < 0 ? selected.length : end));
-    if (bucket === "current") ids.set(page * 1000 + index, id);
+    if (bucket === bucketName) ids.set(page * 1000 + index, id);
     if (end < 0) break;
     start = end + 1;
     if (++lines % 2000 === 0) await yieldTurn();
   }
-  if (ids.size !== 53204) throw Error("Count");
+  if (ids.size !== (bucketName === "current" ? 53204 : 4967)) throw Error("Count");
   return { ids, manifest };
 }
 
@@ -80,6 +81,13 @@ export async function readSelection(read = readPart) {
 export async function* seedRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
   source: (name: string) => AsyncIterable<Buffer> = slices) {
   yield* streamRows(page, selection, source, "effective");
+}
+
+// Consumers must not persist any rows until the entire shard checksum has passed.
+export async function partialPage(page: number, selection: Awaited<ReturnType<typeof readSelection>>) {
+  const verified: Row[] = [];
+  for await (const row of streamRows(page, selection, slices, "partially_effective")) verified.push(row);
+  return verified;
 }
 
 async function* streamRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
@@ -315,6 +323,11 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
       rows.push(part);
     }
   }
+  if (!target.ids || target.ids.some(id => /^(legacy|partial):/.test(id))) {
+    const catalog = await sharedCatalog();
+    const allowed = target.ids ? target.ids.filter(id => catalog.approved.has(id)) : [...catalog.approved];
+    rows.push(...await publishedMatches(query,day,filters,target,allowed));
+  }
   if (!rows.length) return [];
   const ids = [...new Set(rows.map(r => r.id))];
   const newer = await LegalDocumentModel.find({ companyCode: { $in: ids.map(id => "@APIBOX:" + id) }, sourceSystem: "apibox", sourceDocumentId: { $in: ids } }).select("sourceDocumentId").lean();
@@ -383,10 +396,12 @@ async function buildCatalog() {
     const { id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction } = supplement[0];
     published.unshift({ id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction });
   }
-  const rows = mergeCatalog(seed, published, blocked);
+  const reviewed = job ? await publishedEntries() : [];
+  const approved = new Set(reviewed.map(row => row.id));
+  const rows = mergeCatalog(seed, published.concat(reviewed), blocked);
   const versions = new Map(updates.filter(r => r.sourceDocumentId && r.companyCode === "@APIBOX:" + r.sourceDocumentId && r.currentVersionId)
     .map(r => [r.sourceDocumentId!, String(r.currentVersionId)]));
-  return { rows, versions, health: { documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
+  return { rows, versions, approved, health: { approvedDocuments: approved.size, documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
 }
 
 let cache: ReturnType<typeof buildCatalog> | undefined;

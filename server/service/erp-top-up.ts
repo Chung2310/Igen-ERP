@@ -1,3 +1,4 @@
+import { CompanyModel } from "../model/company.model";
 import { randomInt } from "node:crypto";
 import { type ClientSession, type Types } from "mongoose";
 import { monthAt } from "../../src/shared/erpLimits";
@@ -78,13 +79,33 @@ export async function recordTopUp(data: { orderCode: number; amount: number; cod
   return true;
 }
 
+export async function grantCompanyCredits(input: {
+  companyCode: string; actorId: string; requestId: string; quantity: number; months: number;
+}, session: ClientSession) {
+  const companyCode = input.companyCode.trim().toUpperCase();
+  const { actorId, requestId, quantity, months } = input;
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10_000 * months || ![1, 12].includes(months)) {
+    throw Object.assign(new Error("Số Credit hoặc kỳ hạn không hợp lệ."), { statusCode: 400 });
+  }
+  if (!await CompanyModel.exists({ code: companyCode }).session(session)) {
+    throw Object.assign(new Error("Không tìm thấy doanh nghiệp."), { statusCode: 404 });
+  }
+  const expiresAt = new Date(Date.now() + (months === 12 ? 365 : 30) * 86400000);
+  const [lot] = await ErpTopUp.create([{
+    companyCode, actorId, requestId, quantity, months, remaining: quantity, expiresAt,
+    kind: "credit", status: "granted", amount: 0, unitPrice: 0,
+    orderCode: randomInt(100_000_000, 1_000_000_000),
+  }], { session });
+  return { companyCode, quantity, expiresAt, orderCode: lot.orderCode };
+}
+
 export async function topUpBalance(companyCode: string, session?: ClientSession) {
   const balance: Record<TopUpLedgerKind, number> & { videoGiftExpiresAt: Date | null } = {
     assistant: 0, credit: 0, storage: 0, "video-gift": 0, videoGiftExpiresAt: null,
   };
   if (ErpTopUp.db.readyState !== 1) return balance;
   const rows = await ErpTopUp.aggregate<{ _id: TopUpLedgerKind; total: number; nextExpiryAt?: Date }>([
-    { $match: { companyCode, status: "paid", expiresAt: { $gt: new Date() } } },
+    { $match: { companyCode, status: { $in: ["paid", "granted"] }, expiresAt: { $gt: new Date() } } },
     { $group: { _id: "$kind", total: { $sum: "$remaining" }, nextExpiryAt: { $min: "$expiresAt" } } },
   ]).session(session ?? null);
   for (const row of rows) {
@@ -99,7 +120,7 @@ export async function reserveTopUp(companyCode: string, assistant: boolean, cost
   if (!session || ErpTopUp.db.readyState !== 1) return [];
   const video = usageKind.trim().toLowerCase() === "video";
   const eligibleKinds: TopUpLedgerKind[] = videoGiftOnly ? ["video-gift"] : video ? ["video-gift", "credit"] : assistant ? ["assistant", "credit"] : ["credit"];
-  const lots = await ErpTopUp.find({ companyCode, status: "paid", expiresAt: { $gt: new Date() },
+  const lots = await ErpTopUp.find({ companyCode, status: { $in: ["paid", "granted"] }, expiresAt: { $gt: new Date() },
     kind: { $in: eligibleKinds }, remaining: { $gt: 0 } })
     .sort({ expiresAt: 1, _id: 1 }).session(session).lean();
   if (assistant) lots.sort((a,b) => Number(a.kind === "credit") - Number(b.kind === "credit"));
@@ -123,7 +144,7 @@ export async function reserveTopUp(companyCode: string, assistant: boolean, cost
 export async function refundTopUp(companyCode: string, debits: TopUpDebit[], session?: ClientSession) {
   if (!session) throw new Error("Cần giao dịch để hoàn credit.");
   for (const debit of debits) {
-    await ErpTopUp.updateOne({ companyCode, _id: debit.order, status: "paid", expiresAt: { $gt: new Date() } },
+    await ErpTopUp.updateOne({ companyCode, _id: debit.order, status: { $in: ["paid", "granted"] }, expiresAt: { $gt: new Date() } },
       [{ $set: { remaining: { $round: [{ $add: ["$remaining", debit.amount] }, 2] } } }], { session, updatePipeline: true });
   }
 }

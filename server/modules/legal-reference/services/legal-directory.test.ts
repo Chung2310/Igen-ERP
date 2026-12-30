@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import {
   changeCandidates,
   directoryTarget,
+  directoryPacing,
   directoryChanges,
   directoryStatus,
   startDirectory,
@@ -145,4 +146,11 @@ it("prefers a directly relevant national source for an unscoped question", () =>
   const local = { ...row, score: 1.2, symbol: "01/2026/QĐ-UBND" };
   expect(rankNatural("đăng ký khai sinh", ["dang", "ky", "khai", "sinh"], [local, row], true)[0]).toBe(row);
   expect(rankNatural("đăng ký khai sinh", ["dang", "ky", "khai", "sinh"], [local, row], false)[0]).toBe(local);
+});
+
+it("reduces directory reads during import and lets interactive requests run after a slow batch", () => {
+  expect(directoryPacing(false, 1)).toEqual({parallel: 2, waitMs: 100});
+  expect(directoryPacing(true, 1)).toEqual({parallel: 1, waitMs: 500});
+  expect(directoryPacing(true, 800).waitMs).toBe(800);
+  expect(directoryPacing(false, 5000).waitMs).toBe(2000);
 });

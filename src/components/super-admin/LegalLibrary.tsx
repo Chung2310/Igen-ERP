@@ -1,3 +1,4 @@
+import { LegalReview } from "./LegalReview";
 import { useEffect, useRef, useState } from "react";
 import { superAdminRequest } from "../../services/superAdminRequest";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
@@ -273,7 +274,12 @@ export function LegalLibrary() {
         </button>
       </>}
     </section>}
-    {seed?.status === "completed" && <SupplementUpload />}
+    {seed?.status === "completed" && <><SupplementUpload />
+      <section className={card} aria-labelledby="review-title">
+        <h3 className={heading} id="review-title">Rà soát văn bản bổ sung</h3>
+        <p>Chỉ văn bản đã đối chiếu và công bố mới được dùng trong Hỏi đáp. Có thể thu hồi văn bản khi phát hiện sai sót.</p>
+        <LegalReview />
+      </section></>}
     {state?.monitor && <LibraryMonitor monitor={state.monitor} busy={busy} run={run} />}
     {daily && <section className={card} aria-labelledby="daily-title">
       <h3 id="daily-title" className={heading}>Cập nhật từ APIBox</h3>

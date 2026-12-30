@@ -21,6 +21,7 @@ import { prepareChatPreview } from "../../message/service/chat-preview.service.t
 import { prepareChatReplyContext, buildChatConversationInstructions, describeChatVisualContext } from "../../message/service/chat-reply-context.service.ts";
 import { randomUUID } from "node:crypto";
 import { getErpKnowledgeDriveClient, listErpKnowledgeDriveFiles, readErpKnowledgeDriveFile } from "../../knowledge/service/erp-drive.adapter";
+import { buildChatBusinessContext } from "../../message/service/chat-business-context";
 import { visualToImageObservation, type ChatReply } from "../../message/service/chat-visual-context";
 import { chatOrderFlowRegistry } from "../../message/service/chat-ordering/registry";
 import { createChatAiTrace, describeChatAiTrace, withChatAiTrace } from "../../message/service/chat-ai-trace";
@@ -720,7 +721,7 @@ export const geminiController = {
         companyCode,
       }));
 
-      const intakeFlow = preview.platformId && preview.channel !== "tiktok"
+      const intakeFlow = preview.platformId
         ? await chatOrderFlowRegistry.resolveForCompanyPage(companyCode, preview.platformId, preview.channel)
         : undefined;
       const leadPreview = intakeFlow?.key === "page-intake" ? await intakeFlow.process({
@@ -728,6 +729,7 @@ export const geminiController = {
         conversationId: conversationId || preparedReplyContext.sourceMessageId,
         messageId: preparedReplyContext.sourceMessageId, message, history: preview.history,
         imageUrls: [], simulationMode: true,
+        businessContext: buildChatBusinessContext(aiConfig, effectiveRagContext),
         replyDeadlineAt: Math.min(effectiveRagContext.replyDeadlineAt ?? Infinity, Date.now() + 12_000),
       }).catch(error => {
         console.warn("[geminiController.testReply] Lead preview extraction failed:", error?.name);
@@ -739,26 +741,26 @@ export const geminiController = {
       let result = await withChatAiTrace<ChatReply>(aiTrace, () => geminiService.chat(message, preview.history, aiConfig.imageReplyEnabled || leadIntake
         ? { ...aiConfig, advancedInstructions: buildChatConversationInstructions(String(aiConfig.advancedInstructions || "")) }
         : aiConfig, { ...effectiveRagContext, leadIntake }));
-      const orderPreview = intakeFlow?.key !== "page-intake" && channel === "facebook" && conversationId && preview.pageId && result.visual
-        ? await withChatAiTrace(aiTrace, async () => chatOrderFlowRegistry.resolve(companyCode)?.preview?.({
-          companyCode, pageId: preview.pageId, conversationId, message,
+      const checkout = intakeFlow && preview.pageId && conversationId && result.visual
+        ? await chatOrderFlowRegistry.checkoutForPage(companyCode, preview.pageId) : undefined;
+      const orderPreview = checkout?.preview && preview.pageId && conversationId && result.visual
+        ? await withChatAiTrace(aiTrace, async () => checkout.preview!({
+          companyCode, pageId: preview.pageId!, conversationId, message,
           messageId: preparedReplyContext.sourceMessageId,
           imageUrls: preparedReplyContext.memoryImages.flatMap(image => image.url ? [image.url] : []),
-          observation: visualToImageObservation(result.visual, preparedReplyContext.memoryImages),
+          observation: visualToImageObservation(result.visual!, preparedReplyContext.memoryImages),
           visualMode: true, session: preview.sessionId ? { sessionId: preview.sessionId, resetDraft: false } : undefined,
           freshImage: images.length > 0, customerAddressStyle: String(aiConfig.customerAddressStyle || ""),
           replyDeadlineAt: effectiveRagContext.replyDeadlineAt,
-          businessContext: [aiConfig.advancedInstructions, aiConfig.customerServiceScript,
-            effectiveRagContext.contextText, effectiveRagContext.scenarioContextText].filter(Boolean).join("\n\n"),
+          businessContext: buildChatBusinessContext(aiConfig, effectiveRagContext),
         })) : undefined;
-      if (orderPreview?.consultationContext) {
-        const flow = chatOrderFlowRegistry.resolve(companyCode);
+      if (checkout && orderPreview?.consultationContext) {
         const rendered = await withChatAiTrace<ChatReply>(aiTrace, () => geminiService.chat(message, preview.history, {
           ...aiConfig, advancedInstructions: [buildChatConversationInstructions(String(aiConfig.advancedInstructions || "")),
-            flow.conversationInstructions, flow.consultationInstructions].filter(Boolean).join("\n"),
-        }, { ...effectiveRagContext, visualInput: undefined, visualContext: result.visual,
+            checkout.conversationInstructions, checkout.consultationInstructions].filter(Boolean).join("\n"),
+        }, { ...effectiveRagContext, leadIntake, visualInput: undefined, visualContext: result.visual,
           contextText: [effectiveRagContext.contextText, "Đối chiếu đơn thử (chưa lưu): " + orderPreview.consultationContext].join("\n\n") }));
-        if (orderPreview.wordingSource && flow.preservesReplyFacts && !flow.preservesReplyFacts(orderPreview.wordingSource, rendered.text)) {
+        if (orderPreview.wordingSource && checkout.preservesReplyFacts && !checkout.preservesReplyFacts(orderPreview.wordingSource, rendered.text)) {
           throw new Error("AI preview changed verified catalogue facts.");
         }
         result = { ...result, text: rendered.text };

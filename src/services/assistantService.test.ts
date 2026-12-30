@@ -16,6 +16,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("requests the selected Vbee voice for a meeting MP3", async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response("mp3", { headers: { "content-type": "audio/mpeg" } }));
+  vi.stubGlobal("fetch", fetcher);
+  const audio = await assistantService.speech("Tóm tắt", undefined, "voice-code", undefined, "vbee");
+  expect(audio.type).toBe("audio/mpeg");
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ provider: "vbee", voice: "voice-code", text: "Tóm tắt" });
+});
+
 it("reads a background job result directly", async () => {
   const result = { status: "completed", reply: "Đã xong." } as const;
   const fetcher = vi.fn().mockResolvedValue(jsonResponse({ result }));

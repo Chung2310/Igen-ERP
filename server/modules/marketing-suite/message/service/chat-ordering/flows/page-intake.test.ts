@@ -6,6 +6,7 @@ import { generateReplyCompletion } from "../../ai-reply-provider";
 import { PAGE_CUSTOMER_NOTES_KEY, savePageCustomer } from "../../page-customer.service";
 import { splitHistoryAndPendingInboundMessages } from "../../chat-image-context";
 import { findLeadForIntake, upsertLeadFromIntake } from "../../lead-intake.service";
+vi.mock("../../../../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => true }));
 vi.mock("../../../model/page-chat-flow.model", () => ({ PageChatFlowModel: { findOne: vi.fn() }, PageChatFlowStateModel: { findOne: vi.fn(), updateOne: vi.fn() } }));
 vi.mock("../../../model/lead-intake-profile.model", () => ({ LeadIntakeProfileModel: { find: vi.fn(), exists: vi.fn() } }));
 vi.mock("../../../../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => true }));
@@ -403,4 +404,38 @@ describe("Page intake flow", () => {
     expect(PageChatFlowStateModel.updateOne).not.toHaveBeenCalled();
     expect(upsertLeadFromIntake).not.toHaveBeenCalled();
   });
+});
+
+it("updates one pickup Lead across confirmation, contact and replay", async () => {
+  vi.resetAllMocks();
+  const profile = { _id: "P", version: 1, goal: "Nhận bánh", completionMessage: "Cảm ơn", fields: [
+    { key: "pickup", label: "Cách nhận", question: "Nhận thế nào?" },
+    { key: "phone", type: "phone" as const, label: "Số điện thoại", question: "Cho em xin số điện thoại nhé?" },
+  ] };
+  const input = { companyCode: "SHOP", pageId: "PAGE", conversationId: "C", imageUrls: [], intakeProfile: profile,
+    businessContext: "Bánh tròn 24cm giá 500k", history: [{ sender: "user", text: "oke chốt nhé, ngày mai 10h" }] };
+  let state: any = null;
+  let lead: any = null;
+  vi.mocked(PageChatFlowStateModel.findOne).mockReturnValue({ lean: async () => state } as never);
+  vi.mocked(PageChatFlowStateModel.updateOne).mockImplementation(((_filter: unknown, update: any) => {
+    state = { _id: "S", ...state, ...update.$set };
+    return Promise.resolve({ matchedCount: 1 });
+  }) as never);
+  vi.mocked(findLeadForIntake).mockImplementation(async () => lead);
+  vi.mocked(upsertLeadFromIntake).mockImplementation(async turn => {
+    lead = { _id: "L", answers: turn.values, lastIntakeMessageId: turn.messageId };
+    return lead;
+  });
+  vi.mocked(generateReplyCompletion).mockResolvedValueOnce({ text: '{"__lead_intent":true,"pickup":"Tại tiệm"}' } as never)
+    .mockResolvedValue({ text: '{}' } as never);
+  for (const message of ["lấy tại tiệm nhé", "đúng rồi em", "ừ"]) {
+    const result = await pageIntakeFlow.process({ ...input, messageId: message, message });
+    expect(result?.leadIntake).toMatchObject({ status: "collecting", collected: { pickup: "Tại tiệm" },
+      missingRequiredFields: [{ label: "Số điện thoại" }] });
+  }
+  const contact = { ...input, messageId: "4", message: "0912345678" };
+  const result = await pageIntakeFlow.process(contact);
+  expect(result?.leadIntake).toMatchObject({ status: "just_completed", collected: { pickup: "Tại tiệm", phone: contact.message } });
+  await pageIntakeFlow.process(contact);
+  expect(vi.mocked(upsertLeadFromIntake).mock.calls.map(([turn]) => turn.allowCreate)).toEqual([true, false, false, false]);
 });

@@ -1,3 +1,5 @@
+import { confirmLeadOrder } from "./chat-ordering/lead-checkout";
+import { messengerOrderService } from "./messenger-order.service";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
 import { randomUUID } from "node:crypto";
 import { UserModel } from "../../../../model/user.model.ts";
@@ -34,7 +36,7 @@ import { splitHistoryAndPendingInboundMessages, type ChatImageObservation } from
 import { markTelecomInvoiceReplyDelivered, processTelecomInvoiceTurn, splitTelecomInvoiceReply } from "./telecom-invoice-flow";
 import { enabledTelecomInvoiceAccount, TelecomInvoiceSettingsModel } from "../model/telecom-invoice.model";
 import type { HumanResumeChannel } from "./human-auto-resume";
-import { isStickerOnlyMessage } from "./chat-context";
+import { isStickerOnlyMessage, isTransactionConfirmationRequest } from "./chat-context";
 import { prepareChatReplyContext, commitChatVisualContext, buildChatConversationInstructions,
   describeChatVisualContext, type ChatSourceMessage } from "./chat-reply-context.service.ts";
 import { buildChatBusinessContext } from "./chat-business-context";
@@ -1216,13 +1218,13 @@ export const aiAutoReplyService = {
               };
               const intakePlatform = channel === "facebook" || channel === "zalo" || channel === "tiktok" ? channel : undefined;
               const stickerOnly = channel === "zalo" && !pendingImageUrls.length && isStickerOnlyMessage(groupedCustomerMessage);
-              const orderFlow = intakePlatform && !stickerOnly
+              const intakeFlow = intakePlatform && !stickerOnly
                 ? await chatOrderFlowRegistry.resolveForCompanyPage(companyCode, resolvedPlatformId, intakePlatform) : undefined;
+              const orderFlow = intakeFlow && channel === "facebook"
+                ? await chatOrderFlowRegistry.checkoutForPage(companyCode, resolvedPlatformId) : undefined;
               const customerSession = orderFlow && await orderFlow.isEnabled(resolvedPlatformId, intakePlatform, companyCode)
                 ? await orderFlow.prepareSession({ companyCode, pageId: resolvedPlatformId, conversationId, platform: intakePlatform }, latestDbMessage.messageId) : undefined;
-              // Generic intake uses the conversation history. Inbound messages are
-              // not assigned the synthetic "page-intake" consultation session ID.
-              if (customerSession && orderFlow?.key !== "page-intake") {
+              if (customerSession) {
                 const sessionMessages = await loadMessengerReplyMessages(
                   (cursor, limit) => FBMessageModel.find({ conversationId, consultationSessionId: customerSession.sessionId, ...olderThanMessage(cursor, true) })
                     .select("+ocrText").sort(facebookMessageOrder).limit(limit).lean().exec(),
@@ -1295,7 +1297,7 @@ export const aiAutoReplyService = {
                 messageAt: latestDbMessage?.timestamp ? new Date(latestDbMessage.timestamp) : undefined,
                 message: groupedCustomerMessage, history, imageUrls: pendingImageUrls, observation: imageObservation,
                 visualMode: aiConfig.imageReplyEnabled === true,
-                replyDeadlineAt: orderFlow?.key === "page-intake" && channel !== "tiktok"
+                replyDeadlineAt: intakeFlow && channel !== "tiktok"
                   ? Math.min(effectiveRagContext.replyDeadlineAt ?? Infinity, Date.now() + 12_000)
                   : effectiveRagContext.replyDeadlineAt,
                 customerAddressStyle: aiConfig.customerAddressStyle,
@@ -1304,8 +1306,8 @@ export const aiAutoReplyService = {
               };
               const intakeStartedAt = Date.now();
               if (facebookTiming) facebookTiming.contextMs = intakeStartedAt - startedAt;
-              const checkoutReply = await orderFlow?.process(flowInput).catch(async error => {
-                if (orderFlow.key !== "page-intake" || channel === "tiktok") throw error;
+              const intakeReply = await intakeFlow?.process(flowInput).catch(async error => {
+                if (channel === "tiktok") throw error;
                 console.warn("[AI AutoReply] Lead intake failed", { channel, conversationId, error: error?.name });
                 await enqueueLeadIntakeRetry(flowInput).catch(queueError => {
                   console.error("[AI AutoReply] Lead intake retry could not be saved", { channel, conversationId, error: queueError?.name });
@@ -1315,24 +1317,31 @@ export const aiAutoReplyService = {
                 if (facebookTiming) facebookTiming.intakeMs = Date.now() - intakeStartedAt;
               });
               const composeStartedAt = Date.now();
-              const leadIntake = checkoutReply?.leadIntake ?? (orderFlow?.key === "page-intake"
+              const leadIntake = intakeReply?.leadIntake ?? (intakeFlow
                 ? { status: "inactive" as const, goal: "", collected: {}, missingRequiredFields: [] }
                 : undefined);
-              let aiResponse = leadIntake ? await geminiService.chat(groupedCustomerMessage, history,
-                { ...aiConfig, advancedInstructions: conversationalInstructions }, {
-                  ...effectiveRagContext, visualInput: undefined, visualContext,
-                  imageDescription: imageObservation?.description, pricingContextText, leadIntake,
-                }) : checkoutReply?.consultationContext ? await geminiService.chat(groupedCustomerMessage, history, {
-                ...aiConfig,
-                advancedInstructions: [conversationalInstructions, orderFlow?.conversationInstructions,
-                  orderFlow?.consultationInstructions].filter(Boolean).join("\n"),
-              }, { ...effectiveRagContext, visualInput: undefined, visualContext, imageObservation: undefined, imageDescription: imageObservation?.description, pricingContextText,
-                contextText: `${effectiveRagContext.contextText || ""}\nThông tin đơn đang tư vấn (dữ liệu): ${checkoutReply.consultationContext}`,
-              }).catch(error => { if (aiConfig.imageReplyEnabled === true) throw error; return checkoutReply; }) : checkoutReply || visualReply || await geminiService.chat(groupedCustomerMessage, history,
-                { ...aiConfig, advancedInstructions: conversationalInstructions }, {
-                ...effectiveRagContext, imageObservation, imageDescription: imageObservation?.description, pricingContextText,
-              });
-              if (aiConfig.imageReplyEnabled === true && checkoutReply && !checkoutReply.consultationContext && !checkoutReply.leadIntake) {
+              // Only the transaction adapter may issue a summary, payment request or QR.
+              // A Lead retry never invokes it.
+              const checkoutReply = customerSession ? await orderFlow?.process({
+                ...flowInput, replyDeadlineAt: effectiveRagContext.replyDeadlineAt,
+              }) : !orderFlow ? await confirmLeadOrder(flowInput, leadIntake) : undefined;
+              const consultation = checkoutReply?.consultationContext;
+              let aiResponse = checkoutReply && !consultation ? checkoutReply
+                : visualReply && !consultation && !leadIntake ? visualReply
+                : await geminiService.chat(groupedCustomerMessage, history, {
+                  ...aiConfig,
+                  advancedInstructions: [conversationalInstructions, consultation && orderFlow?.conversationInstructions,
+                    consultation && orderFlow?.consultationInstructions].filter(Boolean).join("\n"),
+                }, {
+                  ...effectiveRagContext, visualInput: undefined, visualContext, leadIntake,
+                  imageDescription: imageObservation?.description, pricingContextText,
+                  contextText: [effectiveRagContext.contextText, consultation && "Thông tin đơn đang tư vấn (dữ liệu): " + consultation]
+                    .filter(Boolean).join("\n"),
+                }).catch(error => {
+                  if (!checkoutReply || aiConfig.imageReplyEnabled === true) throw error;
+                  return checkoutReply;
+                });
+              if (aiConfig.imageReplyEnabled === true && checkoutReply && orderFlow && !checkoutReply.consultationContext) {
                 aiResponse = await geminiService.reviewReply(groupedCustomerMessage, history,
                   { ...aiConfig, advancedInstructions: conversationalInstructions }, checkoutReply.text,
                   { ...effectiveRagContext, visualInput: undefined, visualContext });
@@ -1422,7 +1431,9 @@ export const aiAutoReplyService = {
                 facebookTiming.firstReplyMs ??= Date.now() - turnStartedAt;
                 facebookTiming.outboundMessageId ??= outboundMessageId;
               };
-              const replyBubbles = invoiceReply && invoiceAccount ? splitTelecomInvoiceReply(aiResponse.text, invoiceAccount.platform) : checkoutReply
+              const keepOrderSummary = channel === "facebook" && !checkoutReply && !invoiceReply && aiResponse.text.length <= 1800
+                && isTransactionConfirmationRequest([{ sender: "model", text: aiResponse.text }]);
+              const replyBubbles = keepOrderSummary ? [aiResponse.text] : invoiceReply && invoiceAccount ? splitTelecomInvoiceReply(aiResponse.text, invoiceAccount.platform) : checkoutReply
                 ? orderFlow?.splitReply?.(aiResponse.text) || splitReplyIntoMessageBubbles(aiResponse.text)
                 : splitReplyIntoMessageBubbles(aiResponse.text);
               const fallbackReply = aiResponse.text.trim();
@@ -1571,6 +1582,7 @@ export const aiAutoReplyService = {
                     recordFacebookDelivery(sentImage.messageId);
                   }
                 }
+                if (checkoutReply.depositOrderId) await messengerOrderService.markDepositRequested(checkoutReply.depositOrderId);
                 await orderFlow?.markDelivered(checkoutReply);
               }
 

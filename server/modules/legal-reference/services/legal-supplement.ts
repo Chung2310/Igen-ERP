@@ -19,22 +19,38 @@ function check(ok: unknown): asserts ok {
 }
 const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g,"d").replace(/[^a-z0-9]/g,"");
 type Identity = { symbol: string; issueDate?: string | null; issuingAuthority: string };
-function identity(row: Identity) {
+export function identity(row: Identity) {
   const symbol = normalize(row.symbol).replace(/^0+/, "");
   const authority = normalize(row.issuingAuthority || "").replace(/^(uybannhandan|hoidongnhandan|ubnd|hdnd)/, "").replace(/^(thanhpho|tinh|tp)/, "");
   return symbol && row.issueDate && authority ? sha([symbol,row.issueDate,authority].join("|")) : "";
 }
 
+// Keep DDL out of progress reads. Create the TTL index once per database
+// before storing any temporary parts, and allow retry after a DB outage.
+const uploadIndexes = new WeakMap<ReturnType<typeof db>, Promise<string>>();
+function ensureUploadIndex() {
+  const database = db();
+  const existing = uploadIndexes.get(database);
+  if (existing) return existing;
+  const ready = pending().createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
+    .catch(error => { uploadIndexes.delete(database); throw error; });
+  uploadIndexes.set(database, ready);
+  return ready;
+}
+
 export async function supplementPlan() {
-  await Promise.all([
-    pending().createIndex({ expires: 1 }, { expireAfterSeconds: 0 }),
-    records().createIndex({ page: 1 }),
-    records().createIndex({ identity: 1, textHash: 1 }, { unique: true }),
+  // Both imported and staged pages are immutable, verified uploads. Read
+  // only the built-in _id index, never the multi-MB gzip documents. The job
+  // status endpoint provides import counts. Keep complete for older clients.
+  const [partial, stored] = await Promise.all([
+    pending().find({ expires: { $gt: new Date() } }, {
+      projection: { _id: 0, hash: 1, index: 1 }, maxTimeMS: 8000,
+    }).toArray(),
+    pages().find({}, {
+      hint: "_id_", projection: { _id: 1 }, maxTimeMS: 8000, batchSize: 1000,
+    }).toArray(),
   ]);
-  const complete = await pages().find({ added: { $exists: true } }).project<{_id: string; added: number; count: number}>({ _id: 1, added: 1, count: 1 }).toArray();
-  const partial = await pending().find({ expires: { $gt: new Date() } }).project({hash:1,index:1}).toArray();
-  const staged = await pages().distinct("_id", { added: { $exists: false } });
-  return { complete, partial, staged };
+  return { complete: [], partial, staged: stored.map(page => page._id) };
 }
 
 let cached: { rows: unknown; keys: Set<string> } | undefined;
@@ -77,8 +93,9 @@ export async function uploadSupplement(hash: string, index: number, total: numbe
   check(/^[a-f0-9]{64}$/.test(hash) && Number.isInteger(total) && total > 0 && total <= 12
     && Number.isInteger(index) && index >= 0 && index < total && Buffer.isBuffer(bytes)
     && bytes.length > 0 && bytes.length <= partSize && (index === total - 1 || bytes.length === partSize));
-  const done = await pages().findOne({ _id: hash }, { projection: { count: 1, added: 1 } });
+  const done = await pages().findOne({ _id: hash }, { projection: { _id: 1 } });
   if (done) return { staged: true };
+  await ensureUploadIndex();
   await pending().updateOne({ _id: hash + ":" + index }, { $set: {
     hash, index, total, bytes, expires: new Date(Date.now()+7*86400000)
   } }, { upsert: true });
@@ -161,6 +178,8 @@ export async function runSupplement() {
   }, { $set: { owner, until: lease() } }, { returnDocument: "after" });
   if (!job) return;
   try {
+    await records().createIndex({ page: 1 });
+    await records().createIndex({ identity: 1, textHash: 1 }, { unique: true });
     const known = await existingKeys();
     for (let i = job.next; i < job.hashes.length; i++) {
       const { count, added } = await importPage(job.hashes[i], known);
@@ -169,6 +188,7 @@ export async function runSupplement() {
         $set: { until: lease() },
       });
       if (!saved.matchedCount) return;
+      await new Promise(resolve => setTimeout(resolve, 150));
     }
     await jobs().updateOne(lock, { $set: { status: "completed" }, $unset: { owner: "", until: "" } });
   } catch (error) {

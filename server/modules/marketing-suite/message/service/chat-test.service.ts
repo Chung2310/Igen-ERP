@@ -8,7 +8,7 @@ import { CRMTicketModel } from "../model/crm-ticket.model";
 import { LeadIntakeProfileModel } from "../model/lead-intake-profile.model";
 import { LeadContractModel, LeadContractPhotoModel } from "../model/lead-contract.model";
 import { MessengerBackgroundJobModel } from "../model/messenger-background-job.model";
-import { PageChatFlowModel, PageChatFlowStateModel } from "../model/page-chat-flow.model";
+import { PageChatFlowStateModel } from "../model/page-chat-flow.model";
 import { TelecomInvoiceSettingsModel } from "../model/telecom-invoice.model";
 import { ChatVisualMemoryModel } from "../model/chat-visual-memory.model";
 import { withAiUsage } from "../../shared/service/ai-subscription.service";
@@ -18,8 +18,7 @@ import { prepareChatPreview } from "./chat-preview.service";
 import { prepareChatReplyContext, buildChatConversationInstructions, commitChatVisualContext } from "./chat-reply-context.service";
 import { buildChatBusinessContext } from "./chat-business-context";
 import { prepareChatImages, visualToImageObservation } from "./chat-visual-context";
-import { readLeadIntakeProfiles } from "./read-lead-intake-profiles";
-import { normalizeIntakeFields } from "./normalize-intake-fields";
+import { readChatLeadProfile } from "./read-lead-intake-profiles";
 import { pageIntakeFlow } from "./chat-ordering/flows/page-intake";
 import { findContractField, findSubscriberField } from "./telecom-invoice-profile";
 import { normalizeInvoiceValue } from "./telecom-invoice-values";
@@ -66,14 +65,7 @@ export async function createChatTestSession(companyCode: string, userId: string,
     throw chatTestError("Chọn cấu hình Facebook hoặc Zalo để thử.");
   }
   const preview = await prepareChatPreview({ userId, companyCode, channel, platformId: sourceAccountId }, resolveAutoReplyOwner);
-  const profiles = await readLeadIntakeProfiles(companyCode, channel, sourceAccountId || "");
-  const profile = profiles.company?.applyToAllAccounts ? profiles.company : profiles.account ?? profiles.company;
-  const legacy = !profile && sourceAccountId ? await PageChatFlowModel.findOne({
-    companyCode, pageId: sourceAccountId, status: "active",
-    ...(channel === "facebook" ? { $or: [{ platform: channel }, { platform: { $exists: false } }] } : { platform: channel }),
-  }).sort({ version: -1 }).lean() : null;
-  const source = profile ?? legacy;
-  const fields = normalizeIntakeFields(source?.fields) || [];
+  const fields = (await readChatTestProfile({ companyCode, channel, sourceAccountId }))?.fields || [];
   const provider = normalizeLeadContractProvider(input.provider);
   const contractField = findContractField(fields, input.contractFieldKey);
   if (input.ocrEnabled && (!provider || !contractField)) {
@@ -193,21 +185,7 @@ async function readChatTestAiConfig(session: {
 }
 
 async function readChatTestProfile(session: { companyCode: string; sourceAccountId?: string; channel: "facebook" | "zalo" }) {
-  const profiles = await readLeadIntakeProfiles(session.companyCode, session.channel, session.sourceAccountId || "");
-  const profile = profiles.company?.applyToAllAccounts ? profiles.company : profiles.account ?? profiles.company;
-  const legacy = !profile && session.sourceAccountId ? await PageChatFlowModel.findOne({
-    companyCode: session.companyCode, pageId: session.sourceAccountId, status: "active",
-    ...(session.channel === "facebook" ? { $or: [{ platform: session.channel }, { platform: { $exists: false } }] } : { platform: session.channel }),
-  }).sort({ version: -1 }).lean() : null;
-  const source = profile || legacy;
-  const fields = normalizeIntakeFields(source?.fields);
-  if (!source || !fields) return undefined;
-  return {
-    _id: String(source._id), version: source.version, goal: source.goal, fields, completionMessage: source.completionMessage,
-    needGroups: "needGroups" in source ? (source.needGroups || []).flatMap(group =>
-      typeof group.key === "string" && typeof group.label === "string"
-        ? [{ key: group.key, label: group.label, fieldKeys: [...group.fieldKeys] }] : []) : [],
-  };
+  return readChatLeadProfile(session.companyCode, session.channel, session.sourceAccountId || "");
 }
 
 export async function addChatTestMessage(input: {
@@ -378,7 +356,9 @@ export async function processChatTestMessage(job: { sessionId: string; messageId
     const storageCompanyCode = session.directLeadWrites ? session.companyCode : session.sandboxCompanyCode;
     const savedConfig = await readChatTestAiConfig(session);
     const profile = session.directLeadWrites ? await readChatTestProfile(session) : undefined;
-    const leadFields = session.directLeadWrites ? profile?.fields || [] : session.fields;
+    // The default contact fields are for text conversations, not a document OCR template.
+    const leadFields = profile?._id === "default-contact" && message.hasImage ? []
+      : session.directLeadWrites ? profile?.fields || [] : session.fields;
     const ocrConfig = session.directLeadWrites
       ? await readChatTestOcrConfig(session.companyCode, session.userId, String(session._id))
       : { enabled: session.ocrEnabled, contractFieldKey: session.contractFieldKey, contractProvider: session.provider };
@@ -549,7 +529,7 @@ export async function processChatTestMessage(job: { sessionId: string; messageId
             question: "Cho biết đúng mã của ảnh đang chờ: FPT dùng Số hợp đồng, VNPT dùng Account. Nếu chưa rõ nhà mạng thì hỏi nhà mạng trước." }] : [],
         },
       };
-    } else if (leadFields.length) intake = await collect(verifiedImageValues);
+    } else if (leadFields.length || (profile?._id === "default-contact" && message.text?.trim())) intake = await collect(verifiedImageValues);
     await ChatTestMessageModel.updateOne({ _id: message._id }, { $set: { phase: "reply" } });
     const reply = intake?.leadIntake ? await geminiService.chat(customerText, history, aiConfig, {
       ...context, visualInput: undefined, visualContext: visual,

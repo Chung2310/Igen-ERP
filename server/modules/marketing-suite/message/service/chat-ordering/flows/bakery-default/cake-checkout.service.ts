@@ -1,3 +1,4 @@
+import { messengerDepositPercent } from "../../../chat-deposit-policy";
 import { createHash, randomUUID } from "node:crypto";
 import { CakeCheckoutModel, type CakeCheckoutDetails, type CakeCheckoutSnapshot } from "../../../../model/cake-checkout.model.ts";
 import { includesAdvancedFeatures } from "../../../../../../../service/erp-features";
@@ -74,10 +75,11 @@ async function loadContext(companyCode: string, pageId: string) {
   const company = await CompanyModel.findOne({ code: companyCode }).lean();
   if (!company || !includesAdvancedFeatures(company.serviceSubscription)) return null;
   const sepayConfig = company?.sepayConfig;
+  const depositPercent = messengerDepositPercent(sepayConfig);
   const config = {
     enabled: Boolean(sepayConfig?.enabled),
-    depositEnabled: Boolean(sepayConfig?.depositEnabled),
-    depositPercent: Number(sepayConfig?.depositPercent || 30),
+    depositEnabled: depositPercent > 0,
+    depositPercent,
     accountNumbers: Array.isArray(sepayConfig?.accountNumbers) ? sepayConfig.accountNumbers : [],
     paymentCodePrefix: String(sepayConfig?.paymentCodePrefix || "DH"),
     qrBankId: String(sepayConfig?.qrBankId || ""),
@@ -748,7 +750,7 @@ export const cakeCheckoutService = {
             ? `Dạ đơn bánh đã được xác nhận. Khách quen được miễn đặt cọc; mình thanh toán ${money(snapshot.total)} ${paymentTiming} nhé.`
             : `Dạ đơn bánh đã được xác nhận. Mình thanh toán ${money(snapshot.total)} ${paymentTiming} nhé.`;
         draft.lastMessageId = messageId; draft.replyText = confirmation; await draft.save();
-        if (!input.simulationMode && context.integration.orderSheetConfig?.enabled) void import("../../../cake-deposit-worker").then(({ wakeCakeDepositWorker }) => wakeCakeDepositWorker())
+        if (!input.simulationMode) void import("../../../cake-deposit-worker").then(({ wakeCakeDepositWorker }) => wakeCakeDepositWorker())
           .catch(error => console.error("[Cake Checkout] Không thể kích hoạt đồng bộ đơn không cọc:", error));
         return reply(confirmation);
       }

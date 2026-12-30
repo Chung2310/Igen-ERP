@@ -1,3 +1,5 @@
+import {bulkStatus,previewBatch,queueBulk,startBulk,template} from "../modules/legal-reference/services/legal-bulk";
+import { decideReview, reviewDetail, reviewList, ReviewError } from "../modules/legal-reference/services/legal-review";
 import { getRequestContext } from "../middleware/request-context";
 import { researchIndex } from "../modules/legal-reference/services/legal-research";
 import { startDirectory, pauseDirectory, directoryStatus } from "../modules/legal-reference/services/legal-directory";
@@ -132,6 +134,38 @@ superAdminRouter.get("/legal-library", async (_req, res) => {
     res.json({ monitor: { directory, metrics, vector }, seed: await seedStatus(), daily: await dailyStatus(), audit: await researchIndex().then(i => i.report).catch(() => undefined) });
   } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
 });
+function reviewFailure(res: import("express").Response, error: unknown) {
+  if (error instanceof ReviewError) return res.status(400).json({message:error.message});
+  if ((error as {code?:number})?.code === 11000)
+    return res.status(409).json({message:"Nguồn hoặc văn bản này đã được công bố."});
+  console.error("[LegalReview]", error instanceof Error ? error.name : "Error");
+  return res.status(503).json({message:"Không thể xử lý yêu cầu rà soát. Hãy tải lại danh sách."});
+}
+superAdminRouter.get("/legal-library/bulk",async(req,res)=>{
+ res.setHeader("Cache-Control","no-store");
+ try{return res.json(req.query.batch?await previewBatch(String(req.query.batch)):req.query.template==="1"?await template(String(req.query.after||"")):await bulkStatus())}
+ catch(error){return reviewFailure(res,error)}
+});
+superAdminRouter.post("/legal-library/bulk",async(req:any,res)=>{
+ try{const id=await queueBulk(req.body,req.user.id);startBulk();return res.status(202).json({id})}
+ catch(error){return reviewFailure(res,error)}
+});
+superAdminRouter.get("/legal-library/review", async (req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  try {
+    return res.json(await reviewList(String(req.query.status || "review"),String(req.query.symbol || ""),String(req.query.after || ""),String(req.query.group || "")));
+  } catch(error){ return reviewFailure(res,error); }
+});
+superAdminRouter.get("/legal-library/review/:id", async (req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  try { return res.json(await reviewDetail(String(req.params.id))); }
+  catch(error){return reviewFailure(res,error);}
+});
+superAdminRouter.post("/legal-library/review/:id", async (req:any,res)=>{
+  try { return res.json(await decideReview(String(req.params.id),req.body,req.user.id)); }
+  catch(error){return reviewFailure(res,error);}
+});
+
 function supplementFailure(req: import("express").Request, error: unknown, message: string) {
   const { requestId } = getRequestContext(req);
   const code = (error as {code?: unknown} | null)?.code;

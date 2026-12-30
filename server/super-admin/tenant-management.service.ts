@@ -1,12 +1,13 @@
 import { CompanyModel } from "../model/company.model";
 import { UserModel } from "../model/user.model";
-import { ModuleKey } from "../config/module-keys";
+import type { ICompany } from "../interface/company.interface";
+import { isModuleKey, type ModuleKey } from "../config/module-keys";
 import { filterModulesForBusinessType, resolveBusinessType, type BusinessType } from "../config/business-types";
 import { createCompanyAdminUser } from "../utils/company-admin-user";
 import { ModuleSettings } from "../modules/student-management/models/module-settings.model";
 import { ensureDefaultPayrollPolicy } from "../service/payroll-policy-operations.service";
 export type TenantLifecycleStatus = "active" | "suspended" | "archived" | "scheduled-deletion";
-export interface TenantRecord { code:string; name:string; ownerEmail:string; createdAt:Date; lifecycleStatus:TenantLifecycleStatus; lifecycleChangedAt?:Date; deletionScheduledAt?:Date|null; retentionEndsAt?:Date|null; deletionReason?:string; businessType?:BusinessType; enabledModules?:ModuleKey[]; }
+export interface TenantRecord { code:string; name:string; ownerEmail:string; createdAt:Date; lifecycleStatus:TenantLifecycleStatus; lifecycleChangedAt?:Date; deletionScheduledAt?:Date|null; retentionEndsAt?:Date|null; deletionReason?:string; businessType?:BusinessType; enabledModules?:ModuleKey[]; serviceSubscription?: ICompany["serviceSubscription"]; }
 export interface TenantRepository { create(t:TenantRecord):Promise<TenantRecord>; list():Promise<TenantRecord[]>; get(c:string):Promise<TenantRecord|null>; update(c:string,u:Partial<TenantRecord>):Promise<TenantRecord|null>; }
 interface TenantManagementHooks {
   createAdminUser: typeof createCompanyAdminUser;
@@ -64,8 +65,21 @@ export class TenantManagementService {
   async updateModules(v:string, input:{ enabledModules?:unknown; businessType?:unknown }){
     const c=code(v);
     const tenant=needed(await this.tenants.get(c),c);
-    const subscription = (tenant as TenantRecord & { serviceSubscription?: { status: string; expiresAt: Date } }).serviceSubscription;
-    if (subscription) throw Error("Doanh nghiệp đã được quản lý bằng gói dịch vụ. Hãy đổi gói trong mục Gói cước.");
+    const subscription = tenant.serviceSubscription;
+    if (subscription) {
+      const now = new Date();
+      if (subscription.status !== "active" || !(subscription.startsAt <= now && now < subscription.expiresAt)) {
+        throw Error("Gói dịch vụ chưa có hiệu lực, đã hết hạn hoặc đã bị thu hồi.");
+      }
+      if (!Array.isArray(input.enabledModules) || !input.enabledModules.length ||
+          !input.enabledModules.every(key => typeof key === "string" && isModuleKey(key))) {
+        throw Error("Hãy chọn ít nhất một phân hệ hợp lệ.");
+      }
+      // Superadmin changes operational access only. Keep the purchased modules,
+      // pricing, quotas and prepaid term intact, including for industry "none".
+      const enabledModules = filterModulesForBusinessType(input.enabledModules);
+      return needed(await this.tenants.update(c, { enabledModules }), c);
+    }
     const legacyEntityPreset = tenant.businessType
       ? undefined
       : (await ModuleSettings.findOne({ tenantId: c }).select("entityPreset").lean())?.entityPreset;

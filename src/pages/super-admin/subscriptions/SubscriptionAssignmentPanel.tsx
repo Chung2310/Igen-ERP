@@ -1,3 +1,4 @@
+import { ConfirmDialog } from "../../../components/common/ConfirmDialog";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Building2, CheckCircle2, Clock3, Info, Layers3, Loader2, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
 import { aiSubscriptionAdminService as api, formatAiPlanPrice, type AiSubscriptionPlan, type AiSubscriptionSummary } from "../../../services/aiSubscriptionService";
@@ -21,6 +22,12 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
   const [tenantsLoading, setTenantsLoading] = useState(true);
   const [tenantsError, setTenantsError] = useState("");
   const [tenantRevision, setTenantRevision] = useState(0);
+  const [creditMode, setCreditMode] = useState(false);
+  const [quantity, setQuantity] = useState("");
+  const [months, setMonths] = useState(1);
+  const [confirmCredit, setConfirmCredit] = useState(false);
+  const creditDays = months === 1 ? 30 : 365;
+  const validQuantity = Number.isSafeInteger(Number(quantity)) && Number(quantity) >= 1 && Number(quantity) <= 10000 * months;
   const [company, setCompany] = useState("");
   const [planId, setPlanId] = useState("");
   const [reason, setReason] = useState("");
@@ -28,7 +35,7 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
   const [currentLoading, setCurrentLoading] = useState(false);
   const [currentError, setCurrentError] = useState("");
   const [currentRevision, setCurrentRevision] = useState(0);
-  const [busy, setBusy] = useState<"assign" | "cancel" | null>(null);
+  const [busy, setBusy] = useState<"assign" | "cancel" | "credit" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState(Date.now);
@@ -65,6 +72,8 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
 
   function selectCompany(value: string) {
     setCompany(value);
+    setQuantity("");
+    setMonths(1);
     setSubscription(null);
     setCurrentError("");
     setError("");
@@ -105,9 +114,34 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
     finally { setBusy(null); }
   }
 
+  async function grantCredits() {
+    if (!confirmCredit || unavailable || !validQuantity || reason.trim().length < 3) return;
+    setBusy("credit");
+    setError("");
+    try {
+      await api.grantCredits(company, Number(quantity), months, reason.trim());
+      setNotice("Đã cộng " + number(Number(quantity)) + " Credit AI vào ví " + companyName + " (" + company + "). Hiệu lực " + creditDays + " ngày.");
+      setConfirmCredit(false);
+      setQuantity("");
+      setReason("");
+    } catch (cause) {
+      const status = (cause as { status?: number })?.status;
+      setError(!status || status >= 500 || status === 408
+        ? "Chưa nhận được xác nhận. Hãy thử lại với cùng thông tin để kiểm tra giao dịch đã gửi."
+        : message(cause));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void grant();
+    if (creditMode) {
+      if (unavailable || !validQuantity || reason.trim().length < 3) return;
+      setError("");
+      setNotice("");
+      setConfirmCredit(true);
+    } else void grant();
   }
 
   const activePlans = plans.filter((plan) => plan.active && plan.priceVnd != null);
@@ -134,6 +168,17 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
         {tenantsError && <div className="sa-ai-feedback sa-ai-feedback-error" role="alert"><TriangleAlert size={18} aria-hidden="true" /><div>{tenantsError}<button type="button" className="sa-ai-text-button" onClick={() => { setTenantsError(""); setTenantsLoading(true); setTenantRevision((value) => value + 1); }}>Tải lại doanh nghiệp</button></div></div>}
         {!tenantsLoading && !tenantsError && !tenants.length && <p className="sa-ai-muted">Chưa có doanh nghiệp. Tạo doanh nghiệp trước khi cấp gói AI.</p>}
 
+        <fieldset disabled={Boolean(busy)} className="space-y-2">
+          <legend className="text-sm font-semibold">Hình thức cấp AI</legend>
+          <div className="flex flex-wrap gap-4 text-sm">
+            {[false, true].map(credit => <label key={String(credit)} className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="ai-grant-mode" checked={creditMode === credit} onChange={() => {
+                setCreditMode(credit); setNotice(""); setError(""); setReason("");
+              }} />
+              {credit ? "Cấp Credit vào ví" : "Cấp gói theo lượt"}
+            </label>)}
+          </div>
+        </fieldset>
         {company && <section className="sa-ai-current" aria-label="Gói doanh nghiệp đang sử dụng" aria-busy={currentLoading}>
           <div className="sa-ai-current-heading"><span className="sa-ai-eyebrow">Gói hiện tại · {company}</span><button hidden type="button" className="sa-ai-icon-button" aria-label="Tải lại gói hiện tại" disabled={Boolean(busy) || currentLoading} onClick={refreshCurrent}><RefreshCw size={15} aria-hidden="true" /></button></div>
           {currentLoading ? <p className="sa-ai-loading" role="status"><Loader2 size={17} className="sa-ai-spin" aria-hidden="true" />Đang tải hạn mức…</p>
@@ -150,6 +195,20 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
               </> : <div className="sa-ai-no-subscription"><Layers3 size={20} aria-hidden="true" /><div><strong>Doanh nghiệp chưa có gói AI</strong><p className="sa-ai-muted">Chọn một gói bên dưới để bắt đầu sử dụng.</p></div></div>}
         </section>}
 
+        {creditMode ? <div className="grid gap-3 sm:grid-cols-2">
+          <label className="sa-ai-label">Số Credit AI
+            <input type="number" className="sa-ai-input" min={1} max={10000 * months} step={1} required
+              value={quantity} disabled={unavailable} onChange={e => { setQuantity(e.target.value); setNotice(""); }}
+              aria-describedby="credit-range" aria-invalid={!!quantity && !validQuantity} />
+          </label>
+          <label className="sa-ai-label">Thời hạn Credit
+            <select className="sa-ai-input" value={months} disabled={unavailable} onChange={e => { setMonths(Number(e.target.value)); setNotice(""); }}>
+              <option value={1}>30 ngày</option>
+              <option value={12}>365 ngày</option>
+            </select>
+          </label>
+          <p id="credit-range" className="sa-ai-muted text-pretty text-sm tabular-nums sm:col-span-2">Nhập từ 1 đến {number(10000 * months)} Credit. Thời hạn tính từ lúc cấp.</p>
+        </div> : <>
         <label className="sa-ai-label" htmlFor="sa-ai-assigned-plan">Gói cần cấp <span className="sa-ai-required">*</span>
           <select id="sa-ai-assigned-plan" className="sa-ai-input" value={planId} disabled={unavailable || plansLoading || Boolean(plansError)} onChange={(event) => { setPlanId(event.target.value); setError(""); setNotice(""); }} required>
             <option value="">{plansLoading ? "Đang tải danh sách gói…" : "Chọn gói AI"}</option>
@@ -159,21 +218,35 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
         {plansError ? <p role="alert" className="sa-ai-error-text">Không thể tải danh mục gói. Hãy làm mới trong tab Danh mục gói.</p>
           : !plansLoading && !activePlans.length && <p className="sa-ai-muted">Chưa có gói đang cung cấp. <button type="button" className="sa-ai-text-button" onClick={onCreatePlan}>Tạo gói AI</button></p>}
 
+        </>}
         <label className="sa-ai-label" htmlFor="sa-ai-grant-reason">Lý do cấp hoặc thu hồi <span className="sa-ai-required">*</span>
           <textarea id="sa-ai-grant-reason" className="sa-ai-input" rows={2} required minLength={3} maxLength={500} value={reason} disabled={unavailable} onChange={(event) => setReason(event.target.value)} placeholder="Ví dụ: Cấp gói theo đăng ký của doanh nghiệp" />
         </label>
-        {error && <div className="sa-ai-feedback sa-ai-feedback-error" role="alert"><TriangleAlert size={18} aria-hidden="true" />{error}</div>}
+        {error && !confirmCredit && <div className="sa-ai-feedback sa-ai-feedback-error" role="alert"><TriangleAlert size={18} aria-hidden="true" />{error}</div>}
         {notice && <div className="sa-ai-feedback sa-ai-feedback-success" role="status"><CheckCircle2 size={18} aria-hidden="true" />{notice}</div>}
         <div className="sa-ai-assignment-actions">
+          {creditMode ? <button type="submit" className="sa-ai-button sa-ai-button-primary"
+            disabled={unavailable || !validQuantity || reason.trim().length < 3}>Cấp Credit</button> :
           <button type="submit" className="sa-ai-button sa-ai-button-primary" disabled={unavailable || !selectedPlan || plansLoading || Boolean(plansError) || reason.trim().length < 3}>
             {busy === "assign" ? <Loader2 size={17} className="sa-ai-spin" aria-hidden="true" /> : <ArrowRight size={17} aria-hidden="true" />}{busy === "assign" ? "Đang cấp gói…" : "Cấp gói & bắt đầu kỳ mới"}
-          </button>
-          {subscription && <button type="button" className="sa-ai-button sa-ai-button-danger" disabled={unavailable || !effective || reason.trim().length < 3} onClick={() => void grant(true)}>{busy === "cancel" && <Loader2 size={16} className="sa-ai-spin" aria-hidden="true" />}{busy === "cancel" ? "Đang thu hồi…" : "Thu hồi gói hiện tại"}</button>}
+          </button>}
+          {!creditMode && subscription && <button type="button" className="sa-ai-button sa-ai-button-danger" disabled={unavailable || !effective || reason.trim().length < 3} onClick={() => void grant(true)}>{busy === "cancel" && <Loader2 size={16} className="sa-ai-spin" aria-hidden="true" />}{busy === "cancel" ? "Đang thu hồi…" : "Thu hồi gói hiện tại"}</button>}
         </div>
       </form>
     </div>
 
-    <aside className="sa-ai-assignment-preview">
+    <ConfirmDialog native appearance="erp" tone="warning" isOpen={confirmCredit} isSubmitting={busy === "credit"}
+      title="Xác nhận cấp Credit" confirmLabel="Xác nhận cấp Credit" error={error}
+      description={companyName + " (" + company + ") sẽ nhận " + number(Number(quantity)) + " Credit AI dùng chung trong " + creditDays + " ngày. Hệ thống không thu tiền và giữ nguyên các gói đang dùng."}
+      onClose={() => { if (!busy) { setConfirmCredit(false); setError(""); } }} onConfirm={grantCredits} />
+    {creditMode ? <aside className="sa-ai-assignment-preview">
+      <div className="sa-ai-panel sa-ai-assignment-summary">
+        <p className="sa-ai-eyebrow">Credit AI chung</p>
+        <h3 className="text-balance">{company ? companyName + " · " + company : "Chọn doanh nghiệp nhận Credit"}</h3>
+        <div className="sa-ai-preview-quota"><strong className="tabular-nums">{validQuantity ? number(Number(quantity)) : "—"}</strong><span>Credit · {creditDays} ngày</span></div>
+        <p className="sa-ai-muted text-pretty">Dùng cho Trợ lý AI và các tác vụ tính theo Credit. Gói ERP và lượt AI hiện tại được giữ nguyên.</p>
+      </div>
+    </aside> : <aside className="sa-ai-assignment-preview">
       <div className="sa-ai-panel sa-ai-assignment-summary">
         <p className="sa-ai-eyebrow">Gói sẽ cấp</p>
         {selectedPlan ? <>
@@ -188,6 +261,6 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
         </> : <div className="sa-ai-empty sa-ai-empty-compact"><span className="sa-ai-empty-icon"><Layers3 size={25} aria-hidden="true" /></span><h4>Chọn gói cần cấp</h4><p>Hạn mức và thời hạn của gói sẽ hiển thị tại đây.</p></div>}
       </div>
       <div className="sa-ai-assignment-note"><Info size={19} aria-hidden="true" /><div><strong>Cộng lượt ngay khi cấp gói</strong><p>Gói mới bắt đầu từ hiện tại. Lượt chưa dùng của gói cũ còn hiệu lực được cộng sang, bao gồm lượt đang giữ cho tác vụ. Lượt của gói hết hạn hoặc đã thu hồi không được chuyển.</p></div></div>
-    </aside>
+    </aside>}
   </div>;
 }

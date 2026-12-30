@@ -1,3 +1,5 @@
+import { HistoryEmpty, type RecentSource } from "./AssistantHistoryList";
+import { restoredMeeting, useMeetingResumeScope } from "./MeetingSession";
 import { AssistantQuotationRevision } from "./AssistantQuotationRevision";
 import { AssistantEstimatePreview } from "./AssistantEstimatePreview";
 import { flushSync } from "react-dom";
@@ -5,7 +7,7 @@ import { choiceReplyIntent, confirmsPreview, productTemplateReply } from "./assi
 import { assistantRegenerationIndex, assistantRegenerationTarget, replaceAssistantAnswer } from "../../shared/assistant-regeneration";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
-import { Check, Scale, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
+import { Check, Scale, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Square, SquarePen, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
 import { GlobalSidebarSearch } from "./GlobalSidebarSearch";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
 import { pollAssistantTurnStatus, runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
@@ -478,7 +480,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     return () => controller.abort();
   }, [canPersonalize]);
   const [password, setPassword] = useState("");
-  const [view, setView] = useState<"chat" | "history" | "notebook" | "meeting" | "projects" | "tools" | "agents">("chat");
+  const resumeScope = useMeetingResumeScope();
+  const [view, setView] = useState<"chat" | "history" | "notebook" | "meeting" | "projects" | "tools" | "agents">(() => resumeScope === storageScope || restoredMeeting(storageScope) ? "meeting" : "chat");
   const [mountedViews, setMountedViews] = useState({ notebook: false, meeting: false, projects: false, tools: false, agents: false });
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   useEffect(() => {
@@ -500,6 +503,11 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const [historyReload, setHistoryReload] = useState(0);
   const [historySearchQuery, setHistorySearchQuery] = useState("");
   const historyScopeRef = useRef({ branchId, query: "" });
+  const notebookRecent = useRef<RecentSource>(null);
+  const toolsRecent = useRef<RecentSource>(null);
+  const meetingRecent = useRef<RecentSource>(null);
+  const recentSources = React.useMemo(() => ({ notebook: notebookRecent, tools: toolsRecent, meeting: meetingRecent }), []);
+  const [historyTarget, setHistoryTarget] = useState<HTMLDivElement | null>(null);
   const [historyCategory, setHistoryCategory] = useState<AssistantHistoryCategory>(assistantMode);
   const [pendingConversationDelete, setPendingConversationDelete] = useState<AssistantConversationSummary | null>(null);
   const [deletingConversationId, setDeletingConversationId] = useState<string | null>(null);
@@ -1902,6 +1910,15 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     }
     setView(nextView);
   };
+  function openHistory() {
+    if (view === "meeting" || view === "tools" || view === "notebook") setHistoryCategory(view);
+    else if (view === "chat") setHistoryCategory(assistantMode);
+    changeView("history");
+  }
+  function historyPanel(category: "notebook" | "meeting" | "tools") {
+    if (view !== "history" || !historyTarget || historyCategory !== category) return undefined;
+    return { target: historyTarget, open: () => changeView(category) };
+  }
   const isProjectConversation = view === "chat" && Boolean(currentConversationProject);
   const isChatNavigationActive = view === "chat" && assistantMode === "qa" && !currentConversationProject;
   const isProjectsNavigationActive = view === "projects" || isProjectConversation;
@@ -2245,6 +2262,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       onToggle={mode === "popup" ? (event) => {
         const open = event.newState === "open";
         setIsOpen(open);
+        if (open && resumeScope === storageScope) changeView("meeting");
         if (open) event.currentTarget.querySelector<HTMLTextAreaElement | HTMLSelectElement>(view === "chat" ? "#erp-chatbot-input" : "select")?.focus({ preventScroll: true });
         if (!open) {
           closeSpeech(); stopReplySpeech();
@@ -2294,7 +2312,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                   ...(canPersonalize && mode === "standalone" ? [{ id: "assistant-projects", label: "Dự án", keywords: "project thu muc", onSelect: openProjectsFromNavigation }] : []),
                   { id: "assistant-tools", label: "Công cụ", keywords: "tools tien ich", onSelect: () => changeView("tools") },
                   ...(mode === "standalone" ? [{ id: "assistant-agents", label: "Trợ lý AI", keywords: "agent bot", onSelect: () => changeView("agents") }] : []),
-                  { id: "assistant-history", label: "Lịch sử", keywords: "history cuoc tro chuyen", onSelect: () => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); } },
+                  { id: "assistant-history", label: "Lịch sử", keywords: "history cuoc tro chuyen", onSelect: openHistory },
                 ]}
               />}
             </div>
@@ -2307,8 +2325,10 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               <button type="button" aria-label="Công cụ trợ lý" data-sidebar-tooltip="Công cụ" aria-current={view === "tools" ? "page" : undefined} onClick={() => changeView("tools")} className={cn("assistant-side-item", view === "tools" && "is-active", focusClass)}><AssistantRailIcon name="tools" active={view === "tools"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Công cụ</span></button>
               {mode === "standalone" && <button type="button" aria-label="Trợ lý AI" data-sidebar-tooltip="Trợ lý AI" aria-current={view === "agents" ? "page" : undefined} onClick={() => changeView("agents")} className={cn("assistant-side-item", view === "agents" && "is-active", focusClass)}><AssistantRailIcon name="agents" active={view === "agents"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Trợ lý AI</span></button>}
               <div className="assistant-sidebar-history relative flex w-full items-center gap-0.5">
-                <button type="button" aria-label="Lịch sử trò chuyện" data-sidebar-tooltip="Lịch sử" aria-current={view === "history" ? "page" : undefined} onClick={() => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} className={cn("assistant-side-item min-w-0 flex-1", view === "history" && "is-active", focusClass)}><AssistantRailIcon name="history" active={view === "history"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Lịch sử</span></button>
-                {!sidebarCollapsed && <AssistantQuickHistoryDropdown key={String(canUseVisualTools)} canUseVisualTools={canUseVisualTools} branchId={branchId} historyReload={historyReload} conversationPreferences={conversationPreferences} projects={projects} projectsLocked={!canPersonalize || mode !== "standalone"} onToggleFavorite={toggleConversationFavorite} onRenameConversation={renameAssistantConversation} onDeleteConversation={requestConversationDelete} onMoveConversation={moveConversationToProject} onOpenProjects={openProjectCreate} onOpenConversation={(conv) => { openPreviousConversation(conv); }} onOpenStudio={() => openStudioTool()} onOpenHistory={() => { setHistorySearchQuery(""); if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} />}
+                <button type="button" aria-label="Lịch sử trò chuyện" data-sidebar-tooltip="Lịch sử" aria-current={view === "history" ? "page" : undefined} onClick={openHistory} className={cn("assistant-side-item min-w-0 flex-1", view === "history" && "is-active", focusClass)}><AssistantRailIcon name="history" active={view === "history"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Lịch sử</span></button>
+                {!sidebarCollapsed && <AssistantQuickHistoryDropdown key={String(canUseVisualTools)}
+                  sources={recentSources}
+                  onOpenActivity={changeView} canUseVisualTools={canUseVisualTools} branchId={branchId} historyReload={historyReload} conversationPreferences={conversationPreferences} projects={projects} projectsLocked={!canPersonalize || mode !== "standalone"} onRenameConversation={renameAssistantConversation} onDeleteConversation={requestConversationDelete} onMoveConversation={moveConversationToProject} onOpenProjects={openProjectCreate} onOpenConversation={(conv) => { openPreviousConversation(conv); }} onOpenStudio={() => openStudioTool()} onOpenHistory={() => { setHistorySearchQuery(""); openHistory(); }} />}
               </div>
             </nav>
           </aside>}
@@ -2341,16 +2361,16 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               {canPersonalize && mode === "standalone" && <button type="button" aria-pressed={isProjectsNavigationActive} onClick={openProjectsFromNavigation} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", isProjectsNavigationActive && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="project" active={isProjectsNavigationActive} />Dự án</span></button>}
               <button type="button" aria-pressed={view === "tools"} onClick={() => changeView("tools")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "tools" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="tools" active={view === "tools"} />Công cụ</span></button>
               {mode === "standalone" && <button type="button" aria-pressed={view === "agents"} onClick={() => changeView("agents")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "agents" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="agents" active={view === "agents"} />Trợ lý AI</span></button>}
-              <button type="button" aria-pressed={view === "history"} onClick={() => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "history" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><History className="size-4 shrink-0" aria-hidden="true" />Lịch sử</span></button>
+              <button type="button" aria-pressed={view === "history"} onClick={openHistory} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "history" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><History className="size-4 shrink-0" aria-hidden="true" />Lịch sử</span></button>
             </nav>}
             <div hidden={view !== "notebook"} className={cn("min-h-0 flex-1 flex-col", view === "notebook" && "flex")}>
-              <AssistantNotebook canUseVisualTools={canUseVisualTools} active={view === "notebook"} greetingName={creatorName} />
+              <AssistantNotebook recent={notebookRecent} key={storageScope} storageScope={storageScope} historyPanel={historyPanel("notebook")} canUseVisualTools={canUseVisualTools} active={view === "notebook"} greetingName={creatorName} />
             </div>
             <div hidden={view !== "meeting"} className={cn("min-h-0 flex-1 flex-col", view === "meeting" && "flex")}>
-              <AssistantMeetingNotes standalone={mode === "standalone"} storageScope={storageScope} />
+              <AssistantMeetingNotes recent={meetingRecent} historyPanel={historyPanel("meeting")} standalone={mode === "standalone"} storageScope={storageScope} />
             </div>
             <div hidden={view !== "tools"} className={cn("min-h-0 flex-1 flex-col", view === "tools" && "flex")}>
-              <AssistantTools branchId={branchId} />
+              <AssistantTools recent={toolsRecent} key={storageScope} storageScope={storageScope} branchId={branchId} historyPanel={historyPanel("tools")} />
             </div>
             {mode === "standalone" && <div hidden={view !== "agents"} className={cn("min-h-0 flex-1 flex-col", view === "agents" && "flex")}>
               <AssistantAgents storageScope={storageScope} creatorName={creatorName} />
@@ -2381,35 +2401,31 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                   <RefreshCw className="size-4" aria-hidden="true" />
                 </button>}
               </header>
-              <AssistantHistoryTabs value={historyCategory} onChange={setHistoryCategory} showMeeting={mode === "standalone"} />
+              <AssistantHistoryTabs value={historyCategory} onChange={setHistoryCategory} showMeeting />
               <div aria-busy={historyHasConversations && historyLoading} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-container-lowest px-4", !historyHasConversations && "flex flex-col")}>
-                {historyCategory === "studio" && <AssistantStudioHistory canUseVisualTools={canUseVisualTools} onOpen={() => openStudioTool()} onStart={() => openStudioTool()} />}
-                {!historyHasConversations && historyCategory !== "studio" && <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-5 px-4 py-8 text-center"><p className="text-pretty text-sm text-on-surface-variant">Lịch sử {historyCategoryLabel} sẽ xuất hiện khi tính năng này được kết nối.</p><button type="button" onClick={() => changeView(historyCategory === "notebook" || historyCategory === "meeting" || historyCategory === "tools" ? historyCategory : "chat")} className={cn("min-h-10 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}>Mở {historyCategoryLabel}</button></div>}
+                {view === "history" && historyCategory === "studio" && <AssistantStudioHistory canUseVisualTools={canUseVisualTools} onOpen={() => openStudioTool()} />}
+                {!historyHasConversations && historyCategory !== "studio" && <div key={historyCategory} ref={setHistoryTarget} className="flex min-w-0 flex-1 flex-col" />}
                 {historyHasConversations && historyLoading && <p role="status" className="p-3 text-sm text-on-surface/70">Đang tải lịch sử {historyCategoryLabel.toLowerCase()}…</p>}
                 {historyHasConversations && historyError && <div className="space-y-2 p-3"><p role="alert" className="text-pretty text-sm text-error">{historyError}</p><button type="button" onClick={() => setHistoryReload(value => value + 1)} className={cn("rounded-xl border border-outline-variant px-3 py-2 text-sm", focusClass)}>Thử tải lại</button></div>}
-                {historyHasConversations && !historyLoading && !historyError && visibleHistoryConversations.length === 0 && <div className="space-y-3 p-3">
-                  <p role={historySearchTerm.length === 1 ? "status" : undefined} className="text-sm">{historySearchTerm.length === 1 ? "Nhập thêm ký tự để tìm trong lịch sử." : historySearchTerm ? "Không tìm thấy cuộc trò chuyện phù hợp." : `Chưa có phiên ${historyCategoryLabel.toLowerCase()} nào trong danh sách đã tải.`}</p>
-                  {!historySearchTerm && <button type="button" onClick={() => openMode(historyCategory === "qa" ? "qa" : "work")} className={cn("rounded-xl bg-primary px-3 py-2 text-sm text-on-primary hover:bg-primary/90", focusClass)}>Bắt đầu {historyCategoryLabel.toLowerCase()}</button>}
-                </div>}
+                {historyHasConversations && !historyLoading && !historyError && visibleHistoryConversations.length === 0 &&
+                  <HistoryEmpty message={historySearchTerm.length === 1 ? "Nhập thêm ký tự để tìm trong lịch sử." : historySearchTerm ? "Không tìm thấy cuộc trò chuyện phù hợp." : undefined} />}
                 {historyHasConversations && (isLoading || retryRef.current) && <p role="status" className="p-3 text-pretty text-sm text-on-surface/70">Đợi yêu cầu hiện tại hoàn tất hoặc kiểm tra lại trước khi mở một phiên khác.</p>}
                 {historyHasConversations && visibleHistoryConversations.length > 0 && <ul className="divide-y divide-outline-variant" aria-label={`Danh sách lịch sử ${historyCategoryLabel.toLowerCase()}`}>
               {visibleHistoryConversations.map(conversation => {
   const displayConversation = { ...conversation, title: conversationPreferences[conversation.conversationId]?.title || conversation.title };
-  const isFavorite = Boolean(conversationPreferences[conversation.conversationId]?.favorite);
   return (
     <li key={conversation.conversationId} className="flex items-center gap-2">
       <button type="button" disabled={isLoading || Boolean(retryRef.current) || Boolean(deletingConversationId)} onClick={() => openPreviousConversation(displayConversation)} className={cn("min-w-0 flex-1 bg-transparent px-1 py-4 text-left hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-50", focusClass)}>
         <span className="flex items-start justify-between gap-3">
           <span className="flex min-w-0 items-center gap-2">
             <span className="line-clamp-2 min-w-0 text-sm font-semibold">{displayConversation.title}</span>
-            {isFavorite && <Star className="size-3.5 shrink-0 fill-current text-favorite" aria-hidden="true" />}
           </span>
           <time className="shrink-0 text-xs tabular-nums text-on-surface/70" dateTime={conversation.updatedAt}>{formatConversationTime(conversation.updatedAt)}</time>
         </span>
         <span className="mt-1 block line-clamp-2 text-pretty text-sm text-on-surface/80">{stripMarkdownForPreview(conversation.preview) || "Chưa có nội dung tin nhắn."}</span>
         <span className="mt-2 block text-xs tabular-nums text-on-surface/70">{conversation.messageCount} tin nhắn · {conversation.mode === "qa" ? "Trò chuyện" : "Thao tác"}</span>
       </button>
-      <AssistantConversationActionsMenu conversation={displayConversation} projects={projects} projectsLocked={!canPersonalize || mode !== "standalone"} isFavorite={isFavorite} onMove={moveConversationToProject} onOpenProjects={openProjectCreate} onToggleFavorite={toggleConversationFavorite} onRename={renameAssistantConversation} onDelete={requestConversationDelete} />
+      <AssistantConversationActionsMenu conversation={displayConversation} projects={projects} projectsLocked={!canPersonalize || mode !== "standalone"} onMove={moveConversationToProject} onOpenProjects={openProjectCreate} onRename={renameAssistantConversation} onDelete={requestConversationDelete} />
     </li>
   );
 })}

@@ -1,4 +1,4 @@
-import { requiredObjectId, scopeQuery, type LaborPartnerScope } from "../contracts";
+import { approvedSettlementStatuses, requiredObjectId, scopeQuery, type LaborPartnerScope } from "../contracts";
 import { LaborPartnerCommissionLineModel } from "../models/commission-line.model";
 import { LaborPartnerPayoutModel } from "../models/payout.model";
 import { LaborPartnerSettlementModel } from "../models/settlement.model";
@@ -43,16 +43,16 @@ export class LaborPartnerReportService {
     const enrichLine = (line: any) => ({ ...line, settlement: settlementById.get(String(line.settlementId)) });
     const enrichedLines = lines.map(enrichLine);
     const warningRows = settlements.flatMap((settlement: any) => (settlement.warnings || []).map((warning: any) => ({ ...warning, settlementId: settlement._id, periodStart: settlement.periodStart, periodEnd: settlement.periodEnd, partner: settlement.partnerId })));
-    const approvedStatuses = new Set(["approved", "partially_paid", "paid"]);
+    const approved = settlements.filter((item: any) => approvedSettlementStatuses.includes(item.status));
     const nonVoidSettlements = settlements.filter((item: any) => item.status !== "void");
 
     return {
       summary: {
         settlementCount: settlements.length,
         accruedAmount: nonVoidSettlements.reduce((sum: number, item: any) => sum + Number(item.totalAmount || 0), 0),
-        approvedAmount: settlements.filter((item: any) => approvedStatuses.has(item.status)).reduce((sum: number, item: any) => sum + Number(item.totalAmount || 0), 0),
-        paidAmount: nonVoidSettlements.reduce((sum: number, item: any) => sum + Number(item.paidAmount || 0), 0),
-        balanceAmount: nonVoidSettlements.reduce((sum: number, item: any) => sum + Number(item.balanceAmount || 0), 0),
+        approvedAmount: approved.reduce((sum: number, item: any) => sum + Number(item.totalAmount || 0), 0),
+        paidAmount: approved.reduce((sum: number, item: any) => sum + Number(item.paidAmount || 0), 0),
+        balanceAmount: approved.reduce((sum: number, item: any) => sum + Number(item.balanceAmount || 0), 0),
       },
       settlements,
       officialLines: enrichedLines.filter((line: any) => line.scheme === "official_monthly"),

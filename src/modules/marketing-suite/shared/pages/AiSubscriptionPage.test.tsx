@@ -3,12 +3,15 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+const events = vi.hoisted(() => ({ on: vi.fn<(event: string, handler: (data: { companyCode: string }) => void) => () => void>(() => vi.fn()) }));
+vi.mock('../../../../services/socketService', () => ({ socketService: events }));
 const creditMocks = vi.hoisted(() => ({ packages: vi.fn(), balance: vi.fn(), createOrder: vi.fn(), getOrder: vi.fn() }));
 vi.mock('../../../../context/AuthContext', () => ({ useAuth: () => ({ userProfile: { uid: 'staff', companyCode: 'QA', companyName: 'Công ty Minh Anh' } }) }));
 vi.mock('../../../../services/aiCreditService', () => ({ aiCreditService: { getPackages: creditMocks.packages, getBalance: creditMocks.balance, createOrder: creditMocks.createOrder, getOrder: creditMocks.getOrder } }));
 import AiSubscriptionPage from './AiSubscriptionPage';
 
 beforeEach(() => {
+  events.on.mockReturnValue(vi.fn());
   window.history.replaceState(null, '', '/goi-ai');
   creditMocks.packages.mockResolvedValue(Array.from({ length: 50 }, (_, index) => {
     const monthlyCredits = (index + 1) * 500;
@@ -68,4 +71,17 @@ test('opens the credit price list directly and switches between monthly and year
 
   await user.click(screen.getByRole('button', { name: 'Xem các gói Credit tiếp theo' }));
   expect(screen.getByRole('heading', { name: '54K Credit' })).toBeTruthy();
+});
+
+test('refreshes only the current company after a grant, without changing wallet credits', async () => {
+  render(<AiSubscriptionPage />);
+  await screen.findByText('0', { exact: true });
+  const refresh = events.on.mock.calls.find(([name]) => name === 'ai-subscription:updated')![1];
+  creditMocks.balance.mockResolvedValue({ credits: 0, companyPlan: { planName: 'AI Team', aiLimit: 1000, remaining: 900, expiresAt: '2031-07-20T10:00:00Z' } });
+  refresh({ companyCode: 'OTHER' });
+  expect(creditMocks.balance).toHaveBeenCalledTimes(1);
+  refresh({ companyCode: 'QA' });
+  expect(await screen.findByText('Gói AI riêng · AI Team')).toBeTruthy();
+  expect(screen.getByText(/Còn 900 trên 1.000 lượt AI/)).toBeTruthy();
+  expect(screen.getByText('0', { exact: true })).toBeTruthy();
 });

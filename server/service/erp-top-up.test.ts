@@ -9,7 +9,9 @@ import { CompanyModel } from "../model/company.model";
 import { ResourceItemModel } from "../model/resource-item.model";
 import { AiUsageModel } from "../modules/marketing-suite/shared/model/ai-subscription.model";
 import { aiSubscriptionService } from "../modules/marketing-suite/shared/service/ai-subscription.service";
-import { createTopUp, grantVideoActivationGift, recordTopUp, topUpBalance, reserveTopUp } from "./erp-top-up";
+import { executeSubscriptionAction } from "../super-admin/subscription-action";
+import { AdminActionModel } from "../model/admin-action.model";
+import { grantCompanyCredits, createTopUp, grantVideoActivationGift, recordTopUp, topUpBalance, reserveTopUp } from "./erp-top-up";
 
 let replica: MongoMemoryReplSet;
 beforeAll(async () => {
@@ -97,3 +99,38 @@ it("combines storage only while valid and leaves the underlying subscription and
   expect(await ResourceItemModel.countDocuments()).toBe(1);
   expect((await CompanyModel.findOne({ code: "EXTRA" }))?.serviceSubscription?.contract?.limits.storage).toBe(5e9);
 });
+
+it("grants spendable company credits once, supports refunds, and preserves ERP terms", async () => {
+  await AdminActionModel.init();
+  const companyCode = "GRANT";
+  await CompanyModel.create({ code: companyCode, name: "Grant", ownerEmail: "grant@example.test" });
+  const actorId = String(new mongoose.Types.ObjectId());
+  const idempotencyKey = randomUUID();
+  const request = {
+    input: { companyCode, quantity: 500, months: 1 }, idempotencyKey, reason: "Tặng dùng thử",
+    definition: { type: "ai.credit.grant", risk: "sensitive" as const, requiresReason: true, requiresStepUp: false, parse: (v: unknown) => v },
+  };
+  const grant = () => executeSubscriptionAction({ actorId }, request, (input, session) =>
+    grantCompanyCredits({ ...input, actorId, requestId: idempotencyKey }, session));
+  const receipt = await grant();
+  expect((await grant()).actionId).toBe(receipt.actionId);
+  expect(await ErpTopUp.countDocuments({ companyCode })).toBe(1);
+  const lot = await ErpTopUp.findOne({ companyCode }).lean();
+  expect(lot).toMatchObject({ status: "granted", amount: 0, remaining: 500, kind: "credit" });
+  expect(lot!.paymentLinkId).toBeUndefined();
+  expect((await topUpBalance(companyCode)).credit).toBe(500);
+  const context = { companyCode, assistantModel: "test", creditOnly: true };
+  const usage = await aiSubscriptionService.reserve(context, "chat", "test", { creditCost: 4 });
+  expect((await topUpBalance(companyCode)).credit).toBe(496);
+  await aiSubscriptionService.finish(usage._id, false);
+  expect((await topUpBalance(companyCode)).credit).toBe(500);
+  const spend = await aiSubscriptionService.reserve(context, "chat", "test", { creditCost: 5 });
+  await aiSubscriptionService.finish(spend._id, true);
+  expect((await topUpBalance(companyCode)).credit).toBe(495);
+  expect((await CompanyModel.findOne({ code: companyCode }))?.serviceSubscription).toBeNull();
+  await ErpTopUp.updateOne({ companyCode }, { expiresAt: new Date(0) });
+  expect((await topUpBalance(companyCode)).credit).toBe(0);
+  await expect(mongoose.connection.transaction(session => grantCompanyCredits({
+    ...request.input, actorId, requestId: randomUUID(), quantity: 10001,
+  }, session))).rejects.toThrow(/không hợp lệ/);
+}, 30000);
