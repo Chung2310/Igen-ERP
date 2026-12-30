@@ -6,11 +6,16 @@ import AiSubscriptionPage from "./AiSubscriptionPage";
 
 vi.mock("../../../../context/AuthContext", () => ({ useAuth: () => ({ userProfile: { role: "admin", uid: "A", companyCode: "ERP" } }) }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, "", "/"); });
+vi.mock("../../../../services/aiCreditService", () => ({
+  aiCreditService: { getBalance: async () => ({ credits: 0, companyPlan: { planName: "AI Plus", remaining: 850, aiLimit: 1000, expiresAt: "2031-08-10T12:00:00Z" } }) },
+}));
 const summary = { ready: true, offers: topUpCatalog, balance: { assistant: 0, credit: 0, storage: 0 }, orders: [] };
 it("quotes annual and storage tiers before sending a payment request", async () => {
   const send = vi.fn().mockResolvedValueOnce(Response.json(summary)).mockResolvedValue(Response.json({ message: "PayOS đang bận" }, { status: 400 }));
   vi.stubGlobal("fetch", send);
   render(<AiSubscriptionPage />);
+  expect(await screen.findByText("Gói AI riêng · AI Plus")).toBeTruthy();
+  expect(screen.getByText(/Còn 850 trên 1.000 lượt AI/)).toBeTruthy();
   const button = await screen.findByRole("button", { name: "Nạp Dung lượng lưu trữ qua PayOS" });
   fireEvent.click(screen.getByRole("button", { name: "Kỳ nạp Credit Trợ lý AI" }));
   fireEvent.click(screen.getByRole("option", { name: "Gói năm · 365 ngày" }));

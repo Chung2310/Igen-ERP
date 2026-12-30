@@ -1,3 +1,4 @@
+import { grantCompanyCredits } from "../service/erp-top-up";
 import { Router, type RequestHandler, type Response } from "express";
 import Joi from "joi";
 import { requireAuth, requirePermission, type AuthenticatedRequest } from "../middleware/auth";
@@ -11,7 +12,7 @@ import { aiUserSubscriptionService } from "../modules/marketing-suite/shared/ser
 
 const action = (type: string) => registerAdminAction({ type, risk: "sensitive", requiresReason: true,
   requiresStepUp: false, parse: (input: unknown) => input });
-const actions = { savePlan: action("ai.subscription.plan.save"), assign: action("ai.subscription.assign"), cancel: action("ai.subscription.cancel"), assignUser: action("ai.subscription.user.assign"), cancelUser: action("ai.subscription.user.cancel") };
+const actions = { grantCredits: action("ai.credit.grant"), savePlan: action("ai.subscription.plan.save"), assign: action("ai.subscription.assign"), cancel: action("ai.subscription.cancel"), assignUser: action("ai.subscription.user.assign"), cancelUser: action("ai.subscription.user.cancel") };
 const reason = Joi.string().trim().min(3).max(500).required();
 const objectId = Joi.string().hex().length(24).required();
 const plan = Joi.object({ code: Joi.string().trim().uppercase().pattern(/^[A-Z0-9_-]+$/).max(40).required(),
@@ -43,6 +44,23 @@ superAdminAiSubscriptionRouter.get("/ai-subscription/plans", async (_req, res, n
 });
 superAdminAiSubscriptionRouter.get("/tenants/:companyCode/ai-subscription", validateRequest({ params: companyParams }), async (req, res, next) => {
   try { res.json({ subscription: await aiSubscriptionService.summary(req.params.companyCode) }); } catch (error) { next(error); }
+});
+
+superAdminAiSubscriptionRouter.post("/tenants/:companyCode/ai-subscription/credits", idempotency, validateRequest({
+  params: companyParams,
+  body: Joi.object({ quantity: Joi.number().integer().min(1).max(120000).required(), months: Joi.number().valid(1, 12).required(), reason }),
+}), async (req: AuthenticatedRequest, res) => {
+  try {
+    const actorId = req.user!.id;
+    const idempotencyKey = String(req.headers["idempotency-key"]);
+    const companyCode = req.params.companyCode.trim().toUpperCase();
+    const result = await executeSubscriptionAction({ actorId }, {
+      definition: actions.grantCredits, reason: req.body.reason, idempotencyKey,
+      input: { companyCode, quantity: Number(req.body.quantity), months: Number(req.body.months) },
+    }, (input, session) => grantCompanyCredits({ ...input, actorId, requestId: idempotencyKey }, session));
+    notifySubscription(companyCode);
+    res.json(result);
+  } catch (error) { actionError(res, error); }
 });
 
 superAdminAiSubscriptionRouter.post("/ai-subscription/plans", idempotency, validateRequest({ body: plan }), async (req: AuthenticatedRequest, res) => {

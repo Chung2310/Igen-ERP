@@ -22,7 +22,7 @@ import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { ModuleLauncherLogo } from "../components/common/ModuleLauncherLogo";
 import { AiAssistantIcon, AttendanceCheckInIcon, MorePoliciesIcon, PaidWalletIcon } from "../components/common/HeaderShortcutIcons";
 import { cn } from "../modules/student-management/lib/utils";
-import { aiCreditService } from "../services/aiCreditService";
+import { useAiBalance } from "../hooks/useAiBalance";
 
 interface HeaderProps {
   currentTab: TabType;
@@ -46,43 +46,13 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
   const canOpenPaidPackages = canViewAiSubscription(userProfile);
   const canOpenAssistant = isModuleEnabled(userProfile?.enabledModules, "chat") && hasPermission("chat:read");
   const canUseTimekeeping = isModuleEnabled(userProfile?.enabledModules, "hr");
-  const [aiCredits, setAiCredits] = useState<number | null>(null);
+  const wallet = useAiBalance(canOpenPaidPackages ? userProfile?.uid : undefined, userProfile?.companyCode);
+  const aiCredits = wallet?.credits ?? null;
+  const planLabel = wallet?.companyPlan ? wallet.companyPlan.remaining.toLocaleString("vi-VN") + " lượt AI" : "";
   const formattedAiCredits = aiCredits === null
     ? null
     : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(aiCredits);
   const openAssistant = () => onAssistantOpen ? onAssistantOpen() : onSearchSelect("TRỢ LÝ AI");
-
-  useEffect(() => {
-    const userId = userProfile?.uid;
-    if (!userId || !canOpenPaidPackages) {
-      setAiCredits(null);
-      return;
-    }
-
-    let active = true;
-    let pending = false;
-    const loadWalletCredits = async () => {
-      if (pending) return;
-      pending = true;
-      try {
-        const balance = await aiCreditService.getBalance();
-        if (active) setAiCredits(balance.credits);
-      } catch {
-        if (active) setAiCredits(null);
-      } finally {
-        pending = false;
-      }
-    };
-
-    void loadWalletCredits();
-    const intervalId = window.setInterval(() => void loadWalletCredits(), 60_000);
-    window.addEventListener("focus", loadWalletCredits);
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", loadWalletCredits);
-    };
-  }, [canOpenPaidPackages, userProfile?.uid]);
 
   useEffect(() => {
     if (!showPoliciesMenu) return;
@@ -419,12 +389,15 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
               type="button"
               onClick={() => onSearchSelect("GÓI AI & LƯỢT SỬ DỤNG", "credits")}
               disabled={!canOpenPaidPackages}
-              aria-label={formattedAiCredits === null ? "Xem bảng giá nạp Credit AI" : `Doanh nghiệp còn ${formattedAiCredits} Credit AI. Mở bảng giá nạp`}
-              title={canOpenPaidPackages ? `${formattedAiCredits ?? "Đang tải"} Credit AI · Xem bảng giá nạp` : "Bạn chưa được cấp quyền xem Credit AI"}
+              aria-label={formattedAiCredits === null ? "Xem bảng giá nạp Credit AI" : `Doanh nghiệp còn ${formattedAiCredits} Credit AI${planLabel ? " và " + planLabel : ""}. Mở bảng giá nạp`}
+              title={canOpenPaidPackages ? `${formattedAiCredits ?? "Đang tải"} Credit AI${planLabel ? " · " + planLabel : ""} · Xem bảng giá nạp` : "Bạn chưa được cấp quyền xem Credit AI"}
               className="hidden min-h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 lg:flex"
             >
               <PaidWalletIcon className="size-5" />
-              <span className="max-w-14 truncate text-xs font-semibold tabular-nums text-primary" aria-hidden="true">{formattedAiCredits ?? "—"}</span>
+              <span className="flex flex-col text-left text-xs font-semibold tabular-nums text-primary" aria-hidden="true">
+                <span>{formattedAiCredits ?? "—"}{planLabel && " Credit"}</span>
+                {planLabel && <span className="text-on-surface">{planLabel}</span>}
+              </span>
             </button>
             <button
               type="button"
@@ -453,7 +426,7 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
               {showPoliciesMenu && <div id="header_policies_menu" className="absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-outline-variant bg-surface-container-lowest p-1.5 text-sm text-on-surface shadow-xl">
                 <p className="px-3 py-2 text-xs font-semibold text-on-surface-variant">Chính sách và quyền</p>
                 <div className="border-b border-outline-variant pb-1 lg:hidden">
-                  {canOpenPaidPackages && <button type="button" onClick={() => { setShowPoliciesMenu(false); onSearchSelect("GÓI AI & LƯỢT SỬ DỤNG", "credits"); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"><PaidWalletIcon className="size-4" />Nạp Credit AI{formattedAiCredits !== null && <span className="ml-auto tabular-nums text-primary">{formattedAiCredits}</span>}</button>}
+                  {canOpenPaidPackages && <button type="button" onClick={() => { setShowPoliciesMenu(false); onSearchSelect("GÓI AI & LƯỢT SỬ DỤNG", "credits"); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"><PaidWalletIcon className="size-4" />Nạp Credit AI{formattedAiCredits !== null && <span className="ml-auto tabular-nums text-primary">{formattedAiCredits}{planLabel && " Credit · " + planLabel}</span>}</button>}
                   {canOpenAssistant && <button type="button" onClick={() => { setShowPoliciesMenu(false); openAssistant(); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"><AiAssistantIcon className="size-4" />Trợ lý AI</button>}
                 </div>
                 <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" onClick={() => setShowPoliciesMenu(false)} className="flex min-h-10 items-center rounded-lg px-3 hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary">Bảo mật</a>

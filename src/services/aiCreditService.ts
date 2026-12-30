@@ -1,7 +1,11 @@
 import { getAccessToken } from "./authService";
 
 export type AiCreditBillingPeriod = "month" | "year";
-export interface AiCreditBalance { credits: number; nextExpiryAt: string | null }
+export interface AiCreditBalance {
+  credits: number;
+  nextExpiryAt: string | null;
+  companyPlan?: { planName: string; remaining: number; aiLimit: number; expiresAt: string } | null;
+}
 export interface AiCreditPackage {
   monthlyCredits: number;
   monthCredits: number;
@@ -46,7 +50,7 @@ export const aiCreditService = {
     return data.packages;
   },
   async getBalance() {
-    return (await request<AiCreditBalance>(""));
+    return request<AiCreditBalance>("", { cache: "no-store" });
   },
   async createOrder(monthlyCredits: number, billingPeriod: AiCreditBillingPeriod) {
     const data = await request<{ order: AiCreditPurchaseOrder }>("/orders", {
