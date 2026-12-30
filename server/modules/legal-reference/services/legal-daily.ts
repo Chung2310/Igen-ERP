@@ -1,3 +1,4 @@
+import { startSupplementWorker } from "./legal-supplement";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import mongoose from "mongoose";
@@ -133,6 +134,7 @@ export function startApiBoxSyncScheduler() {
   const tick = () => {
     void runDaily().catch(() => console.error("[LegalDaily] Scheduler unavailable"));
     void startDirectory().catch(() => console.warn("[LegalDirectory] Recovery unavailable"));
+    startSupplementWorker();
     void startSeed().catch(() => console.error("[LegalSeed] Recovery unavailable"));
   };
   tick();

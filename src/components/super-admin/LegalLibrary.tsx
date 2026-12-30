@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { superAdminRequest } from "../../services/superAdminRequest";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
-import { sendSupplement, type Progress } from "./legalSupplement";
+import { sendSupplement, readSupplementJob, type ImportJob, type Progress } from "./legalSupplement";
 
 const path = "/api/v1/super-admin/legal-library";
 const quiet = { suppressSuccessToast: true, suppressErrorToast: true };
@@ -104,15 +104,42 @@ function SupplementUpload() {
   const [running, setRunning] = useState(false);
   const task = useRef<AbortController | null>(null);
   useEffect(() => () => task.current?.abort(), []);
-  const done = progress && progress.pages === progress.total;
+  const [job, setJob] = useState<ImportJob | null>(null);
+  const [statusError, setStatusError] = useState(false);
+  const importing = job?.status === "running";
+  useEffect(() => {
+    if (running || (file && !importing)) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const next = await readSupplementJob(controller.signal);
+        if (controller.signal.aborted) return;
+        setStatusError(false);
+        setJob(next);
+        if (next?.status !== "running") return;
+      } catch {
+        if (controller.signal.aborted) return;
+        setStatusError(true);
+      }
+      timer = setTimeout(poll, 5000);
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [running, file, importing]);
+  const done = !!file && job?.status === "completed";
+  const submitting = running && !!progress && progress.pages === progress.total;
   async function start() {
-    if (!file || task.current) return;
+    if (!file || task.current || importing) return;
+    setJob(null);
+    setProgress(undefined);
     const controller = new AbortController();
     task.current = controller;
     setError("");
     setRunning(true);
     try {
-      await sendSupplement(file, controller.signal, setProgress);
+      const next = await sendSupplement(file, controller.signal, setProgress);
+      if (!controller.signal.aborted) setJob(next);
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Không thể nhập bổ sung.");
     } finally {
@@ -125,17 +152,24 @@ function SupplementUpload() {
     <p>Kho hiện tại vẫn phục vụ Hỏi đáp. Văn bản mới được lưu riêng để rà soát hiệu lực.</p>
     <label className="block font-medium text-on-surface" htmlFor="supplement-file">Chọn gói ZIP mở rộng</label>
     <input id="supplement-file" type="file" accept=".zip" className="block w-full min-w-0 text-sm"
-      disabled={running} aria-describedby={error ? "supplement-help supplement-error" : "supplement-help"}
-      onChange={e => { setFile(e.target.files?.[0]); setProgress(undefined); setError(""); }} />
-    <p id="supplement-help">Giữ trang mở khi tải. Nếu bị gián đoạn, chọn lại cùng tệp để tiếp tục từ phần đã lưu.</p>
+      disabled={running || importing} aria-describedby={error ? "supplement-help supplement-error" : "supplement-help"}
+      onChange={e => { setFile(e.target.files?.[0]); setProgress(undefined); setError(""); setJob(null); setStatusError(false); }} />
+    <p id="supplement-help">Giữ trang mở đến khi có thông báo đã tải đủ và bắt đầu nhập ngầm. Nếu tải bị gián đoạn, chọn lại cùng tệp để tiếp tục.</p>
     {error && <p id="supplement-error" role="alert" className="text-error">{error}</p>}
+    {statusError && <p role="alert" className="text-error">Chưa đọc được tiến độ nhập ngầm. Đang thử lại.</p>}
+    {job?.status === "failed" && <p role="alert" className="text-error">Nhập ngầm bị gián đoạn ở lô {job.pages + 1}. Chọn lại cùng tệp và tiếp tục để dùng các lô đã tải.</p>}
     <p role="status" className="tabular-nums">
-      {running ? "Đang kiểm tra và nhập" : done ? "Đã nhập xong" : progress ? "Đã tạm dừng" : ""}
-      {progress && <> · {format(progress.pages)}/{format(progress.total)} lô · {format(progress.added)} bản chờ rà soát · {format(progress.skipped)} bản trùng</>}
+      {job ? <>
+        {importing ? "Đã tải đủ. Máy chủ đang nhập ngầm, bạn có thể đóng trang." : job.status === "completed" ? "Đã nhập xong" : "Đã nhập một phần"}
+        {" · "}{format(job.pages)}/{format(job.total)} lô · {format(job.added)} bản chờ rà soát · {format(job.skipped)} bản trùng
+      </> : <>
+        {running ? (submitting ? "Đang xác nhận nhập ngầm" : "Đang tải lên") : progress ? "Đã tạm dừng tải" : ""}
+        {progress && <> · {format(progress.pages)}/{format(progress.total)} lô đã tải</>}
+      </>}
     </p>
     <button type="button" className={primaryCreateButtonClass} aria-describedby="supplement-help"
-      disabled={!file || Boolean(done)} onClick={() => running ? task.current?.abort() : void start()}>
-      {running ? "Tạm dừng tải" : progress || error ? "Tiếp tục tải" : "Tải lên và bổ sung"}
+      disabled={!file || importing || done || submitting} onClick={() => running ? task.current?.abort() : void start()}>
+      {running ? (submitting ? "Đang xác nhận" : "Tạm dừng tải") : job?.status === "failed" ? "Tiếp tục nhập bổ sung" : !job && (progress || error) ? "Tiếp tục tải" : "Tải lên và bổ sung"}
     </button>
   </section>;
 }

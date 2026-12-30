@@ -3,7 +3,7 @@ import { researchIndex } from "../modules/legal-reference/services/legal-researc
 import { startDirectory, pauseDirectory, directoryStatus } from "../modules/legal-reference/services/legal-directory";
 import { legalMetrics } from "../modules/legal-reference/services/legal-metrics";
 import { getVectorStatus } from "../modules/legal-reference/services/legal-semantic";
-import { InvalidSupplement, supplementPlan, uploadSupplement } from "../modules/legal-reference/services/legal-supplement";
+import { InvalidSupplement, queueSupplement, startSupplementWorker, supplementPlan, supplementStatus, uploadSupplement } from "../modules/legal-reference/services/legal-supplement";
 import { pauseSeed, seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
 import { dailyStatus, toggleDaily, runDaily } from "../modules/legal-reference/services/legal-daily";
 import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
@@ -147,6 +147,21 @@ superAdminRouter.get("/legal-library/supplement", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     return res.json(await supplementPlan());
   } catch (error) { return res.status(503).json(supplementFailure(req, error, "Không đọc được tiến độ nhập bổ sung.")); }
+});
+superAdminRouter.get("/legal-library/supplement/status", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  try { return res.json({ job: await supplementStatus() }); }
+  catch (error) { return res.status(503).json(supplementFailure(req, error, "Không đọc được tiến độ nhập ngầm.")); }
+});
+superAdminRouter.post("/legal-library/supplement/import", async (req, res) => {
+  try {
+    const job = await queueSupplement(req.body?.hashes);
+    if (job.status === "running") startSupplementWorker();
+    return res.status(202).json({ job });
+  } catch (error) {
+    if (error instanceof InvalidSupplement) return res.status(400).json({ message: error.message });
+    return res.status(503).json(supplementFailure(req, error, "Chưa xác nhận được việc nhập ngầm. Hãy tiếp tục với cùng tệp."));
+  }
 });
 superAdminRouter.put("/legal-library/supplement/:hash/:total/:index", raw({ type: "application/octet-stream", limit: "900kb", inflate: false }), async (req, res) => {
   try {

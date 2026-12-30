@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { sendSupplement, supplementaryPages } from "./legalSupplement";
 
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("../../services/sessionRefresh", () => ({refreshAccessToken:refresh,wasTokenRefreshed:()=>false}));
+const job = {status:"running",pages:0,total:1,added:0,skipped:0};
 const request = vi.hoisted(() => vi.fn());
 vi.mock("../../services/superAdminRequest", () => ({ superAdminRequest: request }));
 
@@ -28,14 +31,16 @@ it("skips the seed, resumes a partial page, and sends nothing on replay",async (
   const file = archive(bytes,hash);
   const signal = new AbortController().signal;
   const report = vi.fn();
-  request.mockResolvedValueOnce({complete:[],partial:[{hash,index:0}]})
-    .mockResolvedValueOnce({count:5,added:3})
-    .mockResolvedValueOnce({complete:[{_id:hash,count:5,added:3}],partial:[]});
+  request.mockResolvedValueOnce({staged:[],complete:[],partial:[{hash,index:0}]})
+    .mockResolvedValueOnce({staged:true})
+    .mockResolvedValueOnce({job})
+    .mockResolvedValueOnce({staged:[],complete:[{_id:hash,count:5,added:3}],partial:[]}).mockResolvedValueOnce({job});
   await sendSupplement(file,signal,report);
   expect(request.mock.calls[1][0]).toContain(hash+"/2/1");
   expect(request.mock.calls[1][1].body.size).toBe(12);
   await sendSupplement(file,signal,report);
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(request.mock.calls[2][1]).toMatchObject({method:"POST",body:JSON.stringify({hashes:[hash]})});
   expect(report).toHaveBeenLastCalledWith({pages:1,total:1,added:3,skipped:2});
 });
 
@@ -44,7 +49,7 @@ it("rejects a broken ZIP and a cancelled read", async () => {
   await expect(supplementaryPages(new Blob(),AbortSignal.abort())).rejects.toMatchObject({name:"AbortError"});
 });
 
-afterEach(() => { request.mockReset(); vi.useRealTimers(); });
+afterEach(() => { request.mockReset(); refresh.mockReset(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const uploadOne = (signal = new AbortController().signal) => {
   const bytes = Buffer.from("sample");
@@ -54,15 +59,15 @@ const uploadOne = (signal = new AbortController().signal) => {
 
 it("retries only the same verified bytes after a network error and lost acknowledgement", async () => {
   vi.useFakeTimers();
-  request.mockResolvedValueOnce({complete:[],partial:[]})
+  request.mockResolvedValueOnce({staged:[],complete:[],partial:[]})
     .mockRejectedValueOnce(new TypeError("Failed to fetch"))
     .mockRejectedValueOnce({status:503})
-    .mockResolvedValueOnce({count:1,added:1});
+    .mockResolvedValueOnce({staged:true}).mockResolvedValueOnce({job});
   const result = uploadOne();
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   await vi.advanceTimersByTimeAsync(6000);
   await result;
-  const calls = request.mock.calls.slice(1);
+  const calls = request.mock.calls.slice(1,4);
   expect(calls).toHaveLength(3);
   for (const [url,options] of calls) {
     expect(url).toBe(calls[0][0]);
@@ -71,7 +76,7 @@ it("retries only the same verified bytes after a network error and lost acknowle
 });
 
 it.each([400,401,403,413,429])("stops on HTTP %i with the location and request ID", async status => {
-  request.mockResolvedValueOnce({complete:[],partial:[]})
+  request.mockResolvedValueOnce({staged:[],complete:[],partial:[]})
     .mockRejectedValueOnce(Object.assign(new Error("Lỗi"),{status,correlationId:"ref-test"}));
   await expect(uploadOne()).rejects.toThrow(new RegExp("Lô 1/1, phần 1/1 .*HTTP "+status+".*ref-test"));
   expect(request).toHaveBeenCalledTimes(2);
@@ -97,4 +102,49 @@ it("limits repeated timeouts even on the progress request", async () => {
   await vi.advanceTimersByTimeAsync(186000);
   await result;
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("renews a token before expiry and retries a slow refresh without restarting the upload", async () => {
+  const token = (ttl:number) => "header."+btoa(JSON.stringify({exp:Date.now()/1000+ttl}))+".sig";
+  let value = token(30);
+  vi.stubGlobal("localStorage",{ getItem: () => value });
+  refresh.mockRejectedValueOnce(new Error("Làm mới phiên đăng nhập quá lâu."))
+    .mockImplementationOnce(async () => (value=token(900)));
+  request.mockResolvedValueOnce({staged:[],complete:[],partial:[]})
+    .mockResolvedValueOnce({staged:true}).mockResolvedValueOnce({job});
+  expect(await uploadOne()).toEqual(job);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledTimes(3);
+},10000);
+
+it("skips the first 178 imported pages and resumes part two of five on page 179",async () => {
+  const bytes=Buffer.alloc(4*900*1024+1);
+  const hash=createHash("sha256").update(bytes).digest("hex");
+  const files:Record<string,{bytes:number;sha256:string}>={};
+  const complete=Array.from({length:178},(_,i)=>({_id:createHash("sha256").update(String(i)).digest("hex"),added:1,count:1}));
+  const parts=complete.map(({_id},i)=>{
+    const name="rag/"+(171+i)+".jsonl.gz";
+    files[name]={bytes:1,sha256:_id};
+    return member(name,Buffer.alloc(1));
+  });
+  files["rag/349.jsonl.gz"]={bytes:bytes.length,sha256:hash};
+  const tail=Buffer.alloc(30);
+  tail.writeUInt32LE(0x02014b50);
+  const file=new Blob([Buffer.concat([...parts,member("rag/349.jsonl.gz",bytes),
+    member("legacy/origin.json",Buffer.from("{}")),member("manifest.json",Buffer.from(JSON.stringify(files))),tail])]);
+  request.mockResolvedValueOnce({complete,partial:[{hash,index:0}],staged:[]})
+    .mockResolvedValueOnce({pending:true}).mockResolvedValueOnce({pending:true})
+    .mockResolvedValueOnce({pending:true}).mockResolvedValueOnce({staged:true})
+    .mockResolvedValueOnce({job:{...job,total:179}});
+  await sendSupplement(file,new AbortController().signal,vi.fn());
+  expect(request.mock.calls[1][0]).toContain(hash+"/5/1");
+  expect(request.mock.calls[5][0]).toMatch(/supplement\/import$/);
+  expect(request).toHaveBeenCalledTimes(6);
+},15000);
+
+it("submits a fully staged ZIP after a lost import response without uploading bytes",async () => {
+  const hash=createHash("sha256").update("sample").digest("hex");
+  request.mockResolvedValueOnce({staged:[hash],complete:[],partial:[]}).mockResolvedValueOnce({job});
+  expect(await uploadOne()).toEqual(job);
+  expect(request.mock.calls.map(c=>c[1].method)).toEqual([undefined,"POST"]);
 });
