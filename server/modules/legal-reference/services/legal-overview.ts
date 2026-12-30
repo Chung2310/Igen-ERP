@@ -196,6 +196,7 @@ export async function research<T extends Row>(
   lookup:(phrase:string, day:string, mode:Mode)=>Promise<T[] | null>,
   report:Report,
   namedLaw?: { name: string; lookup: (day: string) => Promise<T[]>; related?: (day:string)=>Promise<T[]>; official?: (day:string)=>Promise<T[]> },
+  supplement?: (phrase:string,day:string)=>Promise<T[]>,
 ) {
   report("planning");
   const intents = [...request.intents];
@@ -250,19 +251,21 @@ export async function research<T extends Row>(
       }
     });
   }
-  if (namedLaw?.official && request.mode === "asOf") {
+  if ((namedLaw?.official || supplement) && request.mode === "asOf") {
     const days=request.dates.filter(day=>{
       const atDate=groups.filter(g=>g.day===day);
-      return atDate.some(g=>g.incomplete) || new Set(atDate.flatMap(g=>g.rows.map(row=>row.sourceUrl))).size<2;
+      return atDate.some(g=>g.incomplete) || (namedLaw?.official && new Set(atDate.flatMap(g=>g.rows.map(row=>row.sourceUrl))).size<2);
     });
     if (days.length) {
       report("supplementing");
-      const online:Group<T>[] = days.map(day=>({day,topic:{label:"Đối chiếu nguồn chính thức",search:namedLaw.name,alternative:namedLaw.name},rows:[],incomplete:true}));
+      const online:Group<T>[] = days.map(day=>({day,topic:{label:"Đối chiếu nguồn chính thức",search:namedLaw?.name ?? query,alternative:namedLaw?.name ?? query},rows:[],incomplete:true}));
       await parallel(online,async g=>{
-        const hits=await namedLaw.official!(g.day).catch(error=>{
+        const gap=groups.find(group=>group.day===g.day && group.incomplete && topics.includes(group.topic));
+        const [portalHits,liveHits]=await Promise.all([namedLaw?.official?.(g.day).catch(error=>{
           if (error?.name==="TimeoutError" || error?.code===50 || [502,503,504].includes(error?.status)) return [];
           throw error;
-        });
+        }) ?? [], gap && supplement ? supplement(gap.topic.search,g.day).catch(()=>[]) : []]);
+        const hits=[...liveHits,...portalHits];
         const known=new Set(groups.filter(group=>group.day===g.day).flatMap(group=>group.rows.map(evidenceKey)));
         g.rows=hits.filter(row=>row.sourceUrl && row.text.trim() && row.effectiveDate && row.effectiveDate<=g.day &&
           row.issueDate && row.issueDate<=g.day && !known.has(evidenceKey(row))).slice(0,4);

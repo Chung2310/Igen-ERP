@@ -7,7 +7,7 @@ import {
 } from "./legal-reference.service";
 
 const portal = "https://vanban.chinhphu.vn/";
-const ministry = "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/";
+export const ministry = "https://vbpl-bientap-gateway.moj.gov.vn/api/qtdc/public/doc/";
 export class SourceUnavailable extends Error {
   constructor(
     message: string,
@@ -56,7 +56,7 @@ type Result = {
   jurisdiction?: string;
 };
 type Read = (url: string, form?: URLSearchParams) => Promise<string>;
-async function request(url: string, form?: URLSearchParams, signal?:AbortSignal) {
+export async function request(url: string, form?: URLSearchParams, signal?:AbortSignal) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(url, {
