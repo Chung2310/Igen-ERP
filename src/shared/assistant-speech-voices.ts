@@ -44,6 +44,7 @@ export type AssistantSpeechVoiceProfile = AssistantSpeechVoiceOption;
 export type AssistantSpeechVoice = string;
 export const assistantSpeechVoices: readonly string[] = assistantSpeechVoiceProfiles.map(({ id }) => id);
 export const defaultAssistantSpeechVoice: AssistantSpeechVoice = "sarah";
+export const ngocHuyenVoice = { id: "hn_female_ngochuyen_full_48k-fhg", name: "Ngọc Huyền" } as const;
 
 const VOICE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{1,79}$/i;
 let registeredDynamicVoices: readonly AssistantSpeechVoiceOption[] = [];

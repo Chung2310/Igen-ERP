@@ -1,3 +1,4 @@
+import { restoredMeeting, useMeetingResumeScope } from "./MeetingSession";
 import { AssistantQuotationRevision } from "./AssistantQuotationRevision";
 import { AssistantEstimatePreview } from "./AssistantEstimatePreview";
 import { flushSync } from "react-dom";
@@ -478,7 +479,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     return () => controller.abort();
   }, [canPersonalize]);
   const [password, setPassword] = useState("");
-  const [view, setView] = useState<"chat" | "history" | "notebook" | "meeting" | "projects" | "tools" | "agents">("chat");
+  const resumeScope = useMeetingResumeScope();
+  const [view, setView] = useState<"chat" | "history" | "notebook" | "meeting" | "projects" | "tools" | "agents">(() => resumeScope === storageScope || restoredMeeting(storageScope) ? "meeting" : "chat");
   const [mountedViews, setMountedViews] = useState({ notebook: false, meeting: false, projects: false, tools: false, agents: false });
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   useEffect(() => {
@@ -2245,6 +2247,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       onToggle={mode === "popup" ? (event) => {
         const open = event.newState === "open";
         setIsOpen(open);
+        if (open && resumeScope === storageScope) changeView("meeting");
         if (open) event.currentTarget.querySelector<HTMLTextAreaElement | HTMLSelectElement>(view === "chat" ? "#erp-chatbot-input" : "select")?.focus({ preventScroll: true });
         if (!open) {
           closeSpeech(); stopReplySpeech();

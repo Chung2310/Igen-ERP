@@ -1,3 +1,4 @@
+import { meetingAudioLimit } from "../../src/shared/meeting-audio-limits";
 import { hasCompleteFeatures } from "../service/erp-features";
 import { Router, type Response } from "express";
 import { randomUUID } from "node:crypto";
@@ -10,6 +11,7 @@ import type { AuthenticatedRequest } from "../middleware/auth";
 import { requireAuth, requirePermission } from "../middleware/auth";
 import { validateRequest } from "../middleware/validation";
 import { AssistantError } from "./policy";
+import { appendMeeting, beginMeeting, getMeetingAudio, meetingStatus, updateMeeting } from "./meeting-recordings";
 import { withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { assistantPromptTemplateCreateSchema, assistantPromptTemplateFavoriteSchema, createAssistantPromptTemplate, listAssistantPromptTemplates, setAssistantPromptTemplateFavorite } from "./prompt-library";
 import { listWorkflows, saveWorkflow } from "./workflows";
@@ -97,6 +99,34 @@ assistantRouter.get("/conversations/:id/files/:fileId", validateRequest({ params
 });
 assistantRouter.use(personalizationGuard);
 assistantRouter.use(visualToolsGuard);
+
+function meetingOwner(req: AuthenticatedRequest) {
+  if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để ghi âm.", 403);
+  return { companyCode: req.user.companyCode, userId: req.user.id };
+}
+const meetingParams = Joi.object({ id });
+const meetingUpload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 2, fieldSize: 64, fileSize: 512 * 1024 } });
+assistantRouter.post("/meetings", expensiveApiRateLimiter, wrap(req => beginMeeting(meetingOwner(req))));
+assistantRouter.get("/meetings/:id", validateRequest({ params: meetingParams }), wrap(req => meetingStatus(meetingOwner(req), req.params.id)));
+assistantRouter.post("/meetings/:id/chunks", validateRequest({ params: meetingParams }), (req, res, next) => {
+  meetingUpload.single("audio")(req, res, error => error
+    ? res.status(400).json({ success: false, message: "Đoạn ghi âm không hợp lệ." }) : next());
+}, wrap(req => {
+  if (!req.file || typeof req.body.segment !== "string") throw new AssistantError("Thiếu đoạn ghi âm.");
+  return appendMeeting(meetingOwner(req), req.params.id, req.body.segment, Number(req.body.seq), req.file.buffer, req.query.recover === "1");
+}));
+assistantRouter.post("/meetings/:id", validateRequest({ params: meetingParams, body: Joi.object({
+  action: Joi.string().valid("heartbeat", "leave", "finish", "retry", "cancel").required(),
+  signalAt: Joi.number().integer().positive(),
+  title: Joi.string().allow("").max(300).default(""), notes: Joi.string().allow("").max(10000).default(""),
+}) }), wrap(req => updateMeeting(meetingOwner(req), req.params.id, req.body.action, req.body.title, req.body.notes, req.body.signalAt)));
+assistantRouter.get("/meetings/:id/audio/:segment", validateRequest({ params: meetingParams.append({
+  segment: Joi.string().pattern(/^\d{13}\.(webm|ogg|m4a|mp3|wav)$/).required(),
+}) }), wrap(async (req, res) => {
+  const audio = await getMeetingAudio(meetingOwner(req), req.params.id, req.params.segment);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.attachment("cuoc-hop-" + req.params.segment).send(audio);
+}));
 assistantRouter.get("/settings", wrap(getSettings));
 const assistantProjectSchema = Joi.object({
   id, name: Joi.string().trim().min(1).max(100).required(),
@@ -152,7 +182,7 @@ assistantRouter.patch("/prompt-templates/:templateId/favorite", validateRequest(
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để cập nhật yêu thích.", 403);
   return setAssistantPromptTemplateFavorite({ companyCode: req.user.companyCode, userId: req.user.id }, req.params.templateId, req.body.favorite);
 }));
-const studioAudioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, callback) => callback(null, /\.(mp3|wav|m4a|ogg|flac|webm)$/i.test(file.originalname)) });
+const studioAudioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: meetingAudioLimit, files: 1 }, fileFilter: (_req, file, callback) => callback(null, /\.(mp3|wav|m4a|ogg|flac|webm)$/i.test(file.originalname)) });
 const studioGeneratedMimeTypes = new Set([
   "image/png", "image/jpeg", "image/webp", "image/svg+xml", "video/mp4", "audio/mpeg", "text/plain", "text/csv",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -550,12 +580,12 @@ assistantRouter.post("/jobs", (req: any, res: any, next: any) => Object.prototyp
 assistantRouter.get("/jobs/:requestId", validateRequest({ params: Joi.object({requestId:id}) }), wrap(req => assistantJobStatus(req, req.params.requestId)));
 assistantRouter.post("/jobs/:requestId/cancel", validateRequest({ params: Joi.object({requestId:id}) }), wrap(req => cancelAssistantJob(req, req.params.requestId)));
 assistantRouter.get("/speech/voices", wrap(() => listSpeechVoices()));
-assistantRouter.post("/speech", expensiveApiRateLimiter, validateRequest({ body: Joi.object({ text: Joi.string().trim().min(1).max(12000).required(), voice: Joi.string().trim().min(2).max(80).pattern(/^[a-z0-9][a-z0-9_-]*$/i), controls: Joi.object({ speed: Joi.number().min(0.5).max(2), pausePeriod: Joi.number().min(0).max(3), pauseComma: Joi.number().min(0).max(3), pauseSemicolon: Joi.number().min(0).max(3), pauseNewline: Joi.number().min(0).max(3) }) }) }), async (req: any, res: any) => {
+assistantRouter.post("/speech", expensiveApiRateLimiter, validateRequest({ body: Joi.object({ provider: Joi.string().valid("vbee"), text: Joi.string().trim().min(1).max(12000).required(), voice: Joi.string().trim().min(2).max(80).pattern(/^[a-z0-9][a-z0-9_-]*$/i), controls: Joi.object({ speed: Joi.number().min(0.5).max(2), pausePeriod: Joi.number().min(0).max(3), pauseComma: Joi.number().min(0).max(3), pauseSemicolon: Joi.number().min(0).max(3), pauseNewline: Joi.number().min(0).max(3) }) }) }), async (req: any, res: any) => {
   const controller = new AbortController();
   const abortOnClose = () => { if (!res.writableEnded) controller.abort(); };
   res.once("close", abortOnClose);
   try {
-    const audio = await synthesizeVietnameseSpeech(req.body.text, controller.signal, req.body.voice, req.body.controls);
+    const audio = await synthesizeVietnameseSpeech(req.body.text, controller.signal, req.body.voice, req.body.controls, req.body.provider);
     if (controller.signal.aborted) return;
     if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu audio vào iGen Drive.", 403);
     await saveGeneratedFileBufferToIgenDrive({

@@ -1,41 +1,290 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AssistantMeetingNotes } from "./AssistantMeetingNotes";
+import { downloadGeneratedBlob } from "../../services/generatedFileExport";
+import { MeetingBar, MeetingProvider, followMeetingLink, restoredMeeting } from "./MeetingSession";
 
-afterEach(cleanup);
+const { transcribe, chat, speech, speechVoices, downloadSavedBlob } = vi.hoisted(() => ({
+  transcribe: vi.fn(), chat: vi.fn(), speech: vi.fn(), speechVoices: vi.fn(), downloadSavedBlob: vi.fn(),
+}));
+vi.mock("../../services/assistantService", () => ({ assistantService: { transcribeStudioAudio: transcribe, speech, speechVoices } }));
+vi.mock("../../services/generatedFileExport", () => ({ downloadSavedBlob, downloadGeneratedBlob: vi.fn() }));
+vi.mock("../../services/assistantAgentService", () => ({ assistantAgentService: { chat } }));
+vi.mock("./AssistantMessageContent", () => ({ AssistantMessageContent: ({ content }: { content: string }) => <p>{content}</p> }));
+
+const stopTrack = vi.fn();
+const stream = { getTracks: () => [{ stop: stopTrack }] };
+class Recorder {
+  static current: Recorder;
+  static isTypeSupported() { return true; }
+  mimeType = "audio/webm";
+  state = "inactive";
+  stream = stream;
+  ondataavailable?: (e: { data: Blob }) => void;
+  requestData = vi.fn();
+  onstop?: () => void;
+  start() { Recorder.current = this; this.state = "recording"; }
+  pause() { this.state = "paused"; }
+  resume() { this.state = "recording"; }
+  stop() {
+    this.state = "inactive";
+    this.ondataavailable?.({ data: new Blob(["speech"]) });
+    this.onstop?.();
+  }
+}
+
+function workspace(show = true) {
+  return <MeetingProvider>
+    <MeetingBar />
+    {show && <AssistantMeetingNotes storageScope="company:user:branch" />}
+  </MeetingProvider>;
+}
+const bar = () => within(screen.getByRole("region", { name: "Điều khiển cuộc họp" }));
+async function start() {
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Bắt đầu ghi âm" })); });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  for (const name of ["localStorage", "sessionStorage"]) {
+    const data = new Map<string, string>();
+    vi.stubGlobal(name, {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key),
+    });
+  }
+  vi.stubGlobal("MediaRecorder", Recorder);
+  Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: vi.fn().mockResolvedValue(stream) }, configurable: true });
+  transcribe.mockResolvedValue({ id: "m1", text: "Họp vào thứ hai", createdAt: new Date().toISOString() });
+  chat.mockResolvedValue({ reply: "Đã thống nhất lịch họp" });
+  speech.mockResolvedValue(new Blob(["audio"], { type: "audio/mpeg" }));
+  speechVoices.mockResolvedValue({ provider: "vbee", voices: [{ id: "another", name: "Minh Quân" }, { id: "huyen", name: "Ngọc Huyền" }] });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("AssistantMeetingNotes", () => {
-  it("shows recording sources and makes the service boundary clear", () => {
-    render(<AssistantMeetingNotes />);
-    const direct = screen.getByRole("button", { name: "Ghi âm trực tiếp" });
-    expect(direct.getAttribute("aria-pressed")).toBe("true");
-    expect(direct.className).toContain("assistant-meeting-source");
-    expect(direct.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 24 24");
-    fireEvent.click(screen.getByRole("button", { name: "Ghi âm tab trình duyệt" }));
-    expect(screen.getByRole("button", { name: "Ghi âm tab trình duyệt" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByRole("button", { name: "Lịch sử" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu ghi âm" }));
-    expect(screen.getByRole("status").textContent).toContain("dịch vụ được kết nối");
+  async function openMinutes(summary = "## Tóm tắt\n- **Chốt lịch** thứ hai.") {
+    const key = "igen_erp_meeting_minutes:company:user:branch";
+    localStorage.setItem(key, JSON.stringify([{
+      id: "m1", title: "Nhóm A/B", notes: "", transcript: "Bản chép lời riêng",
+      summary, fileName: "hop.webm", createdAt: new Date().toISOString(),
+    }]));
+    sessionStorage.setItem(key + ":current", "m1");
+    await act(async () => { render(workspace()); });
+  }
+
+  it("exports the summary separately from the transcript without generating speech", async () => {
+    await openMinutes();
+    const button = screen.getByRole("button", { name: "Tải bản tóm tắt (.txt)" });
+    expect(button.previousElementSibling?.textContent).toBe("Tải bản chép lời (.txt)");
+    vi.mocked(downloadGeneratedBlob).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { fireEvent.click(button); });
+    expect(screen.getByRole("alert").textContent).toContain("Không tải được bản tóm tắt");
+    await act(async () => { fireEvent.click(button); });
+    expect(downloadGeneratedBlob).toHaveBeenLastCalledWith(expect.any(Blob), "Nhóm A-B-tom-tat.txt", "AI Studio");
+    const reader = new FileReader();
+    const text = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsText(vi.mocked(downloadGeneratedBlob).mock.calls[1][0]);
+    });
+    expect(text).toContain("Chốt lịch thứ hai.");
+    expect(text).not.toContain("Bản chép lời riêng");
+    expect(speech).not.toHaveBeenCalled();
   });
 
-  it("switches to a local upload draft without duplicating history", () => {
-    render(<AssistantMeetingNotes />);
-    fireEvent.click(screen.getByRole("button", { name: "Tải tài liệu" }));
-    const create = screen.getByRole("button", { name: "Tạo ghi chép" }) as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Tệp cuộc họp"), { target: { files: [new File(["notes"], "hop.txt", { type: "text/plain" })] } });
-    expect(create.disabled).toBe(false);
-    expect(screen.getByText("hop.txt")).toBeTruthy();
-    fireEvent.click(create);
-    expect(screen.getByRole("status").textContent).toContain("Tệp đã được chọn trên giao diện");
-    expect(screen.queryByRole("button", { name: "Lịch sử" })).toBeNull();
+  it("only offers the transcript until a summary exists", async () => {
+    await openMinutes("");
+    expect(screen.queryByRole("button", { name: "Tải bản tóm tắt (.txt)" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Tải bản chép lời (.txt)" })).toBeTruthy();
   });
 
-  it("keeps the existing popup layout", () => {
+  it("downloads the formatted summary as MP3 with Ngọc Huyền by default or the selected Vbee voice", async () => {
+    await openMinutes();
+    const trigger = screen.getByRole("button", { name: "Giọng đọc Vbee" });
+    expect(trigger.textContent).toContain("Ngọc Huyền");
+    const download = screen.getByRole("button", { name: "Tải tóm tắt (MP3)" });
+    await act(async () => { fireEvent.click(download); });
+    expect(speech).toHaveBeenCalledWith("Tóm tắt\nChốt lịch thứ hai.", expect.anything(), "huyen", undefined, "vbee");
+    expect(downloadSavedBlob).toHaveBeenCalledWith(expect.any(Blob), "Nhóm A-B-tom-tat.mp3");
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: "Minh Quân" }));
+    await act(async () => { fireEvent.click(download); });
+    expect(speech).toHaveBeenLastCalledWith(expect.any(String), expect.anything(), "another", undefined, "vbee");
+  });
+
+  it("keeps Ngọc Huyền when voice discovery fails and lets the user retry a failed download", async () => {
+    speechVoices.mockResolvedValueOnce({ provider: "openrouter", voices: [{ id: "wrong", name: "Other" }] });
+    speech.mockRejectedValueOnce(new Error("Vbee chưa sẵn sàng"));
+    await openMinutes();
+    const download = screen.getByRole("button", { name: "Tải tóm tắt (MP3)" });
+    await act(async () => { fireEvent.click(download); });
+    expect(screen.getByRole("alert").textContent).toContain("Vbee chưa sẵn sàng");
+    expect(downloadSavedBlob).not.toHaveBeenCalled();
+    expect(speech.mock.calls[0][2]).toBe("hn_female_ngochuyen_full_48k-fhg");
+    await act(async () => { fireEvent.click(download); });
+    expect(downloadSavedBlob).toHaveBeenCalledOnce();
+  });
+
+  it("warns at 45 MB of recorded data and finishes at 49 MB before the time limit", async () => {
+    render(workspace());
+    await start();
+    const emit = (mb: number) => act(() => {
+      const data = new Blob(["audio"]);
+      Object.defineProperty(data, "size", { value: mb * 1024 * 1024 });
+      Recorder.current.ondataavailable?.({ data });
+    });
+    emit(44);
+    expect(bar().queryByRole("alert")).toBeNull();
+    emit(1);
+    expect(bar().getByRole("alert").textContent).toContain("50 MB");
+    expect(stopTrack).not.toHaveBeenCalled();
+    emit(4);
+    expect(bar().getByRole("status").textContent).toContain("không vượt quá 50 MB");
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(stopTrack).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(chat).toHaveBeenCalledOnce();
+  });
+
+  it("excludes pauses across modules, warns at 47 minutes and opens the minutes at 50", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const tick = (minute: number) => act(() => {
+      now = minute * 60_000;
+      vi.advanceTimersByTime(1000);
+    });
+    const ui = render(workspace());
+    await start();
+    fireEvent.change(screen.getByLabelText("Tiêu đề ghi chú"), { target: { value: "Họp nhóm" } });
+    fireEvent.change(screen.getByLabelText("Ghi chú cuộc họp"), { target: { value: "Lịch tuần" } });
+    ui.rerender(workspace(false));
+    expect(stopTrack).not.toHaveBeenCalled();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    tick(10);
+    fireEvent.click(bar().getByLabelText("Tạm dừng ghi âm"));
+    tick(20);
+    expect(bar().getByRole("timer").textContent).toBe("00:10:00");
+    fireEvent.click(bar().getByLabelText("Tiếp tục ghi âm"));
+    tick(56 + 59 / 60);
+    expect(bar().queryByRole("alert")).toBeNull();
+    tick(57);
+    expect(bar().getByRole("alert").textContent).toContain("Sắp đến giới hạn");
+    expect(bar().getByRole("alert").textContent).toContain("50 MB");
+    expect(bar().getByRole("alert").textContent).not.toContain("100 MB");
+    ui.rerender(workspace());
+    expect((screen.getByLabelText("Ghi chú cuộc họp") as HTMLTextAreaElement).value).toBe("Lịch tuần");
+    ui.rerender(workspace(false));
+    tick(59 + 59 / 60);
+    expect(stopTrack).not.toHaveBeenCalled();
+    tick(60);
+    expect(bar().getByRole("status").textContent).toContain("50 phút");
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(stopTrack).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(chat.mock.calls[0][1][0].content).toContain("Lịch tuần");
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    ui.rerender(workspace());
+    expect(screen.getByRole("heading", { name: "Họp nhóm" })).toBeTruthy();
+    expect(screen.getByText("Đã thống nhất lịch họp")).toBeTruthy();
+    expect(screen.queryByText("Bắt đầu ghi âm")).toBeNull();
+    expect(restoredMeeting("company:user:branch")?.summary).toBe("Đã thống nhất lịch họp");
+    expect(restoredMeeting("company:other:branch")).toBeUndefined();
+    ui.unmount();
+    render(workspace());
+    expect(screen.getByRole("heading", { name: "Họp nhóm" })).toBeTruthy();
+    fireEvent.click(screen.getByText(/Ghi chép mới/));
+    expect(restoredMeeting("company:user:branch")).toBeUndefined();
+    expect(screen.getByText("Bắt đầu ghi âm")).toBeTruthy();
+  });
+
+  it("retains audio after a failed upload and retries without recording again", async () => {
+    transcribe.mockRejectedValueOnce(new Error("Mất kết nối"));
+    const ui = render(workspace());
+    await start();
+    ui.rerender(workspace(false));
+    fireEvent.click(bar().getByLabelText("Hoàn tất ghi âm"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(bar().getByRole("alert").textContent).toContain("Mất kết nối");
+    fireEvent.click(bar().getByText("Thử lại"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(transcribe.mock.calls[0][0]).toBe(transcribe.mock.calls[1][0]);
+    expect(chat).toHaveBeenCalledOnce();
+  });
+
+  it("releases the microphone when the account session ends", async () => {
+    const ui = render(workspace());
+    await start();
+    ui.unmount();
+    expect(stopTrack).toHaveBeenCalledOnce();
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it("warns on accidental close and keeps recording when the user stays", async () => {
+    render(workspace());
+    await start();
+    const closing = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+    expect(stopTrack).not.toHaveBeenCalled();
+    expect(bar().getByText("Đang ghi âm")).toBeTruthy();
+    fireEvent.click(bar().getByLabelText("Hoàn tất ghi âm"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(transcribe).toHaveBeenCalledOnce();
+  });
+
+  it("shows processing then the minutes on a fresh tab until a new meeting is requested", async () => {
+    const account = "company:user";
+    const scope = account + ":branch";
+    const id = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2210";
+    localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
+    let complete!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { complete = resolve; });
+    vi.stubGlobal("fetch", vi.fn(() => response));
+    const view = render(<MeetingProvider account={account}><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+    expect(screen.getByRole("status").textContent).toContain("Đang tạo biên bản");
+    expect(screen.queryByText("Tải âm thanh")).toBeNull();
+    await act(async () => {
+      complete(Response.json({ success: true, data: {
+        id, title: "Giao ban", transcript: "Nội dung", summary: "Đã duyệt lịch", segments: [],
+        status: "completed", createdAt: new Date().toISOString(), notes: "",
+      } }));
+    });
+    expect(screen.getByText("Đã duyệt lịch")).toBeTruthy();
+    view.unmount();
+    vi.stubGlobal("sessionStorage", { getItem: () => null, removeItem: vi.fn() });
+    render(<MeetingProvider account={account}><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+    expect(screen.getByText("Đã duyệt lịch")).toBeTruthy();
+    expect(screen.queryByText("Bắt đầu ghi âm")).toBeNull();
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(/Ghi chép mới/));
+    expect(screen.getByText("Bắt đầu ghi âm")).toBeTruthy();
+  });
+
+  it("validates audio uploads and shows an empty history in the popup", () => {
     render(<AssistantMeetingNotes standalone={false} />);
-    expect(screen.getByRole("button", { name: "Ghi âm trực tiếp" }).className).not.toContain("assistant-meeting-source");
-    fireEvent.click(screen.getByRole("button", { name: "Lịch sử" }));
-    expect(screen.getByRole("heading", { name: "Lịch sử ghi chép" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Tải âm thanh"));
+    fireEvent.change(screen.getByLabelText("Tệp âm thanh cuộc họp"), { target: { files: [new File(["notes"], "hop.txt")] } });
+    expect(screen.getByRole("alert").textContent).toContain("MP3");
+    fireEvent.click(screen.getByText("Lịch sử"));
+    expect(screen.getByText("Chưa có bản ghi cuộc họp nào.")).toBeTruthy();
+  });
+
+  it("navigates via the ERP router without reloading the document", () => {
+    const listener = vi.fn();
+    window.addEventListener("popstate", listener, { once: true });
+    render(<a href="/modules" onClick={followMeetingLink}>Phân hệ</a>);
+    fireEvent.click(screen.getByText("Phân hệ"));
+    expect(window.location.pathname).toBe("/modules");
+    expect(listener).toHaveBeenCalledOnce();
+    window.history.replaceState(null, "", "/");
   });
 });
