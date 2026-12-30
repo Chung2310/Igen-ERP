@@ -1,3 +1,4 @@
+vi.mock("./legal-official",async original=>({...await original<typeof import("./legal-official")>(),portalReferences:vi.fn(async()=>[])}));
 import { beforeAll, afterAll, it, expect, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
@@ -156,7 +157,8 @@ it("looks up the named code even when AI phrases miss, with only reviewed articl
   expect(data.answer).not.toContain("Đoạn kiểm thử Điều 105");
   expect(data.answer).not.toContain("2025");
   expect(data.answer).toContain("hết hiệu lực một phần");
-  expect(legalAnswerReply(data).reply).toContain("45/2019/QH14");
+  expect(legalAnswerReply(data).reply).not.toContain("45/2019/QH14");
+  expect(legalAnswerReply(data,"Cho tôi xem nguồn").reply).toContain("45/2019/QH14");
   expect(data.answer).not.toContain("[99]");
   expect((await ask("Cơ quan khác")).sources).toEqual([]);
   await reviewRecords().updateOne({_id:id},{$set:{status:"withdrawn"}});

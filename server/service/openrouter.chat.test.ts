@@ -262,3 +262,28 @@ it("requires an OpenRouter key instead of switching to FreeLLM when fallback is 
 
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+it.each([null, '{"keep":['])("retries a length-limited legal JSON response with the explicit ceiling (%s)",async content=>{
+  vi.stubEnv("OPENROUTER_API_KEY","test-key");
+  const request=vi.fn()
+    .mockResolvedValueOnce(Response.json({choices:[{finish_reason:"length",message:{content}}],usage:{completion_tokens:550}}))
+    .mockResolvedValueOnce(Response.json({choices:[{finish_reason:"stop",message:{content:'{"keep":[1]}'}}]}));
+  vi.stubGlobal("fetch",request);
+  const result=await openrouterChat({model:ERP_LLM_MODEL,allowFallback:false,jsonMode:true,maxRetries:2,
+    maxTokens:550,lengthRetryMaxTokens:2200,messages:[{role:"user",content:"fixture"}]});
+  expect(result.text).toBe('{"keep":[1]}');
+  expect(request.mock.calls.map(([,init])=>JSON.parse(init.body).max_tokens)).toEqual([550,2200]);
+});
+
+it("rejects truncated review JSON on the last attempt without exposing response content",async()=>{
+  vi.stubEnv("OPENROUTER_API_KEY","test-key");
+  const request=vi.fn().mockResolvedValueOnce(Response.json({
+    choices:[{finish_reason:"length",message:{content:"private fragment"}}],usage:{completion_tokens:1200},
+  }));
+  vi.stubGlobal("fetch",request);
+  const result=openrouterChat({model:ERP_LLM_MODEL,allowFallback:false,jsonMode:true,maxRetries:1,
+    maxTokens:1200,lengthRetryMaxTokens:2800,messages:[{role:"user",content:"fixture"}]});
+  await expect(result).rejects.toMatchObject({status:502,message:expect.stringContaining("finish=length max_tokens=1200 completion_tokens=1200")});
+  await expect(result).rejects.not.toThrow("private fragment");
+  expect(request).toHaveBeenCalledOnce();
+});

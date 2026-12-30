@@ -2889,7 +2889,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     if (op.id === "legal.document.answer") {
       const result = await dispatch(checked.values);
       pending = null;
-      return legalAnswerReply(result);
+      return legalAnswerReply(result, input.text || String(checked.values.query ?? ""));
     }
     if (op.module === "quotation") {
       const result = await dispatch(checked.values);

@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from "vitest";
-import { verifySource, SourceUnavailable } from "./legal-official";
+import { portalReferences, verifySource, SourceUnavailable } from "./legal-official";
 import type { ReviewRecord } from "./legal-approved";
 const row: ReviewRecord = {
   _id: "legacy:134806",
@@ -129,3 +129,14 @@ it.runIf(process.env.LEGAL_LIVE_SOURCES)(
   },
   90000,
 );
+
+it("searches with the public title only and bounds portal candidates by date",async()=>{
+  const read=vi.fn(async (_url:string,params?:URLSearchParams)=>{
+    if(!params) return form;
+    expect(params.get("example$txtSearchKeyword")).toBe("Luật Xây dựng");
+    return hit("42","A")+hit("43","B").replace("20/01","25/02")+hit("44","C").replace("2012","2011");
+  });
+  expect(await portalReferences("Luật Xây dựng số 12/2011/QH13","2012-02-20",read)).toEqual([{symbol:"A",issueDate:"2012-01-20"}]);
+  expect(await portalReferences("Luật Xây dựng? gọi 12345","2012-02-20",read)).toEqual([]);
+  expect(read).toHaveBeenCalledTimes(2);
+});
