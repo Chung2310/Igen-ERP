@@ -13,7 +13,7 @@ export type LiveMeeting = Reference & { title: string; notes: string; seconds: n
 export type MeetingResult = {
   id: string; status: "recording" | "processing" | "queued" | "completed" | "failed";
   title: string; notes: string; transcript?: string; summary?: string; error?: string;
-  createdAt: string; segments: string[]; expires: string;
+  createdAt: string; segments: string[]; bytes?: number; expires: string;
 };
 type Command = "pause" | "finish" | "cancel" | "edit";
 type Message =
@@ -129,7 +129,11 @@ export class MeetingRelay {
       await this.hold(async () => {
         const state = this.state!;
         // Another tab can finish normally just before the lock passes to us.
-        const row = await this.update("heartbeat");
+        const row = await this.update("heartbeat").catch(error => {
+          if (navigator.onLine !== false) throw error;
+          this.events.warning("Đang ghi trên máy. Âm thanh sẽ được gửi khi có mạng.");
+          return { status: "recording" };
+        });
         if (this.closed || this.state?.id !== id) { this.release(); return; }
         if (row.status !== "recording") { this.watch(state); this.release(); return; }
         // No other tab holds the recorder lock. Snapshot the previous tab's
@@ -236,9 +240,10 @@ export class MeetingRelay {
     // Start the durable write and the keepalive request together. Waiting for
     // IndexedDB first would prevent pagehide from sending the final buffer.
     const saved = this.backup(part);
-    const task = sendPart(part, this.sending.size === 0).then(async () => {
+    const task = sendPart(part, this.sending.size === 0).then(async result => {
+      if (!result.saved) throw new Error("Chưa lưu được âm thanh.");
       await saved;
-      await meetingAudioBackup.remove(part).catch(() => {});
+      await meetingAudioBackup.put({ ...part, synced: true }).catch(() => {});
       this.failed.delete(key);
       if (!this.failed.size && !this.backupUnavailable && this.state?.id === id) this.events.warning("");
     }).catch(() => {
@@ -249,13 +254,18 @@ export class MeetingRelay {
     this.sending.add(task);
   }
   private async recover(id: string, sealed = true) {
-    const pending = await meetingAudioBackup.pending(this.account, id);
+    const pending = await meetingAudioBackup.parts(this.account, id).catch(() => {
+      this.events.warning("Chưa đọc được bản lưu trên máy. Đang sử dụng bản trên máy chủ.");
+      return [];
+    });
     let added = false;
     for (const part of pending) {
       if (this.closed) break;
+      if (part.synced) continue;
       const result = await sendPart(part, false, sealed);
+      if (!result.saved) throw new Error("Chưa lưu được âm thanh.");
       if (result.added) added = true;
-      await meetingAudioBackup.remove(part).catch(() => {});
+      await meetingAudioBackup.put({ ...part, synced: true }).catch(() => {});
     }
     return added;
   }
@@ -277,6 +287,7 @@ export class MeetingRelay {
   async finish(cancelled = false) {
     if (!this.state || !this.leader) return;
     const { id, scope } = this.state;
+    if (cancelled) this.buffer = new Blob();
     if (!cancelled) {
       this.flush();
       await Promise.all(this.sending);
@@ -292,7 +303,10 @@ export class MeetingRelay {
     const ref = { id, scope };
     this.failed.clear();
     this.buffer = new Blob();
-    if (cancelled) await meetingAudioBackup.clear(this.account, id).catch(() => {});
+    if (cancelled) {
+      await Promise.all(this.sending);
+      await meetingAudioBackup.clear(this.account, id).catch(() => {});
+    }
     if (cancelled && this.read()?.id === id) localStorage.removeItem(this.key);
     this.send({ kind: "closed", ref, cancelled });
     this.release();
@@ -335,6 +349,14 @@ export class MeetingRelay {
             return;
           }
           if (this.closed || this.polling !== ref.id) return;
+          if (result.status === "completed" && result.bytes) {
+            const parts: AudioPart[] = await meetingAudioBackup.parts(this.account, ref.id).catch(() => []);
+            if (parts.length && parts.every(part => part.synced && result.segments.includes(part.segment))
+              && parts.reduce((sum, part) => sum + part.blob.size, 0) === result.bytes) {
+              await meetingAudioBackup.clear(this.account, ref.id).catch(() => {});
+            }
+          }
+          if (this.closed || this.polling !== ref.id) return;
           this.stopWatching();
           this.events.result(ref.scope, result);
           if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
@@ -343,10 +365,10 @@ export class MeetingRelay {
       } catch (error) {
         if (this.closed || this.polling !== ref.id) return;
         if (error instanceof MissingMeeting) {
-          await meetingAudioBackup.clear(this.account, ref.id).catch(() => {});
           this.stopWatching();
           if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
           this.events.cancel();
+          this.events.warning("Không tìm thấy bản ghi trên máy chủ. Mở Lịch sử để kiểm tra bản lưu trên máy.");
           return;
         }
         this.events.warning("Chưa tải được kết quả cuộc họp. Đang thử lại.");

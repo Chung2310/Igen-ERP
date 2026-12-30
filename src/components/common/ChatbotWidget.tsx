@@ -648,7 +648,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       if (twoWayVoiceRef.current) setTwoWayRestartVersion(value => value + 1);
     };
     try {
-      const audioBlob = await assistantService.speech(text, controller.signal, settings.speechVoice);
+      const audioBlob = await assistantService.speakReply(text, controller.signal);
       if (controller.signal.aborted || runId !== speechRunIdRef.current) return;
       const words = text.trim().split(/\s+/);
       let finished = false;
@@ -677,7 +677,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
             : error.message || "Không thể đọc câu trả lời thành tiếng.");
       }
     }
-  }, [settings.speakReplies, settings.speechVoice, stopReplySpeech]);
+  }, [settings.speakReplies, stopReplySpeech]);
   const [messages, setMessages] = useState<Message[]>(() => readHistory(storageKey, activeWelcomeMessage));
   const [revealingReply, setRevealingReply] = useState<{ requestId: string; content: string; targetIndex?: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);

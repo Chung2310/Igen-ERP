@@ -12,6 +12,7 @@ import { ngocHuyenVoice } from "../../shared/assistant-speech-voices";
 import { stripMarkdownForPreview } from "./assistant-message-format";
 import { StyledSelect } from "./StyledSelect";
 import { meetingAudio, listRecordedMeetings, getRecordedMeeting, type MeetingHistoryItem } from "../../services/meetingRecording";
+import { meetingAudioBackup, type LocalRecording } from "../../services/meetingAudioBackup";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
 import { AssistantMessageContent } from "./AssistantMessageContent";
 
@@ -257,6 +258,9 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
   storageScope: string; serverBacked: boolean; open: (entry: Meeting) => void; locked?: boolean;
 }) {
   const [rows, setRows] = useState<MeetingHistoryItem[]>([]);
+  const account = useMeetingSession()!.account ?? (storageScope !== "browser" ? "scope:" + storageScope : undefined);
+  const [backups, setBackups] = useState<LocalRecording[]>([]);
+  const [backupError, setBackupError] = useState("");
   const [loading, setLoading] = useState(serverBacked);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -264,6 +268,30 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
   const mounted = useRef(true);
   const local = readHistory("igen_erp_meeting_minutes:" + storageScope);
   const pending = (row: MeetingHistoryItem) => row.status !== "completed" && row.status !== "failed";
+  useEffect(() => {
+    if (!account) return;
+    let active = true;
+    const load = () => {
+      void meetingAudioBackup.list(account).then(items => {
+        if (active) setBackups(items);
+      }).catch(() => {
+        if (active) setBackupError("Chưa đọc được bản lưu trên máy.");
+      });
+    };
+    load();
+    const timer = locked ? window.setInterval(load, 5000) : undefined;
+    return () => { active = false; window.clearInterval(timer); };
+  }, [account, locked, refresh]);
+  async function downloadLocal(id: string, segment: string) {
+    if (!account) return;
+    setBackupError("");
+    try {
+      const blob = await meetingAudioBackup.audio(account, id, segment);
+      downloadSavedBlob(blob, "cuoc-hop-" + segment);
+    } catch {
+      setBackupError("Không tải được bản lưu trên máy. Hãy thử lại hoặc mở bản ghi trên máy chủ.");
+    }
+  }
   useEffect(() => {
     mounted.current = true;
     let active = true;
@@ -273,6 +301,7 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
         const next = await listRecordedMeetings();
         if (!active) return;
         setRows(next);
+        setError("");
         if (next.some(pending)) timer = window.setTimeout(load, 5000);
       } catch {
         if (active) setError("Chưa tải được lịch sử từ máy chủ. Các bản lưu trên trình duyệt vẫn có thể mở.");
@@ -280,11 +309,19 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
         if (active) setLoading(false);
       }
     }
-    if (serverBacked) void load();
-    return () => { mounted.current = false; active = false; window.clearTimeout(timer); };
-  }, [refresh, serverBacked]);
+    if (serverBacked) {
+      void load();
+      window.addEventListener("online", load);
+    }
+    return () => { mounted.current = false; active = false; window.clearTimeout(timer); window.removeEventListener("online", load); };
+  }, [refresh, serverBacked, locked]);
   const entries = new Map<string, Meeting | MeetingHistoryItem>(local.map(item => [item.id, item]));
   for (const row of rows) entries.set(row.id, row);
+  for (const backup of backups) {
+    if (!entries.has(backup.id)) entries.set(backup.id, {
+      ...backup, title: "Bản ghi trên máy", status: "failed", bytes: 0,
+    });
+  }
   const sorted = [...entries.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   async function select(item: Meeting | MeetingHistoryItem) {
     if ("transcript" in item) return open(item);
@@ -304,6 +341,7 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
   return <div className="flex w-full flex-1 flex-col">
     {locked && <p role="status" className="py-3 text-sm text-on-surface-variant">Đợi phiên ghi âm hiện tại hoàn tất để mở biên bản khác.</p>}
     {loading && <p role="status" className="mt-4 text-sm">Đang tìm bản ghi trên máy chủ…</p>}
+    {backupError && <p role="alert" className="mt-4 text-sm text-error">{backupError}</p>}
     {error && <div className="mt-4 flex flex-wrap items-center gap-2">
       <p role="alert" className="text-pretty text-sm text-error">{error}</p>
       <button type="button" className={cn("min-h-9 rounded-lg px-3 text-sm font-medium underline", focus)}
@@ -311,13 +349,24 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
     </div>}
     {sorted.length ? <ul aria-label="Lịch sử ghi chép" className="divide-y divide-outline-variant">{sorted.map(entry => {
       const remote = "status" in entry ? entry : null;
+      const backup = backups.find(item => item.id === entry.id);
       const status = remote?.status === "recording" ? "Đang ghi âm" : remote?.status === "failed"
         ? remote.bytes ? "Chưa tạo được biên bản" : "Máy chủ chưa nhận được âm thanh"
         : remote && pending(remote) ? "Đang xử lý" : "Đã có biên bản";
-      const detail = "fileName" in entry ? stripMarkdownForPreview(entry.summary || entry.transcript) || entry.fileName : status;
+      const detail = "fileName" in entry ? stripMarkdownForPreview(entry.summary || entry.transcript) || entry.fileName
+        : backup && !remote?.bytes ? "Có âm thanh lưu trên trình duyệt này" : status;
       return <HistoryRow key={entry.id} title={entry.title || "Cuộc họp"} date={entry.createdAt}
         detail={detail} onOpen={() => void select(entry)}
-        disabled={locked || !!opening || !!(remote && (pending(remote) || !remote.bytes))} />;
+        disabled={locked || !!opening || !!(remote && (pending(remote) || !remote.bytes))}>
+        {backup && <div className="flex flex-wrap gap-2 px-1 pb-3">
+          {backup.segments.map((segment, index) => <button type="button" key={segment}
+            onClick={() => void downloadLocal(entry.id, segment)}
+            className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg border border-outline-variant px-3 text-sm font-medium hover:bg-surface-container-low", focus)}>
+            <Download aria-hidden="true" className="size-4" />
+            Tải bản lưu trên máy{backup.segments.length > 1 ? " · Phần " + (index + 1) : ""}
+          </button>)}
+        </div>}
+      </HistoryRow>;
     })}</ul> : !loading && !error && <HistoryEmpty />}
     {opening && <p role="status" className="text-sm">Đang mở bản ghi…</p>}
   </div>;
@@ -328,6 +377,9 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
   const { recording, paused, seconds, busy, starting, summarizing, error, setError, title, setTitle, notes, setNotes } = session;
   const [mode, setMode] = useState<"record" | "upload">("record");
   const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    if (!session.active) setHistoryOpen(false);
+  }, [session.active]);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [restored, setRestored] = useState(() => restoredMeeting(storageScope));
@@ -398,10 +450,11 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
       <div className="flex items-center justify-between gap-2">
         {historyPanel && createPortal(historyList(true), historyPanel.target)}
         {historyOpen ? <h2 className="text-balance text-base font-semibold">Lịch sử ghi chép</h2> : selected ? <button type="button" disabled={summarizing} onClick={newMeeting} className={cn("text-sm font-medium text-primary hover:underline", focus)}>← Ghi chép mới</button> : <span />}
-        {!session.active && <button type="button" aria-pressed={historyOpen} onClick={() => setHistoryOpen(value => !value)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3.5 text-sm font-medium hover:bg-surface-container-low", focus)}><History className="size-4" aria-hidden="true" />{historyOpen ? "Quay lại" : "Lịch sử"}</button>}
+        <button type="button" aria-pressed={historyOpen} onClick={() => setHistoryOpen(value => !value)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3.5 text-sm font-medium hover:bg-surface-container-low", focus)}><History className="size-4" aria-hidden="true" />{historyOpen ? "Quay lại" : "Lịch sử"}</button>
       </div>
       {!session.active && !selected && !historyOpen && <div role="group" aria-label="Nguồn âm thanh cuộc họp" className="mx-auto mt-3 flex w-full max-w-md rounded-lg bg-surface-container-low p-1"><button type="button" aria-pressed={mode === "record"} onClick={() => setMode("record")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "record" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Ghi âm</button><button type="button" aria-pressed={mode === "upload"} onClick={() => setMode("upload")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "upload" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Tải âm thanh</button></div>}
       {owner && session.stopReason && <p role="status" className="mt-3 text-center text-sm text-on-surface-variant">{session.stopReason}</p>}
+      {historyOpen && !historyPanel && session.active && historyList(false)}
       {historyOpen && !historyPanel && !session.active ? historyList(false)
       : starting || busy || session.failedAudio ? null
       : selected ? <div className="mt-4 w-full">

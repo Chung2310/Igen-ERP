@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MeetingRelay, type LiveMeeting } from "./meetingRecording";
+import { meetingAudioBackup } from "./meetingAudioBackup";
 
 const id = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2210";
 const scope = "QA:user:branch";
@@ -53,7 +54,34 @@ beforeEach(() => {
 });
 afterEach(() => {
   tabs.splice(0).forEach(tab => tab.dispose());
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it.each([
+  ["failed", 5, false],
+  ["completed", 3, false],
+  ["completed", 5, true],
+] as const)("retains audio until a verified result (%s, %i bytes)", async (resultStatus, bytes, remove) => {
+  const segment = "1798604770221.webm";
+  const part = { account, id, segment, seq: 0, blob: new Blob(["audio"]), synced: true };
+  vi.spyOn(meetingAudioBackup, "parts").mockResolvedValue([part]);
+  const clear = vi.spyOn(meetingAudioBackup, "clear").mockResolvedValue(undefined);
+  localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ success: true, data: { id, status: resultStatus, bytes, segments: [segment] } })));
+  const { callbacks } = open();
+  await vi.waitFor(() => expect(callbacks.result).toHaveBeenCalledOnce());
+  expect(clear).toHaveBeenCalledTimes(remove ? 1 : 0);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("keeps the local audio when the server cannot find the session", async () => {
+  localStorage.setItem("igen:meeting:" + account, JSON.stringify({ id, scope }));
+  const clear = vi.spyOn(meetingAudioBackup, "clear").mockResolvedValue(undefined);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+  const { callbacks } = open();
+  await vi.waitFor(() => expect(callbacks.warning).toHaveBeenCalledWith(expect.stringContaining("Lịch sử")));
+  expect(clear).not.toHaveBeenCalled();
 });
 
 it("hands off one microphone lock, including elapsed time, paused state and notes, then finishes once", async () => {

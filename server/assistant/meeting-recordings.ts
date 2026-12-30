@@ -62,7 +62,7 @@ export async function meetingStatus(owner: Owner, id: string) {
   const row = await Recording.findOne({ _id: id, ...owner }).lean();
   if (!row) throw new AssistantError("Không tìm thấy bản ghi cuộc họp.", 404);
   return { id, title: row.title, notes: row.notes, createdAt: row.createdAt, status: row.status, error: row.error,
-    transcript: row.transcript, summary: row.summary, segments: row.segments, expires: row.expires };
+    transcript: row.transcript, summary: row.summary, segments: row.segments, bytes: row.bytes, expires: row.expires };
 }
 
 export async function appendMeeting(owner: Owner, id: string, segment: string, seq: number, audio: Buffer, recovery = false) {

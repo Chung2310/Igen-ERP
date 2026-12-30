@@ -2,6 +2,7 @@ import { maxRecordingSeconds, recordingLimitLabel, recordingSizeLabel, meetingAu
 import { createMeetingMinutes } from "../../shared/meeting-minutes";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
 import { MeetingRelay, pendingMeeting, type LiveMeeting, type MeetingResult } from "../../services/meetingRecording";
+import { meetingAudioBackup } from "../../services/meetingAudioBackup";
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Mic, Pause, Play, Square, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -38,6 +39,7 @@ export function restoredMeeting(scope: string) {
 }
 
 type Capture = {
+  local?: { account: string; id: string; segment: string };
   device: MediaRecorder;
   started: number;
   elapsed: number;
@@ -228,6 +230,7 @@ function useSession(account?: string) {
     if (discard) capture.current = null;
     current.device.stop();
     if (discard) {
+      if (current.local) void meetingAudioBackup.clear(current.local.account, current.local.id).catch(() => {});
       void relay.current?.finish(true);
       setRecording(null);
       setPaused(false);
@@ -288,7 +291,7 @@ function useSession(account?: string) {
     setPaused(false);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("Trình duyệt không hỗ trợ ghi âm bằng micro.");
-      void relay.current?.finish(!inherited?.seconds);
+      void relay.current?.finish(!inherited?.seconds && !inherited?.bytes);
       return;
     }
     pending.current = true;
@@ -304,7 +307,10 @@ function useSession(account?: string) {
       const device = new MediaRecorder(microphone, { ...(preferredType ? { mimeType: preferredType } : {}), audioBitsPerSecond: 48_000 });
       const chunks: Blob[] = [];
       const elapsed = (inherited?.seconds || 0) * 1000;
-      const current = { device, started: performance.now(), elapsed, bytes: inherited?.bytes ?? 0, timer: 0, segmentStart: elapsed, rotating: false };
+      const local = !relay.current && owner && owner !== "browser" && typeof indexedDB !== "undefined"
+        ? { account: "scope:" + owner, id: crypto.randomUUID(), segment: Date.now() + "." + recordingExtension(device.mimeType || preferredType || "audio/webm") }
+        : undefined;
+      const current = { device, local, started: performance.now(), elapsed, bytes: inherited?.bytes ?? 0, timer: 0, segmentStart: elapsed, rotating: false };
       const startPart = () => {
         device.start(500);
         relay.current?.beginSegment(recordingExtension(device.mimeType || preferredType || "audio/webm"));
@@ -316,7 +322,11 @@ function useSession(account?: string) {
           current.bytes += chunk.size;
           setBytes(current.bytes);
           if (relay.current) relay.current.audio(chunk);
-          else chunks.push(chunk);
+          else {
+            if (local) void meetingAudioBackup.put({ ...local, seq: chunks.length, blob: chunk })
+              .catch(() => setError("Không lưu được bản sao trên máy. Hãy giữ tab mở đến khi tải xong."));
+            chunks.push(chunk);
+          }
         }
         if (current.bytes >= recordingStopBytes) {
           current.rotating = false;
@@ -361,7 +371,7 @@ function useSession(account?: string) {
       setRecording(microphone);
     } catch {
       microphone?.getTracks().forEach(track => track.stop());
-      void relay.current?.finish(!inherited?.seconds);
+      void relay.current?.finish(!inherited?.seconds && !inherited?.bytes);
       setError("Không truy cập được micro. Hãy cấp quyền ghi âm rồi thử lại.");
     } finally {
       pending.current = false;
@@ -370,7 +380,7 @@ function useSession(account?: string) {
   }
 
   return {
-    serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio,
+    account, serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio,
     start, finish, togglePause, transcribe, summarize, reset, setNotice, setError, setSelected,
     title, notes,
     setTitle(value: string) { draft.current.title = value; setTitle(value); if (remote) relay.current?.command("edit", { title: value }); else relay.current?.broadcast({ title: value }); },

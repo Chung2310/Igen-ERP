@@ -4,7 +4,6 @@ import { canPersonalizeAssistant, personalizationMessage } from "./personalizati
 import { actorScope } from "./workflows";
 import { AssistantSettingsModel, ensureAssistantIndexes } from "./models";
 import { AssistantError } from "./policy";
-import { defaultAssistantSpeechVoice, isAssistantSpeechVoice } from "../../src/shared/assistant-speech-voices";
 import { DEFAULT_ASSISTANT_CHAT_MODEL, isAssistantChatModel } from "../../src/shared/assistant-chat-models";
 async function storedSettings(req: AuthenticatedRequest): Promise<AssistantSettings> {
   const scope = actorScope(req);
@@ -13,7 +12,7 @@ async function storedSettings(req: AuthenticatedRequest): Promise<AssistantSetti
   const row = await AssistantSettingsModel.findOne(scope).lean();
   const config = { ...defaultAssistantSettings, ...row!.config };
   if (typeof config.responseRules !== "string" || !config.responseRules.trim()) config.responseRules = defaultAssistantSettings.responseRules;
-  if (!isAssistantSpeechVoice(config.speechVoice)) config.speechVoice = defaultAssistantSpeechVoice;
+  config.speechVoice = defaultAssistantSettings.speechVoice;
   if (!isAssistantChatModel(config.chatModel)) config.chatModel = DEFAULT_ASSISTANT_CHAT_MODEL;
   return { ...config, version: row!.version };
 }
@@ -35,7 +34,7 @@ export async function saveSettings(req: AuthenticatedRequest, value: AssistantSe
     config.autoMemoryEnabled = current.autoMemoryEnabled;
   }
   if (typeof config.responseRules !== "string" || !config.responseRules.trim()) config.responseRules = defaultAssistantSettings.responseRules;
-  if (!isAssistantSpeechVoice(config.speechVoice)) throw new AssistantError("Giọng đọc đã chọn không hợp lệ.");
+  config.speechVoice = defaultAssistantSettings.speechVoice;
   if (!isAssistantChatModel(config.chatModel)) throw new AssistantError("Mô hình trò chuyện đã chọn không hợp lệ.");
   const row = await AssistantSettingsModel.findOneAndUpdate({ ...actorScope(req), version: value.version }, { $set: { config }, $inc: { version: 1 } }, { new: true }).lean();
   if (!row) throw new AssistantError("Cài đặt đã được thay đổi ở nơi khác. Tải lại cài đặt trước khi lưu.", 409);

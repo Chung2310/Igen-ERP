@@ -16,6 +16,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("always requests Ngọc Huyền from Vbee for assistant replies", async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response("mp3", { headers: { "content-type": "audio/mpeg" } }));
+  vi.stubGlobal("fetch", fetcher);
+  await assistantService.speakReply("Xin chào");
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+    provider: "vbee", voice: "hn_female_ngochuyen_full_48k-fhg", text: "Xin chào",
+  });
+});
+
 it("requests the selected Vbee voice for a meeting MP3", async () => {
   const fetcher = vi.fn().mockResolvedValue(new Response("mp3", { headers: { "content-type": "audio/mpeg" } }));
   vi.stubGlobal("fetch", fetcher);

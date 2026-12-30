@@ -1,5 +1,5 @@
 import type { AssistantSettings, AssistantReply, AssistantWorkflow, AssistantWorkflowUpdate, AssistantFormSubmission, AssistantQuotationAcceptanceLinesInput, AssistantTableAttachment, AssistantTrainingContentForm } from "../shared/assistant-workflow";
-import { assistantSpeechVoiceProfiles, registerDynamicSpeechVoices, type AssistantSpeechVoice, type AssistantSpeechVoiceOption } from "../shared/assistant-speech-voices";
+import { ngocHuyenVoice, assistantSpeechVoiceProfiles, registerDynamicSpeechVoices, type AssistantSpeechVoice, type AssistantSpeechVoiceOption } from "../shared/assistant-speech-voices";
 import type { AssistantSpeechControls } from "../shared/assistant-speech";
 import type { AssistantChatAttachmentReference, AssistantChatMessage, AssistantGeneratedFile } from "../shared/assistant-document";
 import type { AssistantChartHistoryItem, AssistantChartResult, AssistantChartType } from "../shared/assistant-chart";
@@ -239,6 +239,8 @@ export const assistantService = {
     }
     return { provider: "openrouter", voices: [...assistantSpeechVoiceProfiles] };
   },
+  speakReply: (text: string, signal?: AbortSignal): Promise<Blob> =>
+    assistantService.speech(text, signal, ngocHuyenVoice.id, undefined, "vbee"),
   speech: async (text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls, provider?: "vbee"): Promise<Blob> => {
     const token = localStorage.getItem("accessToken");
     let response: Response;
