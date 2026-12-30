@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { findLegalMatches, legalAnswerContext, legalAnswerSources, legalSourceContext } from "../router";
-import { naturalTarget, naturalRelevance } from "./legal-natural";
+import { codeTopic, naturalTarget, naturalRelevance } from "./legal-natural";
 import { sharedCatalog } from "./legal-seed";
 
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
@@ -203,6 +203,9 @@ it("keeps general civil questions on the relevant article and respects explicit 
 });
 
 it.each([
+  ["luật cho người lao động về giờ làm việc", ["Điều 105"]],
+  ["Thời giờ làm việc", ["Điều 105"]],
+  ["gio lam viec cua nhan vien", ["Điều 105"]],
   ["Thời gian làm việc bình thường tối đa một ngày và một tuần là bao nhiêu?", ["Điều 105"]],
   ["Người lao động kết hôn có được nghỉ hưởng lương không?", ["Điều 115"]],
   ["Làm việc 12 năm thì được bao nhiêu ngày phép năm?", ["Điều 113", "Điều 114"]],
@@ -213,6 +216,17 @@ it.each([
   expect(naturalTarget(q, [other, row], date, {})).toEqual({ ids: ["1"], articles });
   expect(naturalTarget(q, [other], date, {}).ids).toEqual([]);
   expect(naturalTarget(q, [row], new Date("2020-01-01"), {}).ids).toEqual([]);
+});
+
+it.each([
+  "giờ làm việc trong hầm lò",
+  "thời giờ làm việc tối đa của người làm việc thời vụ",
+  "giờ làm việc của lái xe mỗi ngày",
+  "giờ làm việc của học sinh",
+  "quy định về giờ làm thêm ban đêm",
+  "người lao động gia công theo đơn đặt hàng làm việc tối đa bao nhiêu giờ",
+])("keeps specific contexts out of the ordinary schedule shortcut for %s", query=>{
+  expect(codeTopic(query)).toBeUndefined();
 });
 
 it("does not substitute sector allowances for general annual leave when the code is absent", async () => {

@@ -28,6 +28,16 @@ export function eligible(row: Document, day: string, filters: Filters) {
     && (!filters.authority || fold(row.issuingAuthority).includes(fold(filters.authority)));
 }
 
+// A bare subject can be phrased as a request about workers in general.
+// Keep any unrecognized qualifier for sector-specific retrieval.
+function generalWorkSchedule(text: string) {
+  const topic = /\b(?:(?:thoi gio|thoi gian|so gio|gio) lam viec|gio lam|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/;
+  if (!topic.test(text)) return false;
+  return !text.replace(topic, " ")
+    .replace(/\b(?:nguoi lao dong|nhan vien|cong nhan|doanh nghiep|cong ty|lao dong|phap luat|bo luat|quy dinh|gioi han|thong thuong|binh thuong|toi da|hien hanh|moi nhat|viet nam|bao nhieu|nhu the nao|the nao|ra sao|moi ngay|moi tuan|mot ngay|mot tuan|hien nay|ap dung|tim hieu|chi tiet|giai thich)\b/g," ")
+    .replace(/\b(?:luat|xin|hoi|cho|toi|minh|em|muon|biet|ve|theo|trong|cua|voi|doi|duoc|la|gi|chung|cac|va|hay|ngay|tuan|nam|gio|tieng|tai|20\d\d)\b/g," ").trim();
+}
+
 // Article numbers belong to a specific edition. Retrieve the whole article
 // because individual points often omit the subject of the heading.
 export function codeTopic(query: string) {
@@ -46,10 +56,12 @@ export function codeTopic(query: string) {
   if (/\b(?:phep nam|nghi thuong nien|nghi hang nam|nghi phep)\b/.test(text)) {
     return { symbol, articles: ["Điều 113", "Điều 114"] };
   }
+  const specificSchedule = /\b(?:thoi vu|gia cong|ham lo|duoi long dat|lai xe|thuyen vien|hang khong|dac thu|ca dem|lam them|tang ca|nghi giua|ban dem|duoi \d+ tuoi)\b/.test(text);
+  if (specificSchedule) return;
   const shift = /\b(?:di lam|lam viec|lam|di ca|lam ca) (?:gan |hon )?(?:\d+|tam|chin|muoi|muoi hai) (?:tieng|gio)\b/.test(text)
     && /\b(?:moi ngay|mot ngay|ngay nao cung|moi ca|ngay lam|moi tuan)\b/.test(text)
     && !/\b(?:hoc|bai tap|chay xe|lai xe|tuoi|nghi|ca dem|lam them|tang ca|lam viec nha|thu viec|tien luong|tinh luong|thue|nghe nghiep)\b/.test(text);
-  if (shift || (/\b(?:thoi (?:gian|gio) lam viec|gio lam viec|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/.test(text)
+  if (generalWorkSchedule(text) || shift || (/\b(?:thoi (?:gian|gio) lam viec|gio lam viec|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/.test(text)
       && /\b(?:binh thuong|toi da|mot ngay|mot tuan|moi ngay|moi tuan)\b/.test(text)
       && !/\b(?:lam them|tang ca|nghi giua|ban dem)\b/.test(text))) {
     return { symbol, articles: ["Điều 105"] };

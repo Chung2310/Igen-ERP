@@ -2,7 +2,7 @@ vi.mock("./legal-official",async original=>({...await original<typeof import("./
 import { beforeAll, afterAll, it, expect, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { legalReferenceRouter, namedOverviewFallback } from "../router";
+import { findLegalMatches, legalReferenceRouter, namedOverviewFallback } from "../router";
 import { prepareReview, reviewChunks, reviewRecords } from "./legal-approved";
 import { invalidateCatalog } from "./legal-seed";
 import { openrouterChat } from "../../../service/openrouter.service";
@@ -147,6 +147,15 @@ it("follows active links even when an amending law omits the subject from its ti
     invalidateCatalog();
   }
 },60000);
+
+it("retrieves the reviewed general article for a natural follow-up, respecting filters",async()=>{
+  for(const query of ["luật cho người lao động về giờ làm việc","thời giờ làm việc"]){
+    const date=new Date("2026-12-30");
+    const hits=await findLegalMatches(query,date,{});
+    expect(hits.map(row=>row.article)).toEqual(["Điều 105"]);
+    expect(await findLegalMatches(query,date,{authority:"Khác"})).toEqual([]);
+  }
+},30000);
 
 it("looks up the named code even when AI phrases miss, with only reviewed articles and live permissions",async()=>{
   const data=await ask();

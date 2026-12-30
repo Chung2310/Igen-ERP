@@ -28,6 +28,7 @@ it("checks numbers against their own citations even when the combined evidence h
   expect(await checkLegalAnswer("5.000 đồng [2]. 10.000 đồng [1].", [one, two])).toEqual([]);
   expect(await checkLegalAnswer("5.000 đồng [1]. 10.000 đồng [2].", [one, two])).toEqual([one, two]);
   expect(segmentAnswer("Một. [1] Hai. [2]")).toHaveLength(2);
+  expect(segmentAnswer("Một.[1] Hai.[2][3] ba.[4]")).toEqual(["Một [1].","Hai [2][3].","ba [4]."]);
   expect(segmentAnswer("1. Một [1].\n2. Hai [2].")).toEqual(["Một [1].", "Hai [2]."]);
   expect(
     acceptsReview(JSON.stringify({ verdicts: [{ id: 1, status: "nonclaim" }] }), ["Cần kiểm tra cập nhật năm 2027."]),

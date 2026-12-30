@@ -165,7 +165,7 @@ export function segmentAnswer(answer: string) {
   return answer
     // A bare yes/no belongs to the immediately following cited explanation.
     .replace(/^(có|không|chưa)\.\s+(?=[^.!?\n]+\[\d+\])/iu, "$1, ")
-    .replace(/([.!?])\s+((?:\[\d+\][ \t]*)+)/g, "$2$1 ")
+    .replace(/([.!?])\s*(\[\d+\](?:[ \t]*\[\d+\])*)/g, " $2$1 ")
     .replace(/^\s*\d+\.\s+/gm, "")
     .split(/\n+|(?<=\][;.!?])\s+|(?<=[.!?])\s+(?=[\p{Lu}\d*])/u)
     .map((text) => text.trim())
@@ -367,9 +367,9 @@ function statementIssue(part: string, used: Evidence[], analysis?: LegalAnalysis
 
 // Only fixed messages and locally computed indices may reach a retry prompt.
 const overviewReview = [
-  'Đánh giá thêm chất lượng bản tổng hợp. Thêm vào JSON trường quality với cấu trúc {"focused":true,"plain":true,"searches":[],"scores":{"relevance":0,"accuracy":0,"coverage":0,"clarity":0,"usefulness":0}}. Chấm riêng từ 0 đến 100 cho mức bám sát, chính xác, bao quát yêu cầu thực, dễ hiểu và hữu ích trong thực tế.',
+  'Đánh giá thêm chất lượng bản tổng hợp. Thêm vào JSON trường quality với cấu trúc {"focused":true,"plain":true,"changeVerified":false,"searches":[],"scores":{"relevance":0,"accuracy":0,"coverage":0,"clarity":0,"usefulness":0}}. changeVerified chỉ đúng khi bản trả lời nêu thay đổi pháp luật tại mốc hỏi và căn cứ chứng minh trực tiếp thay đổi đó. Thay đổi trong tình huống của khách hoặc chỉ nêu ngày hiệu lực không đủ. Chấm riêng từ 0 đến 100 cho mức bám sát, chính xác, bao quát yêu cầu thực, dễ hiểu và hữu ích trong thực tế.',
   'focused chỉ đúng khi trả lời đúng mục tiêu gốc, không lấy vài điều lẻ hoặc ví dụ không liên quan làm câu trả lời tổng quan.',
-  'plain chỉ đúng khi người không học luật có thể hiểu ý chính và hệ quả thực tế từ lời giải thích ngắn gọn. Không chấp nhận bản chép điều luật hay danh sách văn bản thay cho giải thích.',
+  'plain chỉ đúng khi người không học luật có thể hiểu ý chính và hệ quả thực tế từ lời giải thích ngắn gọn. Nếu chỉ yêu cầu đáp ứng các điều kiện mà không giải thích điều kiện nào, đề nghị làm rõ hoặc bỏ câu đó. Nếu có căn cứ trực tiếp về điểm mới, yêu cầu nêu tác động của thay đổi lên người hỏi. Không chấp nhận bản chép điều luật hay danh sách văn bản thay cho giải thích.',
   'Nếu thiếu căn cứ có thể tìm trong kho để trả lời ý quan trọng, đặt complete=false và đề xuất tối đa hai truy vấn mới trong searches, mỗi mục dạng {"topic":0,"phrase":"cụm tra cứu pháp lý cụ thể"}. topic là chỉ số từ 0 trong topics. Dùng tiếng Việt có dấu, chỉ chữ và khoảng trắng, giữ lĩnh vực và nội dung còn thiếu. Không đưa dữ kiện cá nhân vào cụm tìm kiếm.',
   'Không tìm thêm chỉ vì thiếu thông tin cá nhân, cách diễn đạt khó hiểu hoặc không chứng minh được tính đầy đủ của toàn kho. Nếu đủ nguồn để trả lời đúng các ý thì searches rỗng.',
 ].join(" ");
@@ -389,14 +389,14 @@ function overviewQuality(raw:string, issues:string[], topics:string[]) {
     if (/^[\p{L}\p{M} ]{3,85}$/u.test(phrase) && normalizeLegal(phrase).length >= 3) searches.push({topic:item.topic,phrase});
   }
   if (searches.length) issues.push("Bổ sung ý còn thiếu nếu có căn cứ, nếu chưa có thì nói rõ giới hạn.");
-  return searches;
+  return {searches,changeVerified:typeof quality?.changeVerified==="boolean" ? quality.changeVerified as boolean : undefined};
 }
 
 function failure(issues: string[]) {
   return { used: [] as never[], retryHint: issues.slice(0, 6).join(" ") };
 }
 
-export async function reviewLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis, retry = false): Promise<{ used: T[]; retryHint: string; searches?: ReviewSearch[] }> {
+export async function reviewLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis, retry = false): Promise<{ used: T[]; retryHint: string; searches?: ReviewSearch[]; changeVerified?: boolean }> {
   const segments = segmentAnswer(answer);
   if (!segments.length || ((analysis || process.env.LEGAL_CLAIM_REVIEW === "true") && segments.length > 32)) return failure([invalidReview]);
   const issues: string[] = [];
@@ -462,8 +462,8 @@ export async function reviewLegalAnswer<T extends Evidence>(answer: string, sour
   });
   const reviewIssues = verdictIssues(review.text, segments);
   if (analysis) reviewIssues.push(...analysisIssues(review.text, segments));
-  const searches = overview && analysis ? overviewQuality(review.text, reviewIssues, analysis.topics) : [];
-  return reviewIssues.length ? {...failure(reviewIssues), searches} : accepted;
+  const quality = overview && analysis ? overviewQuality(review.text, reviewIssues, analysis.topics) : undefined;
+  return reviewIssues.length ? {...failure(reviewIssues), searches:quality?.searches} : {...accepted, changeVerified:quality?.changeVerified};
 }
 
 export async function checkLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis, retry = false) {
