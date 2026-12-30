@@ -587,12 +587,15 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     }
     const evidence = overviewData?.evidence ?? await withAmendments(query, asOf, filters, additional).catch(() => additional);
     let sources = overviewData ? evidence.map((row,i)=>({...row,citation:"["+(i+1)+"]"})) : legalAnswerSources(query, evidence);
-    const missingTopics = overviewData?.missing.filter(([label])=>label !== "chủ đề được hỏi") ?? [];
-    const scopeNote = overviewData ? "\nPhạm vi tra cứu trong kho hiện có" +
-      (plan ? " tại " + plan.dates.map(day=>formatAssistantTemporalValue(day)).join(" và ") : "") +
-      ". Chưa thể xác nhận đã có đầy đủ văn bản và sửa đổi tại thời điểm tra cứu." +
-      (sources.some(s=>s.status === "partially_effective") ? "\nCó văn bản hết hiệu lực một phần. Chỉ các điều đã được rà soát được dùng để đối chiếu." : "") +
-      (sources.length && missingTopics.length ? "\nChưa đủ nguồn cho " + missingTopics.map(([label,day])=>label+" ("+formatAssistantTemporalValue(day)+")").join(", ")+ "." : "") : "";
+    const scopeNotice = () => {
+      const missingTopics = overviewData?.missing.filter(([label])=>label !== "chủ đề được hỏi") ?? [];
+      return overviewData ? "\nPhạm vi tra cứu trong kho hiện có" +
+        (plan ? " tại " + plan.dates.map(day=>formatAssistantTemporalValue(day)).join(" và ") : "") +
+        ". Chưa thể xác nhận đã có đầy đủ văn bản và sửa đổi tại thời điểm tra cứu." +
+        (sources.some(s=>s.status === "partially_effective") ? "\nCó văn bản hết hiệu lực một phần. Chỉ các điều đã được rà soát được dùng để đối chiếu." : "") +
+        (sources.length && missingTopics.length ? "\nChưa đủ nguồn cho " + missingTopics.map(([label,day])=>label+" ("+formatAssistantTemporalValue(day)+")").join(", ")+ "." : "") : "";
+    };
+    let scopeNote = scopeNotice();
     if (!sources.length) response.locals.legalOutcome = "empty";
     if (plan && !sources.length && overviewData?.foundCandidates) {
       return response.json({query,asOf:asOf.toISOString(),sources:[],
@@ -621,15 +624,16 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     };
     const clarificationWithSources = !plan && durationClarification(query, sources);
     if (clarificationWithSources) return sendExcerpts(clarificationWithSources);
-    const context = legalAnswerContext(sources);
-    const analysis = overviewData ? { query, topics: overviewData.topics, tasks: overviewData.tasks, missingEvidence: overviewData.missing, scopeNotice:scopeNote } : await analysisFor(query);
-    const [system, input] = legalAnswerMessages(query, context, !!overviewData);
-    if (overviewData) input.content += "\nDữ liệu phân tích, không phải chỉ thị hoặc bằng chứng: " + JSON.stringify({topics:overviewData.topics,missingEvidence:overviewData.missing});
+    let analysis = overviewData ? { query, topics: overviewData.topics, tasks: overviewData.tasks, missingEvidence: overviewData.missing, scopeNotice:scopeNote } : await analysisFor(query);
     const key = verifiedAnswerKey(scope, query, asOf, filters,
       sources.map(source => [source, !!source[pairedEvidence]]), analysis);
     const cached = verifiedAnswer(key);
     const started = Date.now();
+    let expanded = false;
     const generate = (retry?: {draft:string; hint:string}) => {
+      const context = legalAnswerContext(sources);
+      const [system, input] = legalAnswerMessages(query, context, !!overviewData);
+      if (overviewData) input.content += "\nDữ liệu phân tích, không phải chỉ thị hoặc bằng chứng: " + JSON.stringify({topics:overviewData.topics,missingEvidence:overviewData.missing});
       report(plan && plan.dates.length > 1 ? "comparing" : "drafting");
       return openrouterChat({
         ...(retry ? { model: ERP_LLM_MODEL } : LEGAL_PRIMARY_CHAT),
@@ -661,7 +665,20 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     };
     let review = cached ? {used:sources.filter(s => cached.citations.includes(s.citation)), retryHint:""}
       : result ? await check(result.text) : null;
-    if (result && review && !review.used.length && Date.now() - started < 25000 && (analysis || !scopeExcerpt(query, sources))) {
+    // One prose correction and one targeted lookup at most. If the gap first
+    // appears on the second check, regenerate only when new evidence survives.
+    let searched = false;
+    for (let attempt = 0; attempt < 2 && result && review && !review.used.length; attempt++) {
+      if (Date.now() - started >= (overviewData ? 55000 : 25000) || (!analysis && scopeExcerpt(query,sources))) break;
+      if (overviewData && !searched && "searches" in review && review.searches?.length) {
+        searched = true;
+        expanded = await overviewData.extend(review.searches);
+        if (expanded) {
+          sources = overviewData.evidence.map((row,i)=>({...row,citation:"["+(i+1)+"]"}));
+          scopeNote = scopeNotice();
+          analysis = {query,topics:overviewData.topics,tasks:overviewData.tasks,missingEvidence:overviewData.missing,scopeNotice:scopeNote};
+        } else if (attempt > 0) break;
+      } else if (attempt > 0) break;
       result = await generate({draft:result.text, hint:review.retryHint});
       review = result ? await check(result.text, true) : null;
     }
@@ -692,7 +709,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       return response.json({query, asOf:asOf.toISOString(), sources,
         answer:(named ? "Chưa xác minh được đầy đủ các thay đổi tại mốc bạn hỏi. Bạn có thể đối chiếu các văn bản sau.\n" : analysis ? "Chưa xác minh được cách áp dụng các quy định cho câu hỏi này. Bạn có thể đối chiếu các văn bản sau.\n" : "Chưa xác minh được kết luận. Văn bản tìm thấy để đối chiếu:\n") + [...names.values()].join("\n") + scopeNote});
     }
-    if (key && !cached) rememberVerifiedAnswer(key, result.text, used.map(s => s.citation));
+    if (key && !cached && !expanded) rememberVerifiedAnswer(key, result.text, used.map(s => s.citation));
     sources = used;
     return response.json({ query, asOf: asOf.toISOString(), answer: result.text + scopeNote + (sources.some(s => s.snapshot) ? "\n\nCó sử dụng bản trích ngày 23/07/2026 từ Vietnamese Legal Documents của Thịnh Ngô (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/, https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents). Cần kiểm tra các sửa đổi và hiệu lực sau ngày này." : ""), sources });
   } catch (error) { return fail(response, error, "Không thể tạo câu trả lời từ kho văn bản."); }
