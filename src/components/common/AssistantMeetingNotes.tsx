@@ -408,7 +408,7 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
   const noteInput = useRef<HTMLTextAreaElement>(null);
 
   function newMeeting() {
-    if (busy && !session.continueInBackground()) return;
+    if ((busy || summarizing) && !session.continueInBackground()) return;
     setMode("record");
     setRestored(undefined);
     setPast(null);
@@ -487,7 +487,7 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
     <div className={cn("flex min-h-full w-full flex-col", !selected && !historyOpen && "mx-auto max-w-6xl")}>
       <div className="flex items-center justify-between gap-2">
         {historyPanel && createPortal(historyList(true), historyPanel.target)}
-        {historyOpen ? <h2 className="text-balance text-base font-semibold">Lịch sử ghi chép</h2> : selected || (busy && session.processing && owner) ? <button type="button" disabled={summarizing} onClick={newMeeting} className={cn("min-h-9 text-sm font-medium text-primary no-underline hover:text-on-surface", focus)}>← Ghi chép mới</button> : <span />}
+        {historyOpen ? <h2 className="text-balance text-base font-semibold">Lịch sử ghi chép</h2> : selected || (busy && owner) ? <button type="button" onClick={newMeeting} className={cn("min-h-9 text-sm font-medium text-primary no-underline hover:text-on-surface", focus)}>← Ghi chép mới</button> : <span />}
         <button type="button" onClick={() => setHistoryOpen(value => !value)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3.5 text-sm font-medium hover:bg-surface-container-low", focus)}><History className="size-4" aria-hidden="true" />{historyOpen || (past && selected) ? "Quay lại" : "Lịch sử"}</button>
       </div>
       {!session.active && !selected && !historyOpen && <div role="group" aria-label="Nguồn âm thanh cuộc họp" className="mx-auto mt-3 flex w-full max-w-md rounded-lg bg-surface-container-low p-1"><button type="button" aria-pressed={mode === "record"} onClick={() => setMode("record")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "record" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Ghi âm</button><button type="button" aria-pressed={mode === "upload"} onClick={() => setMode("upload")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "upload" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Tải âm thanh</button></div>}
@@ -527,8 +527,21 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
       : <div className={cn("flex flex-1 flex-col items-center", mode === "upload" ? "pt-6 sm:pt-8" : "pt-10 sm:pt-14")}><h2 className="text-balance text-2xl font-semibold text-on-surface sm:text-3xl">Phân tích <span className="text-primary">cuộc họp</span></h2><p className="mt-4 max-w-2xl text-center text-pretty text-sm text-on-surface-variant sm:text-base">{mode === "record" ? "Ghi âm để AI phân tích cuộc họp, tổng hợp quyết định và việc cần làm." : "Tải lên tệp âm thanh để AI phân tích và tạo biên bản cuộc họp."}</p>{mode === "record" && <p className="text-sm text-on-surface-variant">Ghi âm tối đa {recordingLimitLabel} · Bản ghi và tệp tải lên tối đa {recordingSizeLabel}</p>}{mode === "record" ? <><div className="mt-12 w-full max-w-lg rounded-xl border border-primary bg-primary/5 p-5"><span className="flex size-11 items-center justify-center rounded-lg bg-primary/10 text-primary"><AudioLines className="size-5" aria-hidden="true" /></span><h3 className="mt-3 text-balance font-medium text-primary">Ghi âm trực tiếp</h3><p className="mt-2 text-pretty text-sm text-on-surface-variant">Ghi âm qua micro và lưu từng phần trên máy chủ trong 7 ngày. Đóng tab ERP cuối cùng sẽ kết thúc ghi âm và tạo biên bản.</p></div><button type="button" disabled={busy} onClick={() => void session.start(storageScope)} className={cn("mt-12 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:bg-primary/90 disabled:opacity-50", focus)}><Mic className="size-5" aria-hidden="true" />Bắt đầu ghi âm</button></> : <div onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }} className="mt-6 flex min-h-64 w-full max-w-4xl flex-col items-center justify-center rounded-2xl border border-dashed border-primary/50 p-6 text-center sm:min-h-72"><MeetingAudioFileIcon /><button type="button" onClick={() => input.current?.click()} className={cn("mt-5 text-lg font-semibold text-on-surface hover:opacity-80", focus)}>Chọn âm thanh <span className="text-primary">để phân tích</span></button><input ref={input} type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm" aria-label="Tệp âm thanh cuộc họp" className="sr-only" onChange={event => chooseFile(event.target.files?.[0])} /><p className="mt-6 text-sm text-on-surface-variant">Giới hạn tải lên: 50 MB</p><p className="mt-2 text-sm text-on-surface-variant">Định dạng hỗ trợ: .mp3, .wav, .m4a, .ogg, .flac, .webm</p>{file && <><p className="mt-5 text-sm font-medium">{file.name}</p><button type="button" disabled={busy} onClick={() => { void session.transcribe(storageScope, file); setFile(null); }} className={cn("mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-on-primary disabled:opacity-50", focus)}><Upload className="size-4" aria-hidden="true" />Phân tích cuộc họp</button></>}</div>}</div>}
 
       {starting && <p role="status" className="mt-5 text-center text-sm">Đang chờ quyền micro…</p>}
-      {busy && !error && !historyOpen && !historyPanel && <p role="status" className="mt-5 text-center text-pretty text-sm text-on-surface">Đang tạo biên bản cuộc họp…</p>}
-      {busy && session.processing && owner && !historyOpen && !historyPanel && <p className="mt-2 text-center text-pretty text-sm text-on-surface-variant">Bạn có thể bắt đầu ghi chép mới và xem kết quả cuộc họp này trong Lịch sử.</p>}
+      {busy && owner && !historyOpen && !historyPanel && (
+        <div className="mt-5 flex flex-col items-center gap-3 text-center text-sm">
+          {!error && <p role="status" className="text-pretty">Đang tạo biên bản cuộc họp…</p>}
+          <p className="text-pretty text-on-surface-variant">Bạn có thể ghi âm cuộc họp tiếp theo và xem kết quả cuộc họp trước trong Lịch sử.</p>
+          <button type="button" onClick={() => {
+            setMode("record");
+            setPast(null);
+            setRestored(undefined);
+            setFile(null);
+            void session.start(storageScope);
+          }} className={cn("mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:bg-primary/90", focus)}>
+            <Mic className="size-5" aria-hidden="true" />Bắt đầu ghi âm
+          </button>
+        </div>
+      )}
       {session.failedAudio && !historyOpen && <div className="mt-4 flex flex-wrap justify-center gap-2">
         <button type="button" onClick={session.retry} className={cn("min-h-10 rounded-lg bg-primary px-4 text-on-primary hover:bg-primary/90", focus)}>Thử chép lời lại</button>
         <button type="button" onClick={() => setConfirmCancel(true)} className={cn("min-h-10 rounded-lg border border-outline-variant px-4 hover:bg-surface-container-low", focus)}>Hủy bản ghi</button>

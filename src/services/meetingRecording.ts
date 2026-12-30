@@ -268,8 +268,8 @@ export class MeetingRelay {
   command(command: Command, edit?: Partial<Pick<LiveMeeting, "notes" | "title">>) {
     if (this.state) this.send({ kind: "command", id: this.state.id, command, edit });
   }
-  private update(action: string) {
-    const { id, title, notes } = this.state!;
+  private update(action: string, state = this.state!) {
+    const { id, title, notes } = state;
     return api<MeetingResult>("/" + id, { action, signalAt: Date.now(), title: title.slice(0, 300), notes: notes.slice(0, 10000) }, action === "leave");
   }
   audio(blob: Blob) {
@@ -316,6 +316,7 @@ export class MeetingRelay {
   }
   private sendAudio(part: AudioPart, saved: Promise<void>) {
     const { id, segment, seq } = part;
+    const uploads = this.sending;
     const key = segment + ":" + seq;
     const task = sendPart(part, this.sending.size === 0).then(async result => {
       if (!result.saved) throw new Error("Chưa lưu được âm thanh.");
@@ -328,17 +329,17 @@ export class MeetingRelay {
       await saved;
       await meetingAudioBackup.put({ ...part, synced: true }).catch(() => {});
     }).catch((error) => {
-      if (this.state?.id !== id) return;
+      if (this.state?.id !== id) return saved;
       this.noteLimit(error);
       this.failed.set(key, { part, saved });
       this.nextRetry = Date.now() + this.retryDelay;
       this.retryDelay = Math.min(20_000, this.retryDelay * 2);
       this.markPending(key, true);
     }).finally(() => {
-      this.sending.delete(task);
+      uploads.delete(task);
       if (this.state?.id === id && !this.finishing) this.retryChunks();
     });
-    this.sending.add(task);
+    uploads.add(task);
   }
   private async restoreQueue(id: string) {
     try {
@@ -401,29 +402,37 @@ export class MeetingRelay {
   async finish(cancelled = false) {
     if (!this.state || !this.leader || this.finishing) return;
     this.finishing = true;
-    const { id, scope } = this.state;
+    const state = this.state;
+    const { id, scope } = state;
     if (cancelled) this.buffer = new Blob();
     if (!cancelled) {
       this.flush();
-      await Promise.all(this.sending);
-      this.nextRetry = 0;
-      while (!this.closed && this.failed.size && navigator.onLine !== false && !this.nextRetry && Date.now() >= this.limitedUntil) {
+      const uploads = this.sending;
+      const queued = this.failed;
+      await Promise.all(uploads);
+      if (this.state === state) this.nextRetry = 0;
+      while (this.state === state && !this.closed && queued.size && navigator.onLine !== false && !this.nextRetry && Date.now() >= this.limitedUntil) {
         const delay = this.nextUpload - Date.now();
         if (delay > 0) await new Promise(resolve => window.setTimeout(resolve, delay));
+        if (this.state !== state) break;
         this.retryChunks();
-        await Promise.all(this.sending);
+        await Promise.all(uploads);
       }
-      await Promise.all([...this.failed.values()].map(item => item.saved));
+      await Promise.all([...queued.values()].map(item => item.saved));
     }
     if (this.closed) return;
     try {
-      if (cancelled || Date.now() >= this.limitedUntil) await this.update(cancelled ? "cancel" : "finish");
+      if (cancelled || Date.now() >= this.limitedUntil) await this.update(cancelled ? "cancel" : "finish", state);
     } catch (error) {
       this.noteLimit(error);
-      if (!this.closed) this.events.warning("Không kết nối được máy chủ. Đang kiểm tra bản ghi đã lưu.");
+      if (!this.closed && this.state === state) this.events.warning("Không kết nối được máy chủ. Đang kiểm tra bản ghi đã lưu.");
     }
     if (this.closed) return;
     const ref = { id, scope };
+    if (this.state !== state) {
+      this.watch(ref, true);
+      return;
+    }
     this.failed.clear();
     this.buffer = new Blob();
     if (cancelled) {
@@ -450,10 +459,18 @@ export class MeetingRelay {
   }
 
   background(id: string) {
-    if (this.polling !== id || !this.watchers.has(id)) return false;
+    const finalizing = this.finishing && this.state?.id === id;
+    if (!finalizing && (this.polling !== id || !this.watchers.has(id))) return false;
     // Keep the existing poll and recovery work, but release the foreground slot.
     localStorage.setItem(this.key + ":background", JSON.stringify([...new Set([...this.backgroundIds(), id])]));
     if (this.read()?.id === id) localStorage.removeItem(this.key);
+    if (finalizing) {
+      // finish() owns the old queues. Its watcher recovers unsynced parts by id.
+      this.send({ kind: "closed", ref: { id, scope: this.state!.scope }, cancelled: false });
+      this.sending = new Set();
+      this.failed = new Map();
+      this.release();
+    }
     this.polling = "";
     return true;
   }

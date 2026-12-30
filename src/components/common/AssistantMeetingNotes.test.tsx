@@ -249,6 +249,24 @@ describe("AssistantMeetingNotes", () => {
     expect(transcribe).toHaveBeenCalledOnce();
   });
 
+  it("allows recording while transcription is pending and saves the late minutes only to history", async () => {
+    let resolve!: (value: { id: string; text: string; createdAt: string }) => void;
+    transcribe.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    render(workspace());
+    await start();
+    fireEvent.click(bar().getByLabelText("Hoàn tất ghi âm"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(screen.getByText("Đang tạo biên bản cuộc họp…")).toBeTruthy();
+    await start();
+    await act(async () => {
+      resolve({ id: "old", text: "Họp thứ hai.", createdAt: new Date().toISOString() });
+      await vi.dynamicImportSettled();
+    });
+    expect(bar().getByText("Đang ghi âm")).toBeTruthy();
+    expect(localStorage.getItem("igen_erp_meeting_minutes:company:user:branch")).toContain("Đã thống nhất lịch họp");
+    expect(restoredMeeting("company:user:branch")).toBeUndefined();
+  });
+
   it("starts a new recording while a late result stays in history", async () => {
     const account = "company:user", scope = account + ":branch";
     const id = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2210";

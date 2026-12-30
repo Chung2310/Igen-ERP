@@ -70,7 +70,7 @@ function useSession(account?: string) {
   const [paused, setPaused] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [starting, setStarting] = useState(false);
-  const [busy, setBusy] = useState(Boolean(scope));
+  const [busy, setBusy] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
   const [error, setError] = useState("");
   const [pendingUploads, setPendingUploads] = useState(0);
@@ -86,9 +86,12 @@ function useSession(account?: string) {
   const capture = useRef<Capture | null>(null);
   const alive = useRef(true);
   const pending = useRef(false);
+  const generation = useRef(0);
   const active = Boolean(starting || recording || remote || busy || summarizing || failedAudio);
 
   function applyState(state: LiveMeeting) {
+    generation.current++;
+    setSummarizing(false);
     setProcessing(null);
     setPendingUploads(state.pendingUploads ?? 0);
     setScope(state.scope);
@@ -170,34 +173,40 @@ function useSession(account?: string) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [active, remote, recording, busy, failedAudio]);
 
-  function save(owner: string, entry: Meeting) {
-    setSelected(entry);
+  function save(owner: string, entry: Meeting, foreground = true) {
+    if (foreground) setSelected(entry);
     const key = historyKey(owner);
     try {
       const next = [entry, ...readHistory(key).filter(item => item.id !== entry.id)].slice(0, 30);
       localStorage.setItem(key, JSON.stringify(next));
-      localStorage.setItem(resultKey(owner), entry.id);
+      if (foreground) localStorage.setItem(resultKey(owner), entry.id);
     } catch { /* Keep the current result in memory when storage is unavailable. */ }
   }
 
-  async function summarize(owner: string, entry: Meeting) {
-    setScope(owner);
-    setSummarizing(true);
-    setError("");
+  async function summarize(owner: string, entry: Meeting, job = generation.current) {
+    if (job === generation.current) {
+      setScope(owner);
+      setSummarizing(true);
+      setError("");
+    }
     try {
       const { assistantAgentService } = await import("../../services/assistantAgentService");
       const summary = await createMeetingMinutes(entry.transcript, entry.notes, assistantAgentService.chat);
-      if (alive.current) save(owner, { ...entry, summary });
+      if (alive.current) save(owner, { ...entry, summary }, job === generation.current);
     } catch (cause) {
+      if (job !== generation.current) return;
       setError(cause instanceof Error && cause.message === unclearMeetingSpeech
         ? unclearMeetingSpeech : "Chưa tạo được biên bản tự động. Bạn có thể thử lại từ bản chép lời.");
     } finally {
-      setSummarizing(false);
-      setNotice(true);
+      if (job === generation.current) {
+        setSummarizing(false);
+        setNotice(true);
+      }
     }
   }
 
   async function transcribe(owner: string, audio: File, meetingTitle = "", meetingNotes = "") {
+    const job = ++generation.current;
     setScope(owner);
     setBusy(true);
     setNotice(true);
@@ -211,16 +220,19 @@ function useSession(account?: string) {
       const transcript = stripMeetingPromotion(result.text);
       if (!transcript.trim()) throw new Error(unclearMeetingSpeech);
       const entry = { id: result.id, title: meetingTitle.trim() || audio.name.replace(/\.[^.]+$/, ""), notes: meetingNotes, transcript, fileName: audio.name, createdAt: result.createdAt };
-      save(owner, entry);
-      void summarize(owner, entry);
+      save(owner, entry, job === generation.current);
+      void summarize(owner, entry, job);
     } catch (cause) {
+      if (job !== generation.current) return;
       setFailedAudio(audio);
       setError(cause instanceof Error ? cause.message : "Không thể tạo ghi chép cuộc họp.");
       setNotice(true);
-    } finally { setBusy(false); }
+    } finally { if (job === generation.current) setBusy(false); }
   }
 
   function reset(owner: string) {
+    generation.current++;
+    setSummarizing(false);
     try {
       localStorage.removeItem(resultKey(owner));
       sessionStorage.removeItem(resultKey(owner));
@@ -290,8 +302,27 @@ function useSession(account?: string) {
     relay.current?.broadcast({ paused: current.device.state === "paused" });
   }
 
+  function continueInBackground() {
+    if (recording || remote || starting || failedAudio || (!busy && !summarizing)) return false;
+    try {
+      if (processing && !relay.current?.background(processing.id)) {
+        setError("Chưa chuyển được bản ghi sang xử lý nền. Vui lòng thử lại.");
+        return false;
+      }
+    } catch {
+      setError("Chưa thể lưu phiên hiện tại để xử lý ngầm. Vui lòng thử lại.");
+      return false;
+    }
+    generation.current++;
+    setProcessing(null);
+    setPendingUploads(0);
+    setBusy(false);
+    setSummarizing(false);
+    return true;
+  }
+
   async function start(owner: string) {
-    if (pending.current || capture.current || active) return;
+    if (pending.current || capture.current || (active && !continueInBackground())) return;
     reset(owner);
     if (relay.current) {
       setStarting(true);
@@ -365,6 +396,7 @@ function useSession(account?: string) {
         setPaused(false);
         setNotice(true);
         if (relay.current) {
+          if (relay.current.state) setProcessing({ id: relay.current.state.id });
           setBusy(true);
           relay.current.broadcast(draft.current);
           void relay.current.finish();
@@ -397,18 +429,7 @@ function useSession(account?: string) {
   return {
     account, serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio, pendingUploads,
     start, finish, togglePause, transcribe, summarize, reset, setNotice, setError, setSelected, processing,
-    continueInBackground() {
-      if (!processing || !busy || recording || remote || starting) return false;
-      try {
-        if (!relay.current?.background(processing.id)) return false;
-      } catch {
-        setError("Chưa thể lưu phiên hiện tại để xử lý ngầm. Vui lòng thử lại.");
-        return false;
-      }
-      setProcessing(null);
-      setBusy(false);
-      return true;
-    },
+    continueInBackground,
     title, notes,
     setTitle(value: string) { draft.current.title = value; setTitle(value); if (remote) relay.current?.command("edit", { title: value }); else relay.current?.broadcast({ title: value }); },
     setNotes(value: string) { draft.current.notes = value; setNotes(value); if (remote) relay.current?.command("edit", { notes: value }); else relay.current?.broadcast({ notes: value }); },

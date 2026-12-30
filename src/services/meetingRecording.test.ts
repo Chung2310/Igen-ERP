@@ -103,6 +103,34 @@ it("resumes a pending upload after Retry-After before closing the recovered sess
   } finally { vi.useRealTimers(); }
 });
 
+it("releases the recorder while the previous finish request is in flight", async () => {
+  const next = "fe23b51a-e71b-4fc6-aac0-70d2d5fc2211";
+  let complete!: (response: Response) => void;
+  const finishing = new Promise<Response>(resolve => { complete = resolve; });
+  let started = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith(id) && init.method === "POST") return finishing;
+    if (url.endsWith(id)) return Response.json({ success: true, data: { id, status: "completed" } });
+    const current = started ? next : id;
+    started = true;
+    return Response.json({ success: true, data: { id: current } });
+  }));
+  const { relay, callbacks } = open();
+  relay.start(scope);
+  await vi.waitFor(() => expect(callbacks.take).toHaveBeenCalledOnce());
+  const done = relay.finish();
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(relay.background(id)).toBe(true);
+  relay.start(scope);
+  await vi.waitFor(() => expect(relay.state?.id).toBe(next));
+  complete(Response.json({ success: true, data: { id, status: "queued" } }));
+  await done;
+  expect(relay.state?.id).toBe(next);
+  expect(relay.leader).toBe(true);
+  expect(callbacks.waiting).not.toHaveBeenCalled();
+  expect(callbacks.result).not.toHaveBeenCalled();
+});
+
 it("restores pending background uploads after reload without blocking a new meeting", async () => {
   const key = "igen:meeting:" + account;
   localStorage.setItem(key, JSON.stringify({ id, scope }));
