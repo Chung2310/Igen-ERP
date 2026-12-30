@@ -4785,6 +4785,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   });
   observeCompletedGoalStep();
   if (completion && [
+    // The legal endpoint already synthesizes and checks its citations. Its
+    // answer and sources are not report rows for a second ERP analysis.
+    "legal.document.answer",
     "inventory.serial.stock-ranking",
     "inventory.export.capability",
     "inventory.catalog.analysis", "inventory.price.analysis", "inventory.stock.analysis",

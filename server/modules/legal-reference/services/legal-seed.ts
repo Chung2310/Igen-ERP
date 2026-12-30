@@ -253,7 +253,7 @@ export async function startSeed(manual = false) {
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
 
-export type LegalTarget = { checkSources?: boolean; listArticle?: boolean; ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
+export type LegalTarget = { reviewedOverview?: boolean; checkSources?: boolean; listArticle?: boolean; ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
 import { chunkBoosts, vectorBoosts, vectorCandidates } from "./legal-semantic";
 
@@ -313,10 +313,10 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     }, { promoteBuffers: true, maxTimeMS: 1500 }).toArray().catch(() => []);
     rows.push(...added.filter(row => row._id.startsWith(row.id + ":")));
   }
-  if (target.ids?.includes(labourReview.id) && target.articles?.length && day <= new Date().toISOString().slice(0, 10)) {
+  if (target.ids?.includes(labourReview.id) && (target.articles?.length || target.reviewedOverview) && day <= new Date().toISOString().slice(0, 10)) {
     const supplement = await loadReviewed();
     for (const part of supplement) {
-      if (part.effectiveDate > day || !part.article || !target.articles.includes(part.article)) continue;
+      if (part.effectiveDate > day || !part.article || (target.articles && !target.articles.includes(part.article))) continue;
       if (filters.jurisdiction && filters.jurisdiction !== part.jurisdiction) continue;
       if (filters.field && !literal(filters.field).test(part.field)) continue;
       if (filters.authority && !literal(filters.authority).test(part.issuingAuthority)) continue;

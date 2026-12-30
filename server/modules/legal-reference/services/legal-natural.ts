@@ -76,6 +76,21 @@ function namesFor(rows: Document[]) {
   return names;
 }
 
+// This is a subject and an application year, not a citation to a law issued
+// in that year. Look up the full title independently of the model's phrases.
+export function overviewLawName(query: string) {
+  const text = fold(query)
+    .replace(/^(?:tong hop|tong quan|cap nhat|tra cuu|cho toi hoi) /, "")
+    .replace(/ (?:moi nhat |hien hanh |cap nhat )?(?:nam )?(?:19|20)\d{2}(?: moi nhat)?$/, "")
+    .replace(/ (?:moi nhat|hien hanh|co gi moi)$/, "");
+  return text.match(/^(?:bo )?luat (?:ve )?([a-z ]+)$/)?.[1];
+}
+
+export function overviewLaws(name: string, rows: Document[], day: string, filters: Filters) {
+  const exact = namesFor(rows).get(name) ?? [];
+  return exact.filter(row => row.jurisdiction === "central" && eligible(row,day,filters));
+}
+
 function namedLaw(text: string, rows: Document[], day: string, filters: Filters): LegalTarget | undefined {
   const ask = /\b(?:(?:bo )?luat (?:nao|gi)|van ban (?:phap luat )?nao)\b/;
   if (!ask.test(text)) return;
