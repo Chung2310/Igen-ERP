@@ -20,7 +20,7 @@ export function isLeadName(value: string) {
   return name.length <= 200
     && /^[\p{L}\p{M}]+(?:[ '’.-][\p{L}\p{M}]+)*$/u.test(name)
     && !isLeadGreeting(name)
-    && !/^(?:ok(?:ay|e|i)?|yes|no|dạ|vâng|ừ|uh|uhm|có|không|cảm ơn|thanks|chưa rõ|không rõ)(?: ạ)?$/iu.test(name);
+    && !/^(?:ok(?:ay|e|i)?|yes|no|dạ|vâng|ừ|uh|uhm|có|không|cảm ơn|thanks|chưa rõ|không rõ|đúng rồi|đồng ý|chính xác|dạ vâng)(?: ạ| em| nhé)?$/iu.test(name);
 }
 
 export function leadMessageParts(text: string) {

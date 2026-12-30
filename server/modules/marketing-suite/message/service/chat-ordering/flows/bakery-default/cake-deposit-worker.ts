@@ -1,3 +1,5 @@
+import { SocialIntegrationModel } from "../../../../../shared/model/social-integration.model";
+import { hasAdvancedFeatures } from "../../../../../../../service/erp-features";
 import { randomUUID } from "node:crypto";
 import { MessengerOrderModel } from "../../../../model/messenger-order.model.ts";
 import { messengerOrderService } from "../../../messenger-order.service.ts";
@@ -45,8 +47,12 @@ export async function processCakeDeposits() {
         // A memory refresh failure must not block delivery of a confirmed order to the shop.
         await cakeCustomerMemory.refreshPurchases({ companyCode: order.companyCode, pageId: order.pageId, conversationId: order.conversationId.toString() })
           .catch(error => console.error(`[CakeDeposit] Không thể cập nhật lịch sử mua hàng cho ${order.orderId}:`, error));
-        const synced = await messengerOrderService.syncConfirmedDepositOrder(order.orderId);
-        if (synced?.status !== "synced") throw new Error(synced?.lastSyncError || "Sheet chưa sẵn sàng để nhận đơn cọc.");
+        const integration = await SocialIntegrationModel.findOne({ _id: order.integrationId, companyCode: order.companyCode,
+          username: order.pageId, platform: "Facebook", isConnected: true }).select("orderSheetConfig.enabled").lean();
+        if (!integration || !await hasAdvancedFeatures(order.companyCode)) throw new Error("Kênh nhận đơn chưa sẵn sàng.");
+        const useSheet = integration.orderSheetConfig?.enabled === true;
+        const synced = useSheet ? await messengerOrderService.syncConfirmedDepositOrder(order.orderId) : order;
+        if (useSheet && synced?.status !== "synced") throw new Error(synced?.lastSyncError || "Sheet chưa sẵn sàng để nhận đơn cọc.");
         const telegram = await companyTelegramOrderService.notifyMessengerOrder(order.orderId);
         if (telegram.status === "failed" || telegram.status === "not_ready") {
           throw new Error(telegram.error || "Chưa gửi được thông báo đơn cọc qua Telegram.");
@@ -57,7 +63,7 @@ export async function processCakeDeposits() {
         }
         await MessengerOrderModel.updateOne(lease, { $set: { depositSyncCompletedAt: new Date(), depositSyncError: "" } });
         console.log("[CakeDeposit][COMPLETED]", JSON.stringify({ companyCode: order.companyCode, orderId: order.orderId,
-          customerNotified: requiresDeposit, sheetSynced: true, telegramStatus: telegram.status }));
+          customerNotified: requiresDeposit, sheetSynced: synced?.status === "synced", telegramStatus: telegram.status }));
       } catch (error) {
         await MessengerOrderModel.updateOne(lease, { $set: {
           depositSyncError: (error instanceof Error ? error.message : String(error)).slice(0, 1000),

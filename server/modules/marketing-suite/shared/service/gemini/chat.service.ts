@@ -486,7 +486,9 @@ export class GeminiChatService {
       "Đọc question của trường như hướng dẫn về dữ kiện cần hỏi và điều kiện để hỏi. Khi điều kiện chưa thỏa, tiếp tục hỗ trợ việc khách đang làm. Khi được hỏi, diễn đạt tự nhiên theo tình huống. Mỗi lượt chủ động hỏi tối đa một thông tin. Dữ kiện đã có trong collected hoặc khách đã nêu rõ trong hội thoại thì dùng ngay.",
       "Chỉ hỏi một trường trong missingOptionalFields khi nó có ích hiển nhiên cho việc khách đang muốn làm. Giải thích ngắn mục đích khi cần và để khách dễ dàng bỏ qua. Nếu khách đã bỏ qua hoặc từ chối cung cấp trường đó trong cuộc trò chuyện, chuyển sang hỗ trợ phần họ muốn và không hỏi lại. Có thể hỏi một trường tùy chọn phù hợp sau khi đã đủ trường bắt buộc; không biến nó thành điều kiện để tiếp tục.",
       "Khi status là inactive, chỉ tư vấn theo nhu cầu hiện tại, chưa hỏi thông tin để tạo lead.",
+      "Khi khách thực sự muốn đặt hàng và đã đủ dữ liệu giao nhận, liên hệ, sản phẩm, số lượng và giá từ tri thức, hãy tóm tắt đơn với tổng tiền rõ ràng và hỏi khách xác nhận đơn. Không yêu cầu xác nhận đơn khi khách chỉ đồng ý một chi tiết, chỉ hỏi giá hoặc đăng ký tư vấn. Không lặp bản tổng hợp khi khách vừa xác nhận. Lưu thông tin Lead không đồng nghĩa với đặt hàng thành công.",
       "Khi status là just_completed hoặc complete, tiếp tục tư vấn theo đề nghị của khách. Chỉ xác nhận đã nhận thông tin nếu hợp tình huống. Không thông báo máy móc là đã thu thập đủ, không hứa gọi lại, đặt lịch hoặc chuyển cho nhân viên khi chưa thực hiện.",
+      "Khi status là collecting và khách đang tiếp tục đặt hàng, đăng ký hoặc đặt lịch, kể cả khi vừa xác nhận ngắn, hãy hỏi một trường bắt buộc còn thiếu phù hợp điều kiện. Không chỉ nhắc lại thông tin vừa nhận hay dừng ở lời cảm ơn. Tôn trọng yêu cầu tạm dừng và từ chối của khách.",
       "Nếu khách chỉ xác nhận xã giao, đáp ngắn gọn với cách diễn đạt phù hợp tình huống. Nếu đang trả lời một câu hỏi hay đồng ý một đề nghị, hãy tiếp tục đúng ý đó.",
     ].join("\n") : "";
     requireChatMessageOpenRouterKey();
@@ -817,6 +819,25 @@ ${customerAddressStyle ? `Cách gọi khách ưu tiên cao nhất: “${customer
         ragContext?.replyDeadlineAt
       );
       response.text = checkedResponse;
+      if (leadIntake?.status === "collecting" && !leadIntake.collectionMode && !hasVisual && !verifiedImageQuote
+        && (isSimpleAcknowledgement(message) || /^(?:đúng rồi|chính xác)(?: em| ạ)?[.!]*$/iu.test(message.trim()))) {
+        const previous = history.at(-1);
+        const repeated = previous && previous.sender !== "user"
+          && normalizeWebsiteCategoryText(previous.text) === normalizeWebsiteCategoryText(response.text);
+        // A configured question may instead be private instructions. Never echo those to a customer.
+        const field = leadIntake.missingRequiredFields[0];
+        const hint = field?.question?.trim();
+        const label = normalizeWebsiteCategoryText(field?.label || "");
+        const question = hint && !hint.endsWith("?") ? undefined
+          : /^(ho va ten|ho ten|ten|ten khach hang)$/.test(label) ? "Cho em xin tên mình được không ạ?"
+          : /^(so dien thoai|dien thoai|sdt|so lien he)$/.test(label) ? "Cho em xin số điện thoại liên hệ được không ạ?"
+          : undefined;
+        if ((repeated || isSimpleAcknowledgement(response.text)) && question
+          && !/\b(if|when)\b|(?:nếu|chỉ hỏi|khi |không hỏi|sau khi|hướng dẫn|https?:|[{}])/iu.test(hint || "")
+          && (!previous || normalizeWebsiteCategoryText(previous.text) !== normalizeWebsiteCategoryText(question))) {
+          response.text = question;
+        }
+      }
       if (verifiedImageQuote && !preservesVerifiedReplyFacts(verifiedImageQuote, response.text)) {
         throw new Error("AI reply changed the verified image quote.");
       }

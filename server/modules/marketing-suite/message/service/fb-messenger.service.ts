@@ -563,7 +563,7 @@ export const fbMessengerService = {
       try {
         const { chatOrderFlowRegistry } = await import("./chat-ordering/registry");
         const orderFlow = await chatOrderFlowRegistry.resolveForPage(resolvedPageId);
-        const orderFlowEnabled = orderFlow ? await orderFlow.isEnabled(resolvedPageId) : false;
+        const orderFlowEnabled = orderFlow?.key === "page-intake" || Boolean(await orderFlow?.isEnabled(resolvedPageId));
         const orderFlowActive = orderFlow ? await orderFlow.isActive(resolvedPageId, conversationId) : false;
         const receiptOrder = orderFlowActive ? null : await messengerOrderService.capturePaymentReceipt(
           resolvedPageId,

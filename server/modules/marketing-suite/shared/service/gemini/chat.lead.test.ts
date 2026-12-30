@@ -203,3 +203,15 @@ it.each([" ", "```json\n{}\n```"])("fails a Lead generation with no usable reply
   await expect(geminiChatService.chat("Em muốn đăng ký", [], { companyName: "Trung tâm" }, { leadIntake }))
     .rejects.toThrow("empty Lead intake reply");
 });
+
+it.each(["ừ", "đúng rồi em"])("continues a pending pickup after %s even if review repeats the last turn", async message => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
+  const text = "Dạ, anh chị lấy bánh tại tiệm ngày mai lúc 10h nhé ạ";
+  vi.mocked(generateText).mockResolvedValueOnce({ text } as never)
+    .mockResolvedValueOnce({ text: JSON.stringify({ compliant: false, correctedParts: [message === "ừ" ? "dạ vâng ạ" : text] }) } as never)
+    .mockResolvedValueOnce({ text: JSON.stringify({ compliant: true }) } as never);
+  const result = await geminiChatService.chat(message, [{ sender: "model", text }], {}, {
+    leadIntake: { ...leadIntake, goal: "Đặt bánh", collected: { size: "24cm", pickup: "10h tại tiệm" } },
+  });
+  expect(result.text).toContain("số điện thoại");
+});
