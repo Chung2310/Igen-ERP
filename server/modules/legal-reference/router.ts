@@ -428,6 +428,21 @@ export function legalAnswerMessages(query: string, context: string, overview = f
   ];
 }
 
+function relatedDescription(law:LegalMatch, row:LegalMatch) {
+  const title = row.title.replace(/\s+/g," ").trim();
+  const anchor = normalizeLegal(law.title).replace(/ (?:so )?\d+ \d{4} qh\d+$/, "");
+  // Keep the original subject, including any qualifications in the title.
+  for (const match of title.matchAll(/\s+về\s+/giu)) {
+    const prefix = normalizeLegal(title.slice(0,match.index));
+    const subject = title.slice(match.index! + match[0].length).trim();
+    if (anchor && prefix.endsWith(" " + anchor) && subject.length <= 200 && subject.length > 2 &&
+        /\b(?:huong dan|thi hanh|quy dinh chi tiet)\b/.test(prefix)) {
+      return "Về " + subject + ", xem " + row.symbol;
+    }
+  }
+  return title.includes(row.symbol) ? title : title + " — " + row.symbol;
+}
+
 // When synthesis fails, identify the law and explain only scope and explicit
 // cross-references. A sample provision cannot establish what changed this year.
 export function namedOverviewFallback<T extends LegalMatch & {citation:string}>(
@@ -462,13 +477,17 @@ export function namedOverviewFallback<T extends LegalMatch & {citation:string}>(
   const guide = readingGuide(cited.slice(0,selected.size));
   if (guide) lines.push(guide);
   const partial = law.status === "partially_effective";
-  lines.push((partial ? "Văn bản này đã hết hiệu lực một phần [1]. " : "") +
-    "Mình chưa đủ căn cứ để xác nhận những nội dung đã thay đổi tính đến " + formatAssistantTemporalValue(day) + ".");
+  if (partial) lines.push("Văn bản đã hết hiệu lực một phần [1]. Cần kiểm tra điều khoản cụ thể trước khi áp dụng.");
   if (related.size) {
-    lines.push("Văn bản liên quan cần đối chiếu thêm");
-    for (const row of cited.slice(selected.size)) lines.push("• " + row.symbol + " " + row.citation);
+    lines.push("Văn bản liên quan theo từng nội dung");
+    for (const row of cited.slice(selected.size)) {
+      const effect = row.effectiveDate && row.status === "effective"
+        ? " (ngày hiệu lực theo danh mục " + formatAssistantTemporalValue(row.effectiveDate) + ")" : "";
+      lines.push("• " + relatedDescription(law,row) + effect + " " + row.citation);
+    }
   }
-  if (!guide || partial) lines.push("Bạn muốn kiểm tra quy định nào? Bạn có thể kể ngắn gọn tình huống của mình.");
+  lines.push("Đến " + formatAssistantTemporalValue(day) + ", mình chưa xác minh được đầy đủ các sửa đổi.");
+  if (!guide && !related.size) lines.push("Bạn muốn kiểm tra quy định nào? Bạn có thể kể ngắn gọn tình huống của mình.");
   if (!guide) cited[0] = {...cited[0],article:undefined,clause:undefined,point:undefined,chapter:undefined,text:""};
   return {sources:cited,answer:lines.join("\n\n")};
 }
@@ -505,12 +524,15 @@ async function relatedOverview(name: string, day: string, filters: LegalSearchFi
   const { rows } = await sharedCatalog();
   const laws = overviewLaws(name, rows, day, filters);
   if (!laws.length || laws.length > 3) return [];
-  const anchors = ["luat " + name, ...laws.map(law=>normalizeLegal(law.symbol)).filter(Boolean)];
   const changes: LegalCatalog = [], guidance: LegalCatalog = [];
   for (const row of rows) {
     if (laws.some(law=>law.id === row.id) || !eligible(row,day,filters)) continue;
     const title = " " + normalizeLegal(row.title) + " ";
-    if (!anchors.some(anchor=>title.includes(" " + anchor + " "))) continue;
+    if (!laws.some(law=>{
+      const bySymbol = law.symbol && title.includes(" " + normalizeLegal(law.symbol) + " ");
+      const sameEdition = row.issueDate && law.issueDate ? row.issueDate >= law.issueDate : row.effectiveDate >= law.effectiveDate;
+      return bySymbol || (sameEdition && title.includes(" luat " + name + " "));
+    })) continue;
     if (/\b(?:sua doi|bo sung|thay the|bai bo)\b/.test(title)) changes.push(row);
     else if (/\b(?:huong dan|quy dinh chi tiet|thi hanh)\b/.test(title)) guidance.push(row);
   }
@@ -592,9 +614,23 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const plan = requestPlan && "dates" in requestPlan ? requestPlan : undefined;
     if (!plan) report("searching");
     const named = plan?.mode === "asOf" ? overviewLawName(query) : undefined;
+    const relatedTitles: LegalMatch[] = [];
     const overviewData = plan ? await research<LegalMatch>(query,plan,
       (phrase,day,mode)=>researchLookup(phrase,day,mode,filters),report,
-      named ? {name:named, lookup:day=>overviewByTitle(named,day,filters), related:day=>relatedOverview(named,day,filters)} : undefined) : undefined;
+      named ? {name:named, lookup:day=>overviewByTitle(named,day,filters), related:async day=>{
+        const hits = await relatedOverview(named,day,filters);
+        // Preserve document-level navigation separately from proof of legal claims.
+        // Never use a rejected passage to generate an answer.
+        if (plan.dates.length === 1) {
+          for (const hit of hits) {
+            if (hit.status !== "effective" || !hit.sourceUrl || !hit.effectiveDate || hit.effectiveDate > day ||
+                (hit.issueDate && hit.issueDate > day) || hit[indexedChange] ||
+                relatedTitles.some(other=>other.sourceUrl === hit.sourceUrl)) continue;
+            relatedTitles.push({...hit,text:"",article:undefined,point:undefined,clause:undefined,chapter:undefined});
+          }
+        }
+        return hits;
+      }} : undefined) : undefined;
     const matches = overviewData?.evidence ?? await lookupLegalMatches(query, asOf, filters);
     if (matches === null) response.locals.legalOutcome = "ambiguous";
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
@@ -725,7 +761,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       // Keep excerpts from different application dates separate. Never
       // present the rejected draft as an interpretation of these fragments.
       if (named && plan?.dates.length === 1 && overviewData?.primaryUrls.size === 1) {
-        const summary = namedOverviewFallback(sources, overviewData.primaryUrls, plan.dates[0]);
+        const summary = namedOverviewFallback([...sources,...relatedTitles.map(row=>({...row,citation:""}))], overviewData.primaryUrls, plan.dates[0]);
         if (summary) return sendExcerpts(summary);
       }
       const excerpts = plan

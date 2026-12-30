@@ -61,9 +61,23 @@ it.each(["Bộ Luật lao động","Luật Đất đai"])("does not present arbi
   expect(result.answer).toContain("hết hiệu lực một phần");
 });
 
+it("explains the different effective date and the subjects of guidance instead of a list of codes",()=>{
+  const law={title:"Luật Xây dựng số 135/2025/QH15",symbol:"135/2025/QH15",sourceUrl,article:"Điều 94",clause:"1",
+    text:"Luật này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2026, trừ trường hợp quy định tại khoản 2 Điều này.",
+    status:"effective",score:1,keywordScore:1,embeddingScore:0,issuingAuthority:"Mẫu",versionNumber:1,effectiveDate:"2026-07-01",citation:"[1]"};
+  const rows=[law,{...law,clause:"2",text:"Khoản 2, khoản 3 Điều 43, Điều 71 và các khoản 3, 4, 5 Điều 95 của Luật này có hiệu lực thi hành từ ngày 01 tháng 01 năm 2026."},
+    {...law,title:"Nghị định quy định chi tiết một số điều và biện pháp thi hành Luật Xây dựng về quản lý vật liệu xây dựng",symbol:"209/2026/NĐ-CP",sourceUrl:sourceUrl+"/209"},
+    {...law,title:"Nghị định quy định chi tiết và hướng dẫn thi hành một số điều của Luật Xây dựng về hợp đồng xây dựng",symbol:"210/2026/NĐ-CP",sourceUrl:sourceUrl+"/210"}];
+  const result=namedOverviewFallback(rows,new Set([sourceUrl]),"2026-12-30")!;
+  expect(result.answer).toContain("Điều 95 của Luật này có hiệu lực từ 01/01/2026 [1][2]");
+  expect(result.answer).toContain("Về quản lý vật liệu xây dựng, xem 209/2026/NĐ-CP");
+  expect(result.answer).toContain("Về hợp đồng xây dựng, xem 210/2026/NĐ-CP");
+  expect(result.sources.map(row=>row.citation)).toEqual(["[1]","[2]","[3]","[4]"]);
+});
+
 it("looks up changes and guidance independently of AI phrases and preserves valid extracts after a long article",async()=>{
   const doc=(await reviewRecords().findOne({_id:id}))!;
-  const titles=["Sửa đổi Bộ luật Lao động","Hướng dẫn thi hành số 45/2019/QH14","Hướng dẫn thi hành Bộ luật Lao động"];
+  const titles=["Sửa đổi Bộ luật Lao động","Nghị định hướng dẫn thi hành Bộ luật Lao động về chủ đề mẫu","Hướng dẫn thi hành Bộ luật Lao động"];
   for (const [i,title] of titles.entries()) {
     const key="legacy:test"+i;
     await reviewRecords().insertOne({...doc,_id:key,title,symbol:"TEST"+i,identity:key,partial:false,
@@ -77,11 +91,14 @@ it("looks up changes and guidance independently of AI phrases and preserves vali
     invalidateCatalog();
     const data=await ask("",'{"keep":[0,1,2],"missing":[]}');
     expect(data.sources.map((s:{symbol:string})=>s.symbol)).toEqual(["45/2019/QH14","TEST0","TEST1"]);
-    expect(data.answer).toContain("TEST1 [3]");
+    expect(data.answer).toContain("Về chủ đề mẫu, xem TEST1 (ngày hiệu lực theo danh mục 01/01/2025) [3]");
     expect(data.answer).not.toContain("chủ đề được hỏi");
     expect(data.answer).not.toContain("[99]");
     const single=await ask("",'{"keep":[0],"missing":[]}');
-    expect(single.answer).toContain("Bạn muốn kiểm tra quy định nào?");
+    expect(single.answer).toContain("Về chủ đề mẫu, xem TEST1");
+    expect(single.sources[2].text).toBe("");
+    expect(single.sources[2].article).toBeUndefined();
+    expect(single.answer).not.toContain("TEST2");
     expect(single.answer).not.toContain("đoạn dài");
   } finally {
     await reviewChunks().updateOne({_id:chunk._id},{$set:{text:chunk.text}});
@@ -121,7 +138,7 @@ it("follows active links even when an amending law omits the subject from its ti
   try {
     const result=await ask("",'{"keep":[0,1],"missing":[]}');
     expect(result.sources.map((row:{symbol:string})=>row.symbol)).toEqual(["45/2019/QH14","LINKED"]);
-    expect(result.answer).toContain("LINKED [2]");
+    expect(result.answer).toContain("Luật sửa đổi một số luật — LINKED (ngày hiệu lực theo danh mục 01/02/2026) [2]");
     await index.updateOne({_id:key},{$set:{version:"stale"}});
     expect((await ask("",'{"keep":[0,1],"missing":[]}')).sources).toHaveLength(1);
   } finally {
