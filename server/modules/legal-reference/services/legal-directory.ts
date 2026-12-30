@@ -367,14 +367,14 @@ export async function startDirectory(manual = false) {
   return true;
 }
 
-export async function directoryChanges(id: string, article: string) {
-  if (!id || id.length > 64 || !/^Điều \d{1,5}[a-zđ]?$/iu.test(article)) return [];
+export async function directoryChanges(id: string, article?: string) {
+  if (!id || id.length > 64 || article !== undefined && !/^Điều \d{1,5}[a-zđ]?$/iu.test(article)) return [];
   const catalog = await sharedCatalog();
   const docs = byId(catalog.rows);
   if (!docs.has(id)) return [];
   const entries = await index()
     .find(
-      { changes: { $elemMatch: { targetId: id, targetArticle: article } } },
+      { changes: { $elemMatch: { targetId: id, ...(article !== undefined && {targetArticle:article}) } } },
       { projection: { changes: 1, version: 1 }, maxTimeMS: 800 },
     )
     .limit(80)
@@ -386,7 +386,7 @@ export async function directoryChanges(id: string, article: string) {
       const doc = docs.get(e._id);
       if (!doc || hidden.has(doc.id) || e.version !== active(catalog, doc.id)) return [];
       return e.changes
-        .filter((c) => c.targetId === id && c.targetArticle === article)
+        .filter((c) => c.targetId === id && (article === undefined || c.targetArticle === article))
         .map(({ action, article, clause, point, targetClause, targetPoint }) => ({
           id: doc.id,
           symbol: doc.symbol,

@@ -109,9 +109,32 @@ it("keeps a cited exception from the same article in the evidence used for expla
   }
 },60000);
 
+it("follows active links even when an amending law omits the subject from its title",async()=>{
+  const doc=(await reviewRecords().findOne({_id:id}))!;
+  const key="legacy:linked";
+  await reviewRecords().insertOne({...doc,_id:key,title:"Luật sửa đổi một số luật",symbol:"LINKED",identity:key,
+    sourceUrl:sourceUrl+"/linked",partial:false,effectiveDate:"2026-02-01"});
+  await reviewChunks().insertOne({_id:key+":0",id:key,article:"Điều 8",position:0,text:"Sửa đổi quy định mẫu trong Bộ luật Lao động.",vector:Buffer.alloc(384)});
+  const index=mongoose.connection.db!.collection<{_id:string;version:string;changes:object[]}>("legal_article_directory");
+  await index.insertOne({_id:key,version:"seed-20260723",changes:[{targetId:id,targetArticle:"Điều 22",article:"Điều 8",action:"amends"}]});
+  invalidateCatalog();
+  try {
+    const result=await ask("",'{"keep":[0,1],"missing":[]}');
+    expect(result.sources.map((row:{symbol:string})=>row.symbol)).toEqual(["45/2019/QH14","LINKED"]);
+    expect(result.answer).toContain("LINKED [2]");
+    await index.updateOne({_id:key},{$set:{version:"stale"}});
+    expect((await ask("",'{"keep":[0,1],"missing":[]}')).sources).toHaveLength(1);
+  } finally {
+    await reviewRecords().updateOne({_id:key},{$set:{status:"withdrawn"}});
+    invalidateCatalog();
+  }
+},60000);
+
 it("looks up the named code even when AI phrases miss, with only reviewed articles and live permissions",async()=>{
   const data=await ask();
-  expect(data.sources).toMatchObject([{symbol:"45/2019/QH14",article:"Điều 105",sourceUrl,researchDates:["2026-12-30"]}]);
+  expect(data.sources).toMatchObject([{symbol:"45/2019/QH14",sourceUrl,researchDates:["2026-12-30"]}]);
+  expect(data.sources[0].article).toBeUndefined();
+  expect(data.sources[0].text).toBe("");
   expect(data.answer).toContain("Bộ luật Lao động số 45/2019/QH14, có ngày hiệu lực chung theo danh mục là 01/01/2021 [1]");
   expect(data.answer).not.toContain("Đoạn kiểm thử Điều 105");
   expect(data.answer).not.toContain("2025");

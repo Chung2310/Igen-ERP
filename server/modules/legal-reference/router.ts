@@ -115,7 +115,9 @@ legalReferenceRouter.put("/saved/:id",readPermission as never,async(req,res)=>{
 });
 
 type LegalSearchFilters = { jurisdiction?: string; field?: string; authority?: string };
+const indexedChange = Symbol("indexedChange");
 type LegalMatch = {
+  [indexedChange]?: boolean;
   [pairedEvidence]?: boolean;
   referenceId?: string;
   issueDate?: string;
@@ -444,6 +446,11 @@ export function namedOverviewFallback<T extends LegalMatch & {citation:string}>(
   for (const row of sources) {
     if (!row.sourceUrl || urls.has(row.sourceUrl) || related.has(row.sourceUrl)) continue;
     const title = " " + normalizeLegal(row.title) + " ";
+    if (row[indexedChange]) {
+      related.set(row.sourceUrl,row);
+      if (related.size === 3) break;
+      continue;
+    }
     if (!title.includes(" " + normalizeLegal(law.symbol) + " ") &&
         !title.includes(" " + normalizeLegal(law.title).replace(/ (?:so )?\d+ \d{4} qh\d+$/, "") + " ")) continue;
     if (/\b(?:sua doi|bo sung|thay the|bai bo|huong dan|thi hanh|quy dinh chi tiet)\b/.test(title)) related.set(row.sourceUrl,row);
@@ -462,6 +469,7 @@ export function namedOverviewFallback<T extends LegalMatch & {citation:string}>(
     for (const row of cited.slice(selected.size)) lines.push("• " + row.symbol + " " + row.citation);
   }
   if (!guide || partial) lines.push("Bạn muốn kiểm tra quy định nào? Bạn có thể kể ngắn gọn tình huống của mình.");
+  if (!guide) cited[0] = {...cited[0],article:undefined,clause:undefined,point:undefined,chapter:undefined,text:""};
   return {sources:cited,answer:lines.join("\n\n")};
 }
 
@@ -507,12 +515,34 @@ async function relatedOverview(name: string, day: string, filters: LegalSearchFi
     else if (/\b(?:huong dan|quy dinh chi tiet|thi hanh)\b/.test(title)) guidance.push(row);
   }
   const newest = (a:LegalCatalog[number],b:LegalCatalog[number])=>b.effectiveDate.localeCompare(a.effectiveDate);
-  const selected = [...changes.sort(newest).slice(0,2),...guidance.sort(newest).slice(0,2)];
+  // The title of a law amending several instruments may omit the original
+  // law entirely. Use the active index to locate clauses, then read them live.
+  const links = (await Promise.all(laws.map(async law=>{
+    const changes = await directoryChanges(law.id).catch(error=>{
+      if (error?.code === 50 || error?.name === "TimeoutError") return [];
+      throw error;
+    });
+    return changes.filter(link=>link.effectiveDate >= law.effectiveDate && link.effectiveDate <= day);
+  }))).flat();
+  const linked = new Map<string,LegalCatalog[number]>();
+  for (const link of links) {
+    const doc = rows.find(row=>row.id === link.id);
+    if (doc && doc.symbol === link.symbol && doc.effectiveDate === link.effectiveDate && eligible(doc,day,filters))
+      linked.set(doc.id,doc);
+    if (linked.size === 3) break;
+  }
+  const selected = [...linked.values(),...changes.sort(newest).filter(doc=>!linked.has(doc.id)).slice(0,2),
+    ...guidance.sort(newest).filter(doc=>!linked.has(doc.id)).slice(0,2)];
   const results: LegalMatch[][] = [];
   for (const doc of selected) {
-    const hits = await retrieve(laws[0].title,new Date(day),filters,{ids:[doc.id],listArticle:true});
-    results.push((hits ?? []).filter(hit=>hit.referenceId === doc.id && hit.symbol === doc.symbol && hit.article)
-      .slice(0,2).map(hit=>({...hit,issueDate:doc.issueDate})));
+    const refs = linked.has(doc.id) ? links.filter(link=>link.id === doc.id) : [];
+    const articles = [...new Set(refs.map(link=>link.article))];
+    const hits = await retrieve(laws[0].title,new Date(day),filters,{ids:[doc.id],listArticle:true,
+      ...(articles.length ? {articles} : {})}, !!refs.length);
+    results.push((hits ?? []).filter(hit=>hit.referenceId === doc.id && hit.symbol === doc.symbol && hit.article &&
+      (!refs.length || hit.effectiveDate === doc.effectiveDate && refs.some(link=>link.article === hit.article &&
+        link.clause === hit.clause && (!link.point || link.point === hit.point))))
+      .slice(0,2).map(hit=>({...hit,issueDate:doc.issueDate,...(refs.length ? {[indexedChange]:true as const} : {})})));
   }
   return results.flatMap(group=>group.slice(0,1)).concat(results.flatMap(group=>group.slice(1)));
 }
