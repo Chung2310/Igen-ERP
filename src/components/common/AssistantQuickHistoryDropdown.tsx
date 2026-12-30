@@ -1,6 +1,7 @@
+import { HistoryEmpty, type RecentActivity, type RecentSource } from "./AssistantHistoryList";
 import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, LoaderCircle, Star } from "lucide-react";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import { assistantService, type AssistantConversationSummary } from "../../services/assistantService";
 import {
@@ -17,11 +18,16 @@ const focusClass =
 
 const MAX_ITEMS = 30;
 
+const activityLabels = { notebook: "Notebook", tools: "Công cụ", meeting: "Ghi chép" };
+type ActivityKind = keyof typeof activityLabels;
 type UnifiedItem =
+  | { type: ActivityKind; data: RecentActivity; date: string }
   | { type: "conversation"; data: AssistantConversationSummary; date: string }
   | { type: "studio"; data: AssistantStudioHistoryEntry; date: string };
 
 export interface AssistantQuickHistoryDropdownProps {
+  sources: Record<ActivityKind, { current: RecentSource | null }>;
+  onOpenActivity: (kind: ActivityKind) => void;
   canUseVisualTools?: boolean;
   branchId?: string;
   onOpenConversation: (conversation: AssistantConversationSummary) => void;
@@ -33,12 +39,12 @@ export interface AssistantQuickHistoryDropdownProps {
   conversationPreferences?: Readonly<Record<string, { favorite?: boolean; title?: string }>>;
   onMoveConversation: (conversation: AssistantConversationSummary, projectId: string) => void;
   onOpenProjects: () => void;
-  onToggleFavorite?: (conversation: AssistantConversationSummary, favorite: boolean) => void;
   onRenameConversation?: (conversation: AssistantConversationSummary, title: string) => void;
   onDeleteConversation?: (conversation: AssistantConversationSummary) => void;
 }
 
 export function AssistantQuickHistoryDropdown({
+  sources, onOpenActivity,
   canUseVisualTools = false,
   branchId,
   onOpenConversation,
@@ -50,11 +56,27 @@ export function AssistantQuickHistoryDropdown({
   conversationPreferences = {},
   onMoveConversation,
   onOpenProjects,
-  onToggleFavorite,
   onRenameConversation,
   onDeleteConversation,
 }: AssistantQuickHistoryDropdownProps) {
   const [open, setOpen] = useState(false);
+  const [activities, setActivities] = useState<UnifiedItem[]>([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setActivitiesLoading(true);
+    setError("");
+    const loadActivities = async (type: ActivityKind): Promise<UnifiedItem[]> => {
+      const entries = await sources[type].current?.() ?? [];
+      return entries.map(data => ({ type, data, date: data.date }));
+    };
+    void Promise.all((Object.keys(activityLabels) as ActivityKind[]).map(loadActivities))
+      .then(groups => { if (active) setActivities(groups.flat()); })
+      .catch(() => { if (active) setError("Không tải được hoạt động gần đây."); })
+      .finally(() => { if (active) setActivitiesLoading(false); });
+    return () => { active = false; setActivities([]); };
+  }, [open, sources]);
   const [items, setItems] = useState<UnifiedItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -141,7 +163,15 @@ export function AssistantQuickHistoryDropdown({
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  function handleSelect(item: UnifiedItem) {
+  async function handleSelect(item: UnifiedItem) {
+    if (item.type !== "conversation" && item.type !== "studio") {
+      try {
+        await item.data.open();
+        onOpenActivity(item.type);
+        setOpen(false);
+      } catch { setError("Không mở được hoạt động này. Vui lòng thử lại."); }
+      return;
+    }
     setOpen(false);
     if (item.type === "conversation") onOpenConversation({ ...item.data, title: conversationPreferences[item.data.conversationId]?.title || item.data.title });
     else onOpenStudio(item.data);
@@ -149,10 +179,11 @@ export function AssistantQuickHistoryDropdown({
 
   function getTitle(item: UnifiedItem): string {
     if (item.type === "conversation") return conversationPreferences[item.data.conversationId]?.title || item.data.title || "Chưa có tiêu đề";
-    return item.data.title || item.data.label;
+    if (item.type === "studio") return item.data.title || item.data.label;
+    return activityLabels[item.type] + " · " + item.data.title;
   }
 
-  const visibleItems = items
+  const visibleItems = [...items, ...activities]
     .filter(item => item.type !== "studio" || canUseVisualTools || !isAssistantVisualTool(item.data.kind))
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, MAX_ITEMS);
@@ -184,12 +215,12 @@ export function AssistantQuickHistoryDropdown({
           id="assistant-quick-history-list"
           role="region"
           aria-label="Lịch sử gần nhất"
-          aria-busy={loading}
+          aria-busy={loading || activitiesLoading}
           className="absolute left-0 z-50 w-full overflow-hidden bg-surface-container-lowest py-1"
           style={{ top: "calc(100% + 6px)" }}
         >
           <div className="max-h-40 overflow-y-auto overscroll-contain">
-            {loading && (
+            {(loading || activitiesLoading) && (
               <div className="flex items-center gap-2 px-3 py-2 text-xs text-on-surface-variant">
                 <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 Đang tải…
@@ -198,11 +229,11 @@ export function AssistantQuickHistoryDropdown({
             {error && !loading && (
               <p className="px-3 py-2 text-xs text-error">{error}</p>
             )}
-            {!loading && !error && visibleItems.length === 0 && (
-              <p className="px-3 py-2 text-xs text-on-surface-variant">Chưa có lịch sử nào.</p>
+            {!loading && !activitiesLoading && !error && visibleItems.length === 0 && (
+              <HistoryEmpty compact />
             )}
             {!loading && visibleItems.length > 0 && (
-              <ul>
+              <ul className="divide-y divide-outline-variant">
                 {visibleItems.map((item, index) => {
                   const key = item.type === "conversation" ? item.data.conversationId : item.data.id;
                   return (
@@ -215,16 +246,14 @@ export function AssistantQuickHistoryDropdown({
                           focusClass
                         )}
                       >
-                        {item.type === "conversation" ? <span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate">{getTitle(item)}</span>{conversationPreferences[item.data.conversationId]?.favorite && <Star className="size-3.5 shrink-0 fill-tertiary text-tertiary" aria-hidden="true" />}</span> : getTitle(item)}
+                        {getTitle(item)}
                       </button>
                       {item.type === "conversation" && <AssistantConversationActionsMenu
                         conversation={{ ...item.data, title: conversationPreferences[item.data.conversationId]?.title || item.data.title }}
                         projects={projects}
                         projectsLocked={projectsLocked}
-                        isFavorite={Boolean(conversationPreferences[item.data.conversationId]?.favorite)}
                         onMove={onMoveConversation}
                         onOpenProjects={() => { setOpen(false); onOpenProjects(); }}
-                        onToggleFavorite={onToggleFavorite}
                         onRename={onRenameConversation}
                         onDelete={onDeleteConversation}
                       />}

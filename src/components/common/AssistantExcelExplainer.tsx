@@ -21,15 +21,22 @@ function explanationPrompt(formula: string, dataDescription: string, level: Expl
   ].join("\n");
 }
 
-export function AssistantExcelExplainer({ branchId, onBack }: { branchId: string; onBack: () => void }) {
-  const [formula, setFormula] = useState("");
-  const [dataDescription, setDataDescription] = useState("");
-  const [level, setLevel] = useState<ExplanationLevel>("Đơn giản");
+export type ExcelHistoryEntry = {
+  id: string; date: string; formula: string; dataDescription: string; level: ExplanationLevel; turns: ExplanationTurn[];
+};
+
+export function AssistantExcelExplainer({ branchId, onBack, initial, onSave }: {
+  branchId: string; onBack: () => void; initial?: ExcelHistoryEntry; onSave?: (record: ExcelHistoryEntry) => void;
+}) {
+  const [formula, setFormula] = useState(initial?.formula ?? "");
+  const [dataDescription, setDataDescription] = useState(initial?.dataDescription ?? "");
+  const [level, setLevel] = useState<ExplanationLevel>(initial?.level ?? "Đơn giản");
   const [followUp, setFollowUp] = useState("");
-  const [turns, setTurns] = useState<ExplanationTurn[]>([]);
+  const [turns, setTurns] = useState<ExplanationTurn[]>(initial?.turns ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const conversationIdRef = useRef(crypto.randomUUID());
+  const conversationIdRef = useRef<string>(initial?.id ?? crypto.randomUUID());
+  const context = useRef({ formula, dataDescription, level });
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -43,6 +50,7 @@ export function AssistantExcelExplainer({ branchId, onBack }: { branchId: string
     controllerRef.current = controller;
     if (newExplanation) {
       conversationIdRef.current = conversationId;
+      context.current = { formula, dataDescription, level };
       setTurns([]);
     }
     setBusy(true);
@@ -57,7 +65,9 @@ export function AssistantExcelExplainer({ branchId, onBack }: { branchId: string
       if (controller.signal.aborted) return;
       if (reply.status === "processing") throw new Error("Yêu cầu vẫn đang xử lý. Bạn thử lại sau nhé.");
       if (reply.status === "failed" || reply.status === "unsupported") throw new Error(reply.reply);
-      setTurns(current => [...current, { question, answer: reply.reply, sourceUrls: reply.sources?.map(source => source.url) ?? [] }]);
+      const next = [...(newExplanation ? [] : turns), { question, answer: reply.reply, sourceUrls: reply.sources?.map(source => source.url) ?? [] }];
+      setTurns(next);
+      onSave?.({ ...context.current, id: conversationId, date: new Date().toISOString(), turns: next });
       setFollowUp("");
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Không thể giải thích công thức lúc này.");

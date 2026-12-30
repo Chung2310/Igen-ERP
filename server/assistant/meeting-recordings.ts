@@ -31,6 +31,7 @@ const schema = new Schema({
   expires: { type: Date, required: true },
 });
 schema.index({ status: 1, due: 1 });
+schema.index({ companyCode: 1, userId: 1, createdAt: -1 });
 schema.index({ expires: 1 }, { expireAfterSeconds: 0 });
 const Recording = model("AssistantMeetingRecording", schema);
 const chunkSchema = new Schema({
@@ -49,6 +50,12 @@ export async function beginMeeting(owner: Owner) {
   const id = randomUUID();
   await Recording.create({ _id: id, ...owner, due: new Date(Date.now() + idleMs), expires: new Date(Date.now() + retention) });
   return { id };
+}
+
+export async function listMeetings(owner: Owner) {
+  const rows = await Recording.find({ ...owner, expires: { $gt: new Date() } })
+    .sort({ createdAt: -1 }).select("title createdAt status bytes").lean();
+  return rows.map(({ _id, title, createdAt, status, bytes }) => ({ id: _id, title, createdAt, status, bytes }));
 }
 
 export async function meetingStatus(owner: Owner, id: string) {
