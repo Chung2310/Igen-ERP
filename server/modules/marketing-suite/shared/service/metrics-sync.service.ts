@@ -1,3 +1,4 @@
+import { pageRequest } from "./facebook-token";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { MarketingCampaignSlotModel } from "../../campaign/model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../../campaign/model/marketing-campaign.model.ts";
@@ -110,13 +111,14 @@ export class MetricsSyncService {
           }
 
           // Gọi API lấy tương tác cơ bản (Likes, Comments, Shares)
+          const fetchPage = pageRequest(credentials.pageId, credentials.accessToken);
           const basicUrl = `https://graph.facebook.com/v25.0/${encodeURIComponent(postId)}?fields=likes.summary(true),comments.summary(true),shares&access_token=${encodeURIComponent(credentials.accessToken)}`;
           
           let likes = 0;
           let comments = 0;
           let shares = 0;
 
-          const basicResponse = await fetch(basicUrl, { signal: AbortSignal.timeout(15_000) });
+          const basicResponse = await fetchPage(basicUrl, { signal: AbortSignal.timeout(15_000) });
           if (basicResponse.ok) {
             const basicData = await basicResponse.json();
             likes = basicData.likes?.summary?.total_count || 0;
@@ -132,7 +134,7 @@ export class MetricsSyncService {
           
           const insightMetrics: { impressions?: number; reach?: number; clicks?: number } = {};
 
-          const insightsResponse = await fetch(insightsUrl, { signal: AbortSignal.timeout(15_000) });
+          const insightsResponse = await fetchPage(insightsUrl, { signal: AbortSignal.timeout(15_000) });
           if (insightsResponse.ok) {
             const insightsData = await insightsResponse.json();
             const dataArray = insightsData.data || [];

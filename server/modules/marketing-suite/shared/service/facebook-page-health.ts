@@ -1,7 +1,8 @@
+import { recover } from "./facebook-token";
 import { SocialIntegrationModel } from "../model/social-integration.model";
 import type { ISocialIntegration } from "../interface/social-integration.interface";
 
-type Page = Pick<ISocialIntegration, "companyCode" | "displayName" | "createdBy" | "username" | "connectedAt" | "accessToken" | "fbAppId" | "appSecret" | "facebookPublishHealth" | "facebookCheckedAt"> & { _id: unknown };
+type Page = Pick<ISocialIntegration, "companyCode" | "displayName" | "createdBy" | "username" | "connectedAt" | "accessToken" | "fbAppId" | "appSecret" | "facebookPublishHealth" | "facebookCheckedAt" | "facebookRevision"> & { _id: unknown };
 type Health = "valid" | "reconnect" | "unverified";
 const graph = "https://graph.facebook.com/v25.0/";
 const reconnect = "Cần kết nối lại Facebook";
@@ -97,23 +98,38 @@ async function notifyReconnect(page: Page) {
 }
 
 async function check(page: Page) {
-  const health = await inspectPage(page.username || "", page.accessToken || "", page);
-  return saveHealth(page, health);
+  const pageId = page.username || "";
+  let token = page.accessToken || "";
+  let health = await inspectPage(pageId, token, page);
+  if (health === "reconnect" && page.facebookRevision && pageId && token) {
+    const replacement = await recover(pageId, token);
+    if (replacement) {
+      const current = await SocialIntegrationModel.findOne({
+        _id: page._id, companyCode: page.companyCode, platform: "Facebook", username: pageId, isConnected: true,
+      }).lean();
+      if (!current || current.accessToken !== replacement) throw unavailable();
+      page = current;
+      token = replacement;
+      health = await inspectPage(pageId, token, page);
+    }
+  }
+  return { health: await saveHealth(page, health), token };
 }
 
 async function saveHealth(page: Page, health: Health) {
   // Ignore a late result if the Page was reconnected or checked again in the meantime.
   const result = await SocialIntegrationModel.updateOne({
     _id: page._id, companyCode: page.companyCode, platform: "Facebook", isConnected: true,
-    username: page.username, connectedAt: page.connectedAt ?? null, facebookCheckedAt: page.facebookCheckedAt ?? null,
+    username: page.username, connectedAt: page.connectedAt ?? null, facebookCheckedAt: page.facebookCheckedAt ?? null, facebookRevision: page.facebookRevision ?? null,
   }, { $set: {
     facebookCheckedAt: new Date(),
+    ...(health === "valid" ? { facebookReconnectRequired: false } : {}),
     facebookPublishHealth: health === "unverified" && page.facebookPublishHealth === "reconnect" ? "reconnect" : health,
   } });
   if (!result.matchedCount) {
     const current = await SocialIntegrationModel.exists({
       _id: page._id, username: page.username, companyCode: page.companyCode, platform: "Facebook",
-      isConnected: true, connectedAt: page.connectedAt ?? null,
+      isConnected: true, connectedAt: page.connectedAt ?? null, facebookRevision: page.facebookRevision ?? null,
     });
     if (!current) return "unverified";
   } else if (health === "reconnect" && page.facebookPublishHealth !== "reconnect") {
@@ -133,9 +149,11 @@ export async function requireFacebookPage(companyCode: string, pageId: string, t
   if (!pageId || !token) throw facebookPermissionError(pageId);
   const page = await SocialIntegrationModel.findOne({ companyCode, platform: "Facebook", username: pageId }).lean();
   if (page && (!page.isConnected || page.accessToken !== token)) throw unavailable();
-  const health = page ? await check(page) : await inspectPage(pageId, token);
+  const result = page ? await check(page) : { health: await inspectPage(pageId, token), token };
+  const { health } = result;
   if (health === "reconnect") throw facebookPermissionError(pageId);
   if (health !== "valid") throw unavailable();
+  return result.token;
 }
 
 let checking = false;

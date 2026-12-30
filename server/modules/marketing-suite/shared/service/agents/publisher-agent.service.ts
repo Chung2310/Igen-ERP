@@ -104,7 +104,7 @@ export class PublisherAgentService {
           integrationId: targetIntegrationId,
         });
         const localMock = credentials.isMock && credentials.pageId.startsWith("mock_local_") && process.env.NODE_ENV !== "production";
-        if (!localMock) await requireFacebookPage(slot.companyCode, credentials.pageId, credentials.accessToken);
+        if (!localMock) credentials.accessToken = await requireFacebookPage(slot.companyCode, credentials.pageId, credentials.accessToken);
         return { targetIntegrationId, credentials, localMock };
       }));
       const isRetry = !!slot.publishRequestedAt;

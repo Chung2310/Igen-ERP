@@ -32,6 +32,16 @@ const zaloOAuthMessages = new Map([
 
 const SHOW_ADVANCED_INTEGRATION_SETTINGS = false;
 
+function facebookNotice(item: SocialIntegration) {
+  if (item.platform !== "Facebook" || item.isConnected === false) return "";
+  if (item.facebookReconnectRequired || item.facebookPublishHealth === "reconnect") return "";
+  if (!item.facebookUserExpiresAt) return "";
+  const days = Math.ceil((Date.parse(item.facebookUserExpiresAt) - Date.now()) / 86400000);
+  if (days <= 0) return "Quyền tự khôi phục đã hết hạn. Hãy kết nối lại.";
+  const threshold = [1, 3, 7].find(limit => days <= limit);
+  return threshold ? "Quyền tự khôi phục sẽ hết hạn trong vòng " + threshold + " ngày." : "";
+}
+
 export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrationsTabProps) {
   // Company integrations state
   const [quota, setQuota] = useState<{ used: number; limit: number | null }>();
@@ -931,7 +941,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                   {currentPlatformChannels.map((item) => (
                     <li
                       key={item._id}
-                      className="flex items-center gap-3.5 rounded-xl border border-outline-variant bg-surface p-3.5 sm:p-4"
+                      className="flex flex-wrap items-center gap-3 rounded-xl border border-outline-variant bg-surface p-3.5 sm:p-4"
                     >
                       <div
                         aria-hidden="true"
@@ -951,13 +961,18 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                           "Z"
                         )}
                       </div>
-                      <div className="min-w-0 flex-1 text-left">
+                      <div className="min-w-0 flex-1 basis-40 text-left">
                         <p className="truncate text-sm font-medium text-on-surface" title={item.displayName}>
                           {item.displayName}
                         </p>
                         <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-on-surface-variant">
                           ID: {item.username || "—"}
                         </p>
+                        {facebookNotice(item) && (
+                          <p role="status" className="mt-1 text-pretty text-xs font-medium tabular-nums text-on-surface">
+                            {facebookNotice(item)}
+                          </p>
+                        )}
                       </div>
                       <ConnectionStatus item={item} />
                       <div className="flex shrink-0 items-center gap-1.5">

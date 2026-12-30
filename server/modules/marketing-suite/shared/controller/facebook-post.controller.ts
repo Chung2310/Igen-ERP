@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { requireFacebookPage, hasFacebookPermissionError, facebookPermissionError } from "../service/facebook-page-health";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 import { Request, Response } from "express";
@@ -87,9 +88,9 @@ export const facebookPostController = {
       await MarketingContentModel.updateOne({ _id: card._id, companyCode, status: "failed" }, { $set: { status: "processing" }, $unset: { publishError: 1 } });
       let result: Awaited<ReturnType<typeof facebookPostService.publishToPage>>;
       try {
-        await requireFacebookPage(companyCode, pageId, accessToken);
+        const verifiedToken = await requireFacebookPage(companyCode, pageId, accessToken);
         result = await facebookPostService.publishToPage(
-          content, imageUrl, videoUrl, pageId, accessToken, cardId, "immediate", undefined, title || card.title,
+          content, imageUrl, videoUrl, pageId, verifiedToken, cardId, "immediate", undefined, title || card.title,
           undefined, undefined, card.status === "failed"
         );
       } catch (error) {
@@ -326,11 +327,14 @@ export const facebookPostController = {
       const redirectUri = `${protocol}://${host}/api/v1/facebook/oauth-callback`;
 
       // Đổi code lấy danh sách pages
+      let facebookUserToken = "";
+      let facebookUserExpiresAt: Date | null = null;
       const pages = await facebookPostService.exchangeCodeForPagesWithCreds(
         String(code),
         redirectUri,
         appId,
-        appSecret
+        appSecret,
+        (token, expiresAt) => { facebookUserToken = token; facebookUserExpiresAt = expiresAt; }
       );
 
       if (!pages || pages.length === 0) {
@@ -378,6 +382,8 @@ export const facebookPostController = {
                     appSecret: appSecret,
                     fbAppId: appId,
                     facebookUserId: page.facebookUserId,
+                    facebookUserToken, facebookUserExpiresAt,
+                    facebookRevision: randomUUID(), facebookReconnectRequired: false,
                     isMock: false,
                     facebookCheckedAt: null,
                     facebookPublishHealth: null,
@@ -627,7 +633,7 @@ export const facebookPostController = {
           $or: accounts.map(integration => ({ _id: integration._id, companyCode: integration.companyCode })),
         }, {
           $set: { isConnected: false, accessToken: "", refreshToken: "" },
-          $unset: { facebookUserId: 1 },
+          $unset: { facebookUserId: 1, facebookUserToken: 1, facebookUserExpiresAt: 1, facebookRevision: 1, facebookReconnectRequired: 1 },
         });
         disconnectedCount = result.modifiedCount;
       }

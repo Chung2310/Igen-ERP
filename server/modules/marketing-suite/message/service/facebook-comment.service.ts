@@ -1,3 +1,4 @@
+import { pageRequest } from "../../shared/service/facebook-token";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, no-empty, prefer-const */
 import { resolveAutoReplyOwner } from "./ai-auto-reply.service.ts";
 import { aiKnowledgeService } from "../../knowledge/service/ai-knowledge.service.ts";
@@ -134,7 +135,7 @@ export const facebookCommentService = {
       );
       if (sending.modifiedCount !== 1) return;
       requestStarted = true;
-      const response = await (globalThis as any).fetch(`https://graph.facebook.com/v25.0/me/messages?access_token=${token}`, {
+      const response = await pageRequest(pageId, token)(`https://graph.facebook.com/v25.0/me/messages?access_token=${token}`, {
         method: "POST",
         signal: AbortSignal.timeout(20_000),
         headers: { "Content-Type": "application/json" },
@@ -385,8 +386,9 @@ export const facebookCommentService = {
       deliveryStarted = true;
 
       // 1. Đăng câu trả lời công khai lên Graph API của Facebook
+      const sendToPage = pageRequest(pageId, token);
       const commentUrl = `https://graph.facebook.com/v25.0/${commentId}/comments?access_token=${token}`;
-      const commentResponse = await (globalThis as any).fetch(commentUrl, {
+      const commentResponse = await sendToPage(commentUrl, {
         method: "POST",
         signal: AbortSignal.timeout(20_000),
         headers: { "Content-Type": "application/json" },
@@ -425,7 +427,7 @@ export const facebookCommentService = {
           if (privateSending.modifiedCount !== 1) throw new Error("Lost the comment delivery lock before private reply.");
           const inboxUrl = `https://graph.facebook.com/v25.0/me/messages?access_token=${token}`;
           privateRequestStarted = true;
-          const inboxResponse = await (globalThis as any).fetch(inboxUrl, {
+          const inboxResponse = await sendToPage(inboxUrl, {
             method: "POST",
             signal: AbortSignal.timeout(20_000),
             headers: { "Content-Type": "application/json" },
