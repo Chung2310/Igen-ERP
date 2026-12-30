@@ -31,8 +31,8 @@ import { notificationRouter } from "./notification.router";
 import { kanbanRouter } from "./kanban.router";
 import { requireAuth } from "../middleware/auth";
 import { requireModule } from "../middleware/require-module";
-import { expensiveApiRateLimiter, meetingSyncRateLimiter, publicApiRateLimiter } from "../middleware/rate-limit";
-import { isMeetingSyncRequest } from "../middleware/rate-limit-meetings";
+import { assistantProgressRateLimiter, assistantSessionRateLimiter, legalQuestionRateLimiter, expensiveApiRateLimiter, meetingSyncRateLimiter, publicApiRateLimiter } from "../middleware/rate-limit";
+import { chatbotRateClass } from "../middleware/rate-limit-assistant";
 import { superAdminRouter } from "./super-admin.router";
 import { faceManagementRouter } from "./face-management.router";
 import { payrollRouter } from "./payroll.router";
@@ -153,8 +153,9 @@ apiRouter.use("/kanban", requireAuth as any, requireModule("hr"), kanbanRouter);
 apiRouter.use("/chat", requireAuth as any, requireModule("chat"), chatRouter);
 
 // Trợ lý ảo AI — chatbot ngữ cảnh dữ liệu doanh nghiệp
+const chatbotLimiters = { legal: legalQuestionRateLimiter, session: assistantSessionRateLimiter, progress: assistantProgressRateLimiter, meeting: meetingSyncRateLimiter, expensive: expensiveApiRateLimiter };
 apiRouter.use("/chatbot", (req, res, next) => {
-  const limiter = isMeetingSyncRequest(req) ? meetingSyncRateLimiter : expensiveApiRateLimiter;
+  const limiter = chatbotLimiters[chatbotRateClass(req)];
   return limiter(req, res, next);
 }, requireAuth as any, requireModule("chat"), chatbotRouter);
 
