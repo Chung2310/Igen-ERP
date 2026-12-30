@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { HistoryEmpty, HistoryRow, useSessionHistory, type RecentRef, type HistoryPanel } from "./AssistantHistoryList";
+import { useImperativeHandle, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowLeft, ArrowLeftRight, BarChart3, Check, ChevronDown, FilePlus2, FileText, Filter, Link2, Mic, MoreVertical, Network, Plus, Search, Send, Star, Table2, Trash2 } from "lucide-react";
 import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -46,12 +48,12 @@ function parseVisual(reply: string) {
   if (!points.length) throw new Error("AI chưa tạo được sản phẩm đầu ra.");
   return { title: data.title.slice(0, 120), points: points.map(point => ({ heading: point.heading.slice(0, 100), detail: point.detail.slice(0, 350), value: typeof point.value === "number" && Number.isFinite(point.value) ? point.value : undefined })) };
 }
-export function AssistantNotebook({ active = true, greetingName, canUseVisualTools = false }: { canUseVisualTools?: boolean; active?: boolean; greetingName?: string }) {
+export function AssistantNotebook({ active = true, greetingName, canUseVisualTools = false, historyPanel, storageScope, recent }: { recent?: RecentRef; historyPanel?: HistoryPanel; storageScope?: string; canUseVisualTools?: boolean; active?: boolean; greetingName?: string }) {
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const [kind, setKind] = useState<Kind | null>(null);
-  const [notebooks, setNotebooks] = useState<NotebookRecord[]>([]);
+  const [notebooks, setNotebooks] = useSessionHistory<NotebookRecord>(storageScope, "notebook");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<Kind | "all">("all");
   const [searchText, setSearchText] = useState("");
@@ -87,6 +89,21 @@ export function AssistantNotebook({ active = true, greetingName, canUseVisualToo
     setActiveId(record.id); setKind(record.kind); setName(record.name); setSources(record.sources);
     setMessages(record.messages); setOutputs(record.outputs); setQuestion(""); setRequested([]);
   };
+  useEffect(() => {
+    if (!activeId || loading) return;
+    setNotebooks(current => current.map(item => item.id === activeId
+      ? { ...item, name: name.trim() || "Sổ dữ liệu mới", sources, messages, outputs }
+      : item));
+  }, [activeId, loading, name, sources, messages, outputs, setNotebooks]);
+  function selectNotebook(record: NotebookRecord) {
+    if (activeId !== record.id) { setError(""); setEditingName(false); setListMenu(null); openNotebook(record); }
+  }
+  useImperativeHandle(recent, () => async () => notebooks
+    .filter(record => record.id === activeId || (!loading && !sending))
+    .map(record => ({
+      id: record.id, title: record.name, date: new Date(record.createdAt).toISOString(),
+      open: () => selectNotebook(record),
+    })));
   const leaveNotebook = () => {
     recognitionRef.current?.abort(); recognitionRef.current = null; setListening(false);
     if (activeId) setNotebooks(current => current.map(item => item.id === activeId ? { ...item, name: name.trim() || "Sổ dữ liệu mới", sources, messages, outputs } : item));
@@ -179,6 +196,15 @@ export function AssistantNotebook({ active = true, greetingName, canUseVisualToo
   };
   const toggleOutput = (value: OutputKind) => setRequested(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value]);
   return <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-container-lowest p-3 text-on-surface sm:p-4">
+    {historyPanel && createPortal(notebooks.length ? <ul className="divide-y divide-outline-variant" aria-label="Lịch sử Notebook">
+      {notebooks.map(record => <HistoryRow key={record.id} title={record.name} date={new Date(record.createdAt).toISOString()}
+        detail={(record.kind === "analysis" ? "Phân tích dữ liệu" : "Nghiên cứu tài liệu") + " · " + record.sources.length + " nguồn · " + record.messages.length + " tin nhắn"}
+        disabled={record.id !== activeId && (loading || sending)}
+        onOpen={() => {
+          selectNotebook(record);
+          historyPanel.open();
+        }} />)}
+    </ul> : <HistoryEmpty />, historyPanel.target)}
     {!selected ? notebooks.length === 0 ? <div className="flex min-h-full flex-col items-center justify-center px-2 py-10 text-center">
       <h1 className="max-w-3xl text-balance text-2xl! font-semibold leading-tight! sm:text-3xl!">Nghiên cứu và hệ thống hóa thông tin từ <span className="text-primary">đa nguồn tài liệu</span></h1>
       <div className="mt-12 grid w-full max-w-3xl gap-4 sm:grid-cols-2">

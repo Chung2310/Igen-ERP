@@ -1,7 +1,7 @@
 import { maxRecordingSeconds, recordingLimitLabel, recordingSizeLabel, meetingAudioLimit, recordingStopReason, recordingStopBytes, recordingWarningBytes, recordingWarningSeconds } from "../../shared/meeting-audio-limits";
 import { createMeetingMinutes } from "../../shared/meeting-minutes";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
-import { MeetingRelay, pendingMeeting, type LiveMeeting } from "../../services/meetingRecording";
+import { MeetingRelay, pendingMeeting, type LiveMeeting, type MeetingResult } from "../../services/meetingRecording";
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Mic, Pause, Play, Square, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -46,6 +46,16 @@ type Capture = {
   segmentStart: number;
   rotating: boolean;
 };
+
+export function meetingFromResult(result: MeetingResult): Meeting {
+  const segments = [...result.segments].sort();
+  return {
+    id: result.id, title: result.title || "Cuộc họp " + (formatAssistantTemporalValue(result.createdAt) ?? ""),
+    notes: result.notes, transcript: result.transcript || "", summary: result.summary,
+    createdAt: result.createdAt, fileName: "cuoc-hop-" + (segments[0] || result.id),
+    segments, expires: result.expires, failed: result.status === "failed",
+  };
+}
 
 function useSession(account?: string) {
   const relay = useRef<MeetingRelay | null>(null);
@@ -113,17 +123,11 @@ function useSession(account?: string) {
         setError("");
       },
       result: (owner, result) => {
-        const segments = [...result.segments].sort();
         setScope(owner);
         setBusy(false);
         setNotice(true);
         setError(result.error || "");
-        save(owner, {
-          id: result.id, title: result.title || "Cuộc họp " + (formatAssistantTemporalValue(result.createdAt) ?? ""),
-          notes: result.notes, transcript: result.transcript || "", summary: result.summary,
-          createdAt: result.createdAt, fileName: "cuoc-hop-" + (segments[0] || result.id),
-          segments, expires: result.expires, failed: result.status === "failed",
-        });
+        save(owner, meetingFromResult(result));
       },
       warning: message => { setError(message); if (message) { setStarting(false); setNotice(true); } },
     });
@@ -366,7 +370,7 @@ function useSession(account?: string) {
   }
 
   return {
-    active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio,
+    serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio,
     start, finish, togglePause, transcribe, summarize, reset, setNotice, setError, setSelected,
     title, notes,
     setTitle(value: string) { draft.current.title = value; setTitle(value); if (remote) relay.current?.command("edit", { title: value }); else relay.current?.broadcast({ title: value }); },

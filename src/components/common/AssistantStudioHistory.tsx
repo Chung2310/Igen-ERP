@@ -1,6 +1,7 @@
+import { HistoryEmpty } from "./AssistantHistoryList";
 import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Clock3, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { assistantService } from "../../services/assistantService";
 import { combineAssistantStudioHistory, listAssistantStudioCreationHistory, type AssistantStudioHistoryEntry } from "../../services/assistantStudioHistory";
 import { getAssistantSpeechHistoryUserId, listAssistantSpeechHistory } from "../../services/assistantSpeechHistory";
@@ -8,7 +9,7 @@ import { cn } from "../../modules/student-management/lib/utils";
 
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
-export function AssistantStudioHistory({ onOpen, onStart, canUseVisualTools = false }: { canUseVisualTools?: boolean; onOpen: (item: AssistantStudioHistoryEntry) => void; onStart: () => void }) {
+export function AssistantStudioHistory({ onOpen, canUseVisualTools = false }: { canUseVisualTools?: boolean; onOpen: (item: AssistantStudioHistoryEntry) => void }) {
   const [history, setItems] = useState<AssistantStudioHistoryEntry[]>([]);
   const items = history.filter(item => canUseVisualTools || !isAssistantVisualTool(item.kind));
   const [loading, setLoading] = useState(true);
@@ -45,7 +46,7 @@ export function AssistantStudioHistory({ onOpen, onStart, canUseVisualTools = fa
     <div className="w-full py-4">
       {loading && <p role="status" className="flex items-center gap-2 py-5 text-sm text-on-surface-variant"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tải lịch sử Studio…</p>}
       {error && <p role="alert" className="mb-3 rounded-lg border border-error/30 bg-error/5 p-3 text-pretty text-sm text-error">{error}</p>}
-      {!loading && items.length === 0 && <div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-outline-variant bg-surface-container-low p-6 text-center"><Clock3 className="size-7 text-on-surface-variant" aria-hidden="true" /><p className="text-sm font-medium">Chưa có hoạt động Studio</p><p className="text-pretty text-xs text-on-surface-variant">Ảnh, graphic, Mindmap, biểu đồ, slide và audio bạn tạo sẽ xuất hiện ở đây.</p><button type="button" onClick={onStart} className={cn("mt-2 inline-flex min-h-9 items-center gap-1 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary/10", focusClass)}>Mở AI Studio <ArrowUpRight className="size-3.5" aria-hidden="true" /></button></div>}
+      {!loading && !error && items.length === 0 && <HistoryEmpty />}
       {!loading && items.length > 0 && <ul className="divide-y divide-outline-variant" aria-label="Danh sách hoạt động AI Studio">
         {items.map((item) => <li key={item.id}>
           <button type="button" onClick={() => onOpen(item)} className={cn("flex w-full min-w-0 items-start gap-3 px-1 py-4 text-left hover:bg-surface-container-low", focusClass)}>

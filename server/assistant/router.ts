@@ -11,7 +11,7 @@ import type { AuthenticatedRequest } from "../middleware/auth";
 import { requireAuth, requirePermission } from "../middleware/auth";
 import { validateRequest } from "../middleware/validation";
 import { AssistantError } from "./policy";
-import { appendMeeting, beginMeeting, getMeetingAudio, meetingStatus, updateMeeting } from "./meeting-recordings";
+import { appendMeeting, beginMeeting, getMeetingAudio, listMeetings, meetingStatus, updateMeeting } from "./meeting-recordings";
 import { withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { assistantPromptTemplateCreateSchema, assistantPromptTemplateFavoriteSchema, createAssistantPromptTemplate, listAssistantPromptTemplates, setAssistantPromptTemplateFavorite } from "./prompt-library";
 import { listWorkflows, saveWorkflow } from "./workflows";
@@ -107,6 +107,7 @@ function meetingOwner(req: AuthenticatedRequest) {
 const meetingParams = Joi.object({ id });
 const meetingUpload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 2, fieldSize: 64, fileSize: 512 * 1024 } });
 assistantRouter.post("/meetings", expensiveApiRateLimiter, wrap(req => beginMeeting(meetingOwner(req))));
+assistantRouter.get("/meetings", wrap(req => listMeetings(meetingOwner(req))));
 assistantRouter.get("/meetings/:id", validateRequest({ params: meetingParams }), wrap(req => meetingStatus(meetingOwner(req), req.params.id)));
 assistantRouter.post("/meetings/:id/chunks", validateRequest({ params: meetingParams }), (req, res, next) => {
   meetingUpload.single("audio")(req, res, error => error

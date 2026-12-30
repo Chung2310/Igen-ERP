@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { appendMeeting, beginMeeting, getMeetingAudio, meetingStatus, processDueMeeting, updateMeeting } from "./meeting-recordings";
+import { appendMeeting, beginMeeting, getMeetingAudio, listMeetings, meetingStatus, processDueMeeting, updateMeeting } from "./meeting-recordings";
 import { transcribeAudioToText } from "./studio-transcription";
 import { openrouterChat } from "../service/openrouter.service";
 
@@ -50,6 +50,11 @@ describe("server meeting recovery", () => {
     vi.mocked(transcribeAudioToText).mockRejectedValueOnce(new Error("offline"));
     await processDueMeeting(new Date(Date.now() + 120000));
     expect((await meetingStatus(owner, id)).status).toBe("failed");
+    const row = (await listMeetings(owner)).find(item => item.id === id);
+    expect(row).toMatchObject({ status: "failed", bytes: Buffer.byteLength("lịch họp") });
+    expect(row).not.toHaveProperty("transcript");
+    expect(await listMeetings({ ...owner, userId: "bob" })).toEqual([]);
+    expect(await listMeetings({ ...owner, companyCode: "OTHER" })).toEqual([]);
     expect((await getMeetingAudio(owner, id, part)).toString()).toBe("lịch họp");
     await updateMeeting(owner, id, "retry", "", "");
     await processDueMeeting();
