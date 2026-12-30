@@ -442,6 +442,20 @@ it.each(["Chủ đề đã chọn","Câu hỏi tiếp"])("retains the activity w
   expect(data.customerAnswer).toContain("Kiểm tra hồ sơ");
 });
 
+it("regenerates a timed out activity answer and verifies the new text",async()=>{
+  lookup.mockResolvedValue([{...temp,text:"Kiểm tra hồ sơ đăng ký"}]);
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Đăng ký",search:"đăng ký kinh doanh",alternative:"hồ sơ kinh doanh"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockRejectedValueOnce(new DOMException("timeout","TimeoutError"))
+    .mockResolvedValueOnce({text:"Kiểm tra hồ sơ đăng ký [1]."})
+    .mockResolvedValueOnce(qualityReview(true,true,[]));
+  const result=await answer("các quy định về việc mở quán cà phê");
+  expect(result.customerAnswer).toContain("Kiểm tra hồ sơ đăng ký");
+  expect(result.customerAnswer).toContain("Việc cần kiểm tra trước tiên");
+  expect(JSON.parse(String(model.mock.calls.at(-1)?.[0].messages[1].content)).query).toContain("mở quán cà phê");
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("checks");
+});
+
 it("answers a broad activity without requiring the customer to supply a personal case",async()=>{
   const activity="các quy định về việc xây nhà";
   const house={...temp,title:"Văn bản mẫu",text:"Kiểm tra hồ sơ trước khi xây nhà"};
