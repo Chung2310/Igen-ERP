@@ -22,15 +22,15 @@ vi.mock("../../services/assistantSpeechHistory", () => ({
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 it("skips paid history requests without the Complete entitlement", async () => {
-  render(<AssistantStudioHistory onOpen={vi.fn()} onStart={vi.fn()} />);
-  expect(await screen.findByText("Chưa có hoạt động Studio")).not.toBeNull();
+  render(<AssistantStudioHistory onOpen={vi.fn()} />);
+  expect(await screen.findByText("Chưa có lịch sử")).not.toBeNull();
   expect(listSlides).not.toHaveBeenCalled();
 });
 
 it("renders Studio history without an empty refresh row", async () => {
-  render(<AssistantStudioHistory canUseVisualTools onOpen={vi.fn()} onStart={vi.fn()} />);
+  render(<AssistantStudioHistory canUseVisualTools onOpen={vi.fn()} />);
 
-  expect(await screen.findByText("Chưa có hoạt động Studio")).not.toBeNull();
+  expect(await screen.findByText("Chưa có lịch sử")).not.toBeNull();
   expect(listSlides).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "Tải lại lịch sử AI Studio" })).toBeNull();
 });

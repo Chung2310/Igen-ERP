@@ -713,6 +713,27 @@ describe("ChatbotWidget welcome", () => {
     }
   });
 
+  it("reopens Notebook and Excel results from sidebar history", async () => {
+    const { container } = render(<ChatbotWidget storageScope="history-links" mode="standalone" />);
+    const nav = (label: string) => fireEvent.click(container.querySelector<HTMLButtonElement>(`.assistant-sidebar button[aria-label="${label}"]`)!);
+    nav("Notebook");
+    fireEvent.click(screen.getByRole("button", { name: /Nghiên cứu tài liệu/ }));
+    nav("Lịch sử trò chuyện");
+    fireEvent.click(screen.getByRole("button", { name: /Sổ dữ liệu mới.*Nghiên cứu tài liệu/ }));
+    expect(screen.getByRole("heading", { name: "Nguồn tài liệu" })).toBeTruthy();
+    nav("Công cụ trợ lý");
+    fireEvent.click(screen.getByText("Giải thích công thức Excel"));
+    vi.mocked(assistantService.turn).mockResolvedValueOnce({ status: "completed", reply: "Cộng các số" });
+    fireEvent.change(screen.getByRole("textbox", { name: /Công thức cần giải thích/ }), { target: { value: "=SUM(A1:A5)" } });
+    fireEvent.click(screen.getByRole("button", { name: "Giải thích" }));
+    await screen.findByText("Cộng các số");
+    fireEvent.click(screen.getByLabelText("Quay lại danh sách công cụ"));
+    nav("Lịch sử trò chuyện");
+    fireEvent.click(screen.getByRole("button", { name: /SUM\(A1:A5\)/ }));
+    expect(screen.getByText("Cộng các số")).toBeTruthy();
+    expect(assistantService.turn).toHaveBeenCalledOnce();
+  });
+
   it("opens meeting notes history in the shared history view", () => {
     localStorage.setItem("igen_erp_chatbot_mode:welcome-test:company", "work");
     const { container } = render(<ChatbotWidget storageScope="welcome-test" mode="standalone" />);
@@ -722,7 +743,8 @@ describe("ChatbotWidget welcome", () => {
     fireEvent.click(sidebar.querySelector<HTMLButtonElement>('button[aria-label="Lịch sử trò chuyện"]')!);
     const meetingTab = Array.from(container.querySelectorAll('div[aria-label="Loại lịch sử"] button')).find(button => button.textContent === "Ghi chép");
     expect(meetingTab?.getAttribute("aria-pressed")).toBe("true");
-    expect(container.textContent).toContain("Lịch sử Ghi chép sẽ xuất hiện khi tính năng này được kết nối.");
+    expect(container.textContent).toContain("Chưa có lịch sử");
+    expect(container.textContent).not.toContain("Tạo ghi chép mới");
   });
 });
 

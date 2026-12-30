@@ -269,13 +269,36 @@ describe("AssistantMeetingNotes", () => {
     expect(screen.getByText("Bắt đầu ghi âm")).toBeTruthy();
   });
 
+  it("finds server audio missing from local history even if transcription failed", async () => {
+    const scope = "company:user:branch";
+    const row = { id: "new", status: "failed", title: "Họp mới", createdAt: new Date().toISOString(), bytes: 1024 };
+    localStorage.setItem("igen_erp_meeting_minutes:" + scope, JSON.stringify([{
+      id: "old", title: "Họp cũ", notes: "", fileName: "old.webm", transcript: "old", createdAt: "2026-12-02T09:50:00Z",
+    }]));
+    const request = vi.fn().mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(Response.json({ success: true, data: [row] }))
+      .mockResolvedValueOnce(Response.json({ success: true, data: {
+        ...row, notes: "", segments: ["1798604770221.webm"], expires: new Date(Date.now() + 86400000).toISOString(),
+      } }));
+    vi.stubGlobal("fetch", request);
+    render(<MeetingProvider account="company:user"><AssistantMeetingNotes storageScope={scope} /></MeetingProvider>);
+    fireEvent.click(screen.getByText("Lịch sử"));
+    expect(await screen.findByText(/Chưa tải được lịch sử/)).toBeTruthy();
+    expect(screen.getByText("Họp cũ")).toBeTruthy();
+    fireEvent.click(screen.getByText("Thử lại"));
+    fireEvent.click(await screen.findByText("Họp mới"));
+    expect(await screen.findByText("Tải ghi âm gốc")).toBeTruthy();
+    expect(request.mock.calls[2][0]).toBe("/api/v1/chatbot/assistant/meetings/new");
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+
   it("validates audio uploads and shows an empty history in the popup", () => {
     render(<AssistantMeetingNotes standalone={false} />);
     fireEvent.click(screen.getByText("Tải âm thanh"));
     fireEvent.change(screen.getByLabelText("Tệp âm thanh cuộc họp"), { target: { files: [new File(["notes"], "hop.txt")] } });
     expect(screen.getByRole("alert").textContent).toContain("MP3");
     fireEvent.click(screen.getByText("Lịch sử"));
-    expect(screen.getByText("Chưa có bản ghi cuộc họp nào.")).toBeTruthy();
+    expect(screen.getByText("Chưa có lịch sử")).toBeTruthy();
   });
 
   it("navigates via the ERP router without reloading the document", () => {

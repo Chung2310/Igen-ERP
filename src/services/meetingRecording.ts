@@ -37,6 +37,10 @@ async function api<T>(suffix: string, body?: object, keepalive = false): Promise
   return result.data;
 }
 
+export type MeetingHistoryItem = Pick<MeetingResult, "id" | "title" | "createdAt" | "status"> & { bytes: number };
+export const listRecordedMeetings = () => api<MeetingHistoryItem[]>("");
+export const getRecordedMeeting = (id: string) => api<MeetingResult>("/" + encodeURIComponent(id));
+
 export async function meetingAudio(id: string, segment: string) {
   const response = await fetch(base + "/" + encodeURIComponent(id) + "/audio/" + encodeURIComponent(segment), { headers: headers() });
   if (!response.ok) throw new Error("Không tải được bản ghi cuộc họp.");
