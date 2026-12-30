@@ -79,14 +79,21 @@ export const expensiveApiRateLimiter = redisLimiter({
 export const assistantProgressRateLimiter = redisLimiter({
   prefix: "http:assistant-progress",
   windowMs: 60_000,
-  limit: 90,
+  limit: 180,
   message: "Bạn đang kiểm tra tiến độ quá thường xuyên. Vui lòng chờ một chút rồi thử lại.",
+});
+
+export const legalQuestionRateLimiter = redisLimiter({
+  prefix: "http:legal-question",
+  windowMs: 15 * 60_000,
+  limit: 240,
+  message: "Đã đạt hạn mức câu hỏi pháp luật. Vui lòng chờ trước khi thử lại.",
 });
 
 export const assistantSessionRateLimiter = redisLimiter({
   prefix: "http:assistant-session",
   windowMs: 60_000,
-  limit: 60,
+  limit: 120,
   message: "Bạn đang tải thông tin trò chuyện quá thường xuyên. Vui lòng chờ một chút rồi thử lại.",
 });
 

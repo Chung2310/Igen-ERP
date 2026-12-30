@@ -9,6 +9,9 @@ const base = "/api/v1/chatbot/assistant/";
 
 export function chatbotRateClass(req: Pick<Request, "method" | "originalUrl" | "body">) {
   const path = req.originalUrl.split("?")[0].toLowerCase();
+  if (req.method === "POST" && path === base + "turns" &&
+      req.body?.mode === "qa" && req.body.legalMode === true && typeof req.body.text === "string" &&
+      !("schemaVersion" in req.body) && !req.body.attachment && !req.body.attachmentRefs) return "legal";
   if (req.method === "GET" && path.startsWith(base)) {
     const route = path.slice(base.length).replace(/\/$/, "");
     const parts = route.split("/");
