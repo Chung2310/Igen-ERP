@@ -11,6 +11,7 @@ const quiet = {
 };
 const labels = {
   scan: "Phân loại",
+  official: "Đối chiếu nguồn chính thức",
   verify: "Nhập kết quả đối chiếu",
   publish: "Duyệt hàng loạt",
   withdraw: "Thu hồi hàng loạt",
@@ -20,6 +21,8 @@ type Mode = keyof typeof labels;
 type Choice = {
   mode: Mode;
   parent?: string;
+  scope?: string;
+  lookup?: string;
   count?: number;
   items?: unknown[];
   preview?: {
@@ -39,6 +42,8 @@ type State = {
     next: number;
     total: number;
     skipped: number;
+    matched?: number;
+    verified?: number;
     failures: string[];
     error?: string;
   }[];
@@ -59,8 +64,11 @@ export function LegalBulk({
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<Choice>();
   const [note, setNote] = useState("");
+  const [matched, setMatched] = useState(false);
   const [after, setAfter] = useState("");
   const [open, setOpen] = useState(false);
+  const [lookup, setLookup] = useState("");
+  const [scope, setScope] = useState("central");
   const file = useRef<HTMLInputElement>(null);
   const current = data?.recent[0];
   const active = current?.status === "running";
@@ -115,11 +123,19 @@ export function LegalBulk({
   }
   async function download() {
     const result = await superAdminRequest(
-      base + "?template=1&after=" + encodeURIComponent(after),
+      base +
+        "?template=1&matched=" +
+        Number(matched) +
+        "&after=" +
+        encodeURIComponent(after),
       quiet,
     );
     if (!result.items.length)
-      throw Error("Chưa có bản ghi cần đối chiếu. Hãy phân loại trước.");
+      throw Error(
+        matched
+          ? "Chưa có văn bản khớp nguồn cần kiểm tra."
+          : "Chưa có bản ghi cần đối chiếu. Hãy phân loại trước.",
+      );
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(result.items, null, 2)], {
         type: "application/json",
@@ -176,6 +192,60 @@ export function LegalBulk({
           >
             Phân loại kho
           </button>
+          <fieldset className="space-y-2" disabled={busy || active}>
+            <legend className="font-medium text-on-surface">
+              Đối chiếu nguồn chính thức
+            </legend>
+            <p>
+              Mỗi đợt kiểm tra tối đa 200 văn bản. Cổng Chính phủ giúp tìm nguồn
+              theo số hiệu, ngày và cơ quan. Khi có mã VBPL, hệ thống kiểm tra
+              thêm hiệu lực và nội dung từ Bộ Tư pháp. Superadmin xác nhận riêng
+              trước khi công bố.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {[
+                ["central", "Cơ quan trung ương"],
+                ["all", "Kho bổ sung"],
+                ["partial", "Hiệu lực một phần"],
+              ].map(([value, label]) => (
+                <label key={value} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="officialScope"
+                    disabled={Boolean(lookup.trim())}
+                    checked={scope === value}
+                    onChange={() => setScope(value)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <label className="block">
+              Số hiệu cần tra riêng (nếu có)
+              <textarea
+                value={lookup}
+                onChange={(e) => setLookup(e.target.value)}
+                className={input}
+                rows={2}
+                maxLength={23000}
+                aria-describedby="official-help"
+                placeholder="78/2015/QH13 | 70817"
+              />
+            </label>
+            <p id="official-help">
+              Mỗi dòng ghi một số hiệu, có thể thêm dấu | và mã VBPL. Để trống
+              để tra nhóm đã chọn, bỏ qua các bản đã tra.
+            </p>
+            <button
+              type="button"
+              className={primaryCreateButtonClass}
+              onClick={() =>
+                void start({ mode: "official", scope, lookup: lookup.trim() })
+              }
+            >
+              {lookup.trim() ? "Tra theo số hiệu" : "Đối chiếu tự động"}
+            </button>
+          </fieldset>
           <div role="status" className="tabular-nums">
             {current && (
               <>
@@ -190,6 +260,18 @@ export function LegalBulk({
                 · {format(current.next)}/{format(current.total)}{" "}
                 {current.mode === "scan" ? "lô" : "văn bản"} · Bỏ qua{" "}
                 {format(current.skipped)}
+                {current.mode === "official" && (
+                  <p>
+                    Khớp nguồn {format(current.matched ?? 0)} · Đủ điều kiện{" "}
+                    {format(current.verified ?? 0)} · Chưa khớp{" "}
+                    {format(
+                      Math.max(
+                        0,
+                        current.next - current.skipped - (current.matched ?? 0),
+                      ),
+                    )}
+                  </p>
+                )}
                 {current.status === "running" && (
                   <progress
                     aria-label="Tiến độ xử lý"
@@ -236,6 +318,18 @@ export function LegalBulk({
               fullTextVerified thành true. Nhập tệp xong cần xác nhận riêng để
               công bố.
             </p>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={matched}
+                disabled={busy || active}
+                onChange={(e) => {
+                  setMatched(e.target.checked);
+                  setAfter("");
+                }}
+              />
+              Chỉ tải các bản đã khớp nguồn, cần kiểm tra
+            </label>
             <button
               type="button"
               className={link}

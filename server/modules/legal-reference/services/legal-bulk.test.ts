@@ -193,3 +193,98 @@ it.runIf(process.env.LEGAL_ORIGINAL_ZIP)(
   },
   600000,
 );
+it("stops on rate limits, resumes, and checks live effect again before publication", async () => {
+  const record = {
+    ...doc,
+    id: "legacy:983",
+    symbol: "99983/2020/QH14",
+    textHash: "f".repeat(64),
+  };
+  const bytes = gzipSync(JSON.stringify(record) + "\n");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  await uploadSupplement(hash, 0, 1, bytes);
+  await queueSupplement([hash]);
+  await runSupplement();
+  await reviewRecords().updateOne(
+    { _id: record.id },
+    { $set: { group: "check" } },
+  );
+  const input = {
+    mode: "official",
+    confirmed: true,
+    lookup: record.symbol + " | 983",
+  };
+  await expect(
+    queueBulk({ ...input, confirmed: false }, "viewer"),
+  ).rejects.toThrow();
+  await expect(
+    queueBulk(
+      { ...input, lookup: record.symbol + " | https://vbpl.vn/983" },
+      "viewer",
+    ),
+  ).rejects.toThrow();
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("wait", { status: 429 }));
+  const reply = (code: string) =>
+    new Response(
+      JSON.stringify({
+        success: true,
+        data: {
+          id: "983",
+          lang: "vi",
+          status: "Publish",
+          docNum: record.symbol,
+          agencyName: record.issuingAuthority,
+          issueDate: record.issueDate,
+          effFrom: record.effectiveDate,
+          docGroup: "VBQPPL",
+          effStatus: {
+            name: code === "CHL" ? "Còn hiệu lực" : "Hết hiệu lực toàn bộ",
+            code,
+          },
+          documentIssues: [{ agencyName: record.issuingAuthority }],
+          documentMajors: [{ name: record.field }],
+          hasContent: true,
+          documentContent: {
+            id: "983",
+            content:
+              "<p>Điều 1. Nội dung kiểm thử số 1</p><p>Điều 2. Nội dung kiểm thử số 2</p>",
+          },
+        },
+      }),
+    );
+  read.mockResolvedValueOnce(reply("CHL")).mockResolvedValueOnce(reply("HHL"));
+  vi.stubGlobal("fetch", read);
+  try {
+    const batch = await queueBulk(input, "one");
+    await runBulk();
+    expect((await bulkStatus()).recent[0]).toMatchObject({
+      status: "failed",
+      next: 0,
+    });
+    await queueBulk({ mode: "resume", parent: batch }, "one");
+    await runBulk();
+    expect((await bulkStatus()).recent[0]).toMatchObject({
+      status: "done",
+      verified: 1,
+      matched: 1,
+    });
+    expect((await reviewDetail(record.id)).group).toBe("ready");
+    expect(await approvedParts(record.id)).toEqual([]);
+    await queueBulk(
+      { mode: "publish", parent: batch, count: 1, ...confirm },
+      "two",
+    );
+    await runBulk();
+    expect((await bulkStatus()).recent[0]).toMatchObject({
+      skipped: 1,
+      status: "done",
+    });
+    expect((await reviewDetail(record.id)).group).toBe("check");
+    expect(await approvedParts(record.id)).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 60000);
