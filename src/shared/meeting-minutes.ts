@@ -1,4 +1,10 @@
-import { reviewMeetingTranscript, unclearMeetingSpeech } from "./meeting-transcript";
+import { reviewMeetingTranscript, stripMeetingPromotion, unclearMeetingSpeech } from "./meeting-transcript";
+
+function cleanSummary(reply: string) {
+  const summary = stripMeetingPromotion(reply);
+  if (!summary.trim()) throw new Error(unclearMeetingSpeech);
+  return summary;
+}
 
 function splitMinutes(text: string) {
   const parts: string[] = [];
@@ -27,7 +33,7 @@ export async function createMeetingMinutes(transcript: string, notes: string, ch
   const summaries: string[] = [];
   for (let i = 0; i < parts.length; i++) {
     const result = await chat(agent, [{ role: "user", content: `Bản chép lời, phần ${i + 1}/${parts.length}:\n${parts[i]}${i === 0 && notes ? `\n\nGhi chú của người dùng:\n${notes.slice(0, 1500)}` : ""}` }]);
-    summaries.push(result.reply);
+    summaries.push(cleanSummary(result.reply));
   }
   if (summaries.length === 1) return summaries[0];
   let combined = summaries.join("\n\n");
@@ -36,11 +42,11 @@ export async function createMeetingMinutes(transcript: string, notes: string, ch
     const reduced: string[] = [];
     for (const piece of pieces) {
       const result = await chat(agent, [{ role: "user", content: `Rút gọn phần biên bản sau, giữ nguyên các quyết định và việc cần làm:\n${piece}` }]);
-      reduced.push(result.reply);
+      reduced.push(cleanSummary(result.reply));
     }
     combined = reduced.join("\n\n");
   }
   if (combined.length > 11000) throw new Error("Biên bản quá dài để tổng hợp trong một lần.");
   const final = await chat(agent, [{ role: "user", content: `Hợp nhất các phần biên bản sau thành một biên bản không trùng lặp:\n${combined}` }]);
-  return final.reply;
+  return cleanSummary(final.reply);
 }

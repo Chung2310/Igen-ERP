@@ -30,11 +30,12 @@ const make = (kind: TopUpKind, quantity: number, expectedAmount: number, months 
 const payment = (orderCode: number, amount: number) => ({ orderCode, amount, code: "00", paymentLinkId: "link", currency: "VND" });
 
 it("uses V5 tiers for credit and storage", async () => {
-  const [monthly, yearly] = topUpCatalog.filter(item => item.kind === "assistant");
+  const [monthly, yearly] = topUpCatalog.filter(item => item.kind === "credit");
   expect(quoteTopUp(monthly, 501)).toBeNull();
-  expect(quoteTopUp(monthly, 10000)?.amount).toBe(10000000);
-  expect(quoteTopUp(yearly, 120000)?.amount).toBe(120000000);
-  expect(quoteTopUp(yearly, 120001)).toBeNull();
+  expect(quoteTopUp(monthly, 6000)?.amount).toBe(6000000);
+  expect(quoteTopUp(monthly, 6500)).toBeNull();
+  expect(quoteTopUp(yearly, 72000)?.amount).toBe(72000000);
+  expect(quoteTopUp(yearly, 78000)).toBeNull();
   const storage = topUpCatalog.find(o => o.kind === "storage")!;
   expect([1,50,100].map(n => quoteTopUp(storage,n)?.amount)).toEqual([15000,675000,1275000]);
   await expect(make("credit", 500, 1)).rejects.toThrow();
@@ -61,9 +62,11 @@ it("grants each plan its one-time video gift, expires it after 60 days and reser
 
 it("requires exact amount and link, retries safely, uses multiple purchases and refunds once", async () => {
   const key = randomUUID();
-  const first = await make("assistant", 500, 500000, 1, key);
-  expect(await make("assistant", 500, 500000, 1, key)).toEqual(first);
+  const first = await make("credit", 500, 500000, 1, key);
+  expect(await make("credit", 500, 500000, 1, key)).toEqual(first);
   expect(provider.paymentRequests.create).toHaveBeenCalledTimes(1);
+  // Simulate a pending assistant-only order issued before the unified catalog.
+  await ErpTopUp.updateOne({ orderCode: first.orderCode }, { $set: { kind: "assistant" } });
   const data = payment(first.orderCode, 500000);
   expect(await recordTopUp({ ...data, paymentLinkId: "wrong" })).toBe(false);
   expect(await recordTopUp({ ...data, amount: 50 })).toBe(false);

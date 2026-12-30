@@ -87,7 +87,7 @@ export class MeetingRelay {
   private held?: () => void;
   private waitingFor = "";
   private polling = "";
-  private pollTimer = 0;
+  private watchers = new Map<string, { timer: number }>();
   private closed = false;
   private lastBeat = 0;
   private segment = "";
@@ -118,6 +118,9 @@ export class MeetingRelay {
     }
     const ref = this.read();
     if (ref) this.watch(ref);
+    for (const id of this.backgroundIds()) {
+      if (id !== ref?.id) this.watch({ id, scope: "" }, true);
+    }
     window.addEventListener("pagehide", this.leave);
     window.addEventListener("pageshow", this.show);
     window.addEventListener("online", this.online);
@@ -265,8 +268,8 @@ export class MeetingRelay {
   command(command: Command, edit?: Partial<Pick<LiveMeeting, "notes" | "title">>) {
     if (this.state) this.send({ kind: "command", id: this.state.id, command, edit });
   }
-  private update(action: string) {
-    const { id, title, notes } = this.state!;
+  private update(action: string, state = this.state!) {
+    const { id, title, notes } = state;
     return api<MeetingResult>("/" + id, { action, signalAt: Date.now(), title: title.slice(0, 300), notes: notes.slice(0, 10000) }, action === "leave");
   }
   audio(blob: Blob) {
@@ -313,6 +316,7 @@ export class MeetingRelay {
   }
   private sendAudio(part: AudioPart, saved: Promise<void>) {
     const { id, segment, seq } = part;
+    const uploads = this.sending;
     const key = segment + ":" + seq;
     const task = sendPart(part, this.sending.size === 0).then(async result => {
       if (!result.saved) throw new Error("Chưa lưu được âm thanh.");
@@ -325,17 +329,17 @@ export class MeetingRelay {
       await saved;
       await meetingAudioBackup.put({ ...part, synced: true }).catch(() => {});
     }).catch((error) => {
-      if (this.state?.id !== id) return;
+      if (this.state?.id !== id) return saved;
       this.noteLimit(error);
       this.failed.set(key, { part, saved });
       this.nextRetry = Date.now() + this.retryDelay;
       this.retryDelay = Math.min(20_000, this.retryDelay * 2);
       this.markPending(key, true);
     }).finally(() => {
-      this.sending.delete(task);
+      uploads.delete(task);
       if (this.state?.id === id && !this.finishing) this.retryChunks();
     });
-    this.sending.add(task);
+    uploads.add(task);
   }
   private async restoreQueue(id: string) {
     try {
@@ -355,7 +359,7 @@ export class MeetingRelay {
   }
   private async recover(id: string, sealed = true) {
     const pending = await meetingAudioBackup.parts(this.account, id).catch(() => {
-      this.events.warning("Chưa đọc được bản lưu trên máy. Đang sử dụng bản trên máy chủ.");
+      if (this.polling === id) this.events.warning("Chưa đọc được bản lưu trên máy. Đang sử dụng bản trên máy chủ.");
       return [];
     });
     let added = false;
@@ -398,29 +402,37 @@ export class MeetingRelay {
   async finish(cancelled = false) {
     if (!this.state || !this.leader || this.finishing) return;
     this.finishing = true;
-    const { id, scope } = this.state;
+    const state = this.state;
+    const { id, scope } = state;
     if (cancelled) this.buffer = new Blob();
     if (!cancelled) {
       this.flush();
-      await Promise.all(this.sending);
-      this.nextRetry = 0;
-      while (!this.closed && this.failed.size && navigator.onLine !== false && !this.nextRetry && Date.now() >= this.limitedUntil) {
+      const uploads = this.sending;
+      const queued = this.failed;
+      await Promise.all(uploads);
+      if (this.state === state) this.nextRetry = 0;
+      while (this.state === state && !this.closed && queued.size && navigator.onLine !== false && !this.nextRetry && Date.now() >= this.limitedUntil) {
         const delay = this.nextUpload - Date.now();
         if (delay > 0) await new Promise(resolve => window.setTimeout(resolve, delay));
+        if (this.state !== state) break;
         this.retryChunks();
-        await Promise.all(this.sending);
+        await Promise.all(uploads);
       }
-      await Promise.all([...this.failed.values()].map(item => item.saved));
+      await Promise.all([...queued.values()].map(item => item.saved));
     }
     if (this.closed) return;
     try {
-      if (cancelled || Date.now() >= this.limitedUntil) await this.update(cancelled ? "cancel" : "finish");
+      if (cancelled || Date.now() >= this.limitedUntil) await this.update(cancelled ? "cancel" : "finish", state);
     } catch (error) {
       this.noteLimit(error);
-      if (!this.closed) this.events.warning("Không kết nối được máy chủ. Đang kiểm tra bản ghi đã lưu.");
+      if (!this.closed && this.state === state) this.events.warning("Không kết nối được máy chủ. Đang kiểm tra bản ghi đã lưu.");
     }
     if (this.closed) return;
     const ref = { id, scope };
+    if (this.state !== state) {
+      this.watch(ref, true);
+      return;
+    }
     this.failed.clear();
     this.buffer = new Blob();
     if (cancelled) {
@@ -439,37 +451,77 @@ export class MeetingRelay {
     })
       .catch(() => this.events.warning("Không thể thử lại lúc này."));
   }
-  private stopWatching() {
-    window.clearTimeout(this.pollTimer);
-    this.polling = "";
+  private backgroundIds(): string[] {
+    try {
+      const ids: unknown = JSON.parse(localStorage.getItem(this.key + ":background") ?? "[]");
+      return Array.isArray(ids) ? ids.filter(id => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id)) : [];
+    } catch { return []; }
   }
-  private watch(ref: Reference) {
-    this.stopWatching();
-    this.polling = ref.id;
-    this.events.waiting(ref.scope, ref.id);
+
+  background(id: string) {
+    const finalizing = this.finishing && this.state?.id === id;
+    if (!finalizing && (this.polling !== id || !this.watchers.has(id))) return false;
+    // Keep the existing poll and recovery work, but release the foreground slot.
+    localStorage.setItem(this.key + ":background", JSON.stringify([...new Set([...this.backgroundIds(), id])]));
+    if (this.read()?.id === id) localStorage.removeItem(this.key);
+    if (finalizing) {
+      // finish() owns the old queues. Its watcher recovers unsynced parts by id.
+      this.send({ kind: "closed", ref: { id, scope: this.state!.scope }, cancelled: false });
+      this.sending = new Set();
+      this.failed = new Map();
+      this.release();
+    }
+    this.polling = "";
+    return true;
+  }
+
+  private stopWatching(id = this.polling) {
+    const watch = this.watchers.get(id);
+    if (watch) window.clearTimeout(watch.timer);
+    this.watchers.delete(id);
+    if (this.polling === id) this.polling = "";
+  }
+
+  private watch(ref: Reference, background = false) {
+    if (!background) this.stopWatching();
+    this.stopWatching(ref.id);
+    const watch = { timer: 0 };
+    this.watchers.set(ref.id, watch);
+    const current = () => !this.closed && this.watchers.get(ref.id) === watch;
+    const foreground = () => this.polling === ref.id;
+    const finishWatch = () => {
+      this.stopWatching(ref.id);
+      if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
+      const ids = this.backgroundIds();
+      if (ids.includes(ref.id)) localStorage.setItem(this.key + ":background", JSON.stringify(ids.filter(id => id !== ref.id)));
+    };
+    if (!background) {
+      this.polling = ref.id;
+      this.events.waiting(ref.scope, ref.id);
+    }
     let checkedBackup = false;
     let retrying = false;
     const poll = async () => {
-      if (this.closed || this.polling !== ref.id) return;
+      if (!current()) return;
       if (Date.now() < this.limitedUntil) {
-        this.pollTimer = window.setTimeout(poll, this.limitedUntil - Date.now());
+        watch.timer = window.setTimeout(poll, this.limitedUntil - Date.now());
         return;
       }
       try {
         const result = await api<MeetingResult>("/" + ref.id);
-        if (this.closed || this.polling !== ref.id) return;
-        if (retrying) {
+        if (!current()) return;
+        if (retrying && foreground()) {
           this.events.warning("");
           retrying = false;
         }
-        if (result.status === "processing" || result.status === "queued") this.events.progress?.(result);
+        if (foreground() && (result.status === "processing" || result.status === "queued")) this.events.progress?.(result);
         if (!checkedBackup && result.status === "recording" && navigator.locks) {
           await navigator.locks.request(this.key, { ifAvailable: true }, async lock => {
-            if (!lock || this.closed || this.polling !== ref.id) return;
+            if (!lock || !current()) return;
             // The browser was reopened before the server's idle deadline.
             // Restore pending audio without reopening the microphone.
             await this.recover(ref.id, false);
-            if (this.closed || this.polling !== ref.id) return;
+            if (!current()) return;
             await api("/" + ref.id, { action: "leave", signalAt: Date.now(), title: result.title, notes: result.notes });
             // A busy recorder lock or a rejected upload must leave recovery pending.
             checkedBackup = true;
@@ -478,10 +530,11 @@ export class MeetingRelay {
         if (result.status === "completed" || result.status === "failed") {
           // Recover missing parts even if the worker finished while offline.
           if (await this.recover(ref.id)) {
-            this.pollTimer = window.setTimeout(poll, 2000);
+            if (!current()) return;
+            watch.timer = window.setTimeout(poll, 2000);
             return;
           }
-          if (this.closed || this.polling !== ref.id) return;
+          if (!current()) return;
           if (result.status === "completed" && result.bytes) {
             const parts: AudioPart[] = await meetingAudioBackup.parts(this.account, ref.id).catch(() => []);
             if (parts.length && parts.every(part => part.synced && result.segments.includes(part.segment))
@@ -489,35 +542,36 @@ export class MeetingRelay {
               await meetingAudioBackup.clear(this.account, ref.id).catch(() => {});
             }
           }
-          if (this.closed || this.polling !== ref.id) return;
-          this.stopWatching();
-          this.events.result(ref.scope, result);
-          if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
+          if (!current()) return;
+          const visible = foreground();
+          finishWatch();
+          if (visible) this.events.result(ref.scope, result);
           return;
         }
       } catch (error) {
-        if (this.closed || this.polling !== ref.id) return;
+        if (!current()) return;
         if (error instanceof MissingMeeting) {
-          this.stopWatching();
-          if (this.read()?.id === ref.id) localStorage.removeItem(this.key);
+          const visible = foreground();
+          finishWatch();
+          if (!visible) return;
           this.events.cancel();
           this.events.warning("Không tìm thấy bản ghi trên máy chủ. Mở Lịch sử để kiểm tra biên bản đã lưu.");
           return;
         }
         this.noteLimit(error);
         retrying = true;
-        this.events.warning(error instanceof MeetingRateLimit
+        if (foreground()) this.events.warning(error instanceof MeetingRateLimit
           ? "Máy chủ đang giới hạn yêu cầu. Hệ thống sẽ tự thử lại."
           : "Chưa tải được kết quả cuộc họp. Đang thử lại.");
       }
-      if (!this.closed && this.polling === ref.id) this.pollTimer = window.setTimeout(poll, 4000);
+      if (current()) watch.timer = window.setTimeout(poll, foreground() ? 4000 : 15000);
     };
     void poll();
   }
   dispose() {
     this.leave();
     this.closed = true;
-    this.stopWatching();
+    for (const id of this.watchers.keys()) this.stopWatching(id);
     this.release();
     this.channel?.close();
     window.removeEventListener("pagehide", this.leave);

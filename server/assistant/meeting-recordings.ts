@@ -2,7 +2,7 @@ import { meetingAudioLimit } from "../../src/shared/meeting-audio-limits";
 import { randomUUID } from "node:crypto";
 import { model, Schema } from "mongoose";
 import { createMeetingMinutes } from "../../src/shared/meeting-minutes";
-import { unclearMeetingSpeech } from "../../src/shared/meeting-transcript";
+import { stripMeetingPromotion, unclearMeetingSpeech } from "../../src/shared/meeting-transcript";
 import { DEFAULT_ASSISTANT_CHAT_MODEL } from "../../src/shared/assistant-chat-models";
 import { withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { openrouterChat } from "../service/openrouter.service";
@@ -64,7 +64,8 @@ export async function meetingStatus(owner: Owner, id: string) {
   const row = await Recording.findOne({ _id: id, ...owner }).lean();
   if (!row) throw new AssistantError("Không tìm thấy bản ghi cuộc họp.", 404);
   return { id, title: row.title, notes: row.notes, createdAt: row.createdAt, status: row.status, error: row.error,
-    transcript: row.transcript, summary: row.summary, segments: row.segments, bytes: row.bytes, expires: row.expires };
+    transcript: row.transcript && stripMeetingPromotion(row.transcript), summary: row.summary && stripMeetingPromotion(row.summary),
+    segments: row.segments, bytes: row.bytes, expires: row.expires };
 }
 
 export async function appendMeeting(owner: Owner, id: string, segment: string, seq: number, audio: Buffer, recovery = false) {
@@ -171,7 +172,8 @@ export async function processDueMeeting(now = new Date()) {
         await Recording.updateOne(match, { $set: { status: "failed", error: "Không phát hiện lời nói." } });
         return true;
       }
-      transcript = texts.join("\n");
+      transcript = stripMeetingPromotion(texts.join("\n"));
+      if (!transcript.trim()) throw new Error(unclearMeetingSpeech);
       const saved = await Recording.updateOne(match, { $set: { transcript } });
       if (!saved.matchedCount) return true;
       await saveMeetingTranscript({ ...owner, id: row._id, createdAt: row.createdAt, text: transcript })

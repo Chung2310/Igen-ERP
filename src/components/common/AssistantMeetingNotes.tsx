@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { HistoryEmpty, HistoryRow, type RecentRef, type HistoryPanel } from "./AssistantHistoryList";
 import { useImperativeHandle, useEffect, useMemo, useRef, useState } from "react";
-import { reviewMeetingTranscript } from "../../shared/meeting-transcript";
+import { reviewMeetingTranscript, unclearMeetingSpeech } from "../../shared/meeting-transcript";
 import { AudioLines, Download, History, Mic, Pause, Play, Square, Upload, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import { recordingLimitLabel, recordingSizeLabel } from "../../shared/meeting-audio-limits";
@@ -283,8 +283,11 @@ function MeetingResultPreview({ id, cached, serverBacked, recording }: {
   </div>;
 }
 
-function MeetingHistory({ storageScope, serverBacked, open, locked }: {
+type MeetingDetail = { item: Meeting | MeetingHistoryItem; cached?: Meeting };
+
+function MeetingHistory({ storageScope, serverBacked, open, showDetail, locked }: {
   storageScope: string; serverBacked: boolean; open: (entry: Meeting) => void; locked?: boolean;
+  showDetail: (detail: MeetingDetail) => void;
 }) {
   const [rows, setRows] = useState<MeetingHistoryItem[]>([]);
   const session = useMeetingSession()!;
@@ -295,7 +298,6 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [opening, setOpening] = useState("");
-  const [previewId, setPreviewId] = useState("");
   const mounted = useRef(true);
   const local = readHistory("igen_erp_meeting_minutes:" + storageScope);
   const pending = (row: MeetingHistoryItem) => row.status !== "completed" && row.status !== "failed";
@@ -351,10 +353,9 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
   }
   const sorted = [...entries.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   async function select(item: Meeting | MeetingHistoryItem) {
-    if (previewId === item.id) return setPreviewId("");
-    if (locked || ("status" in item && (pending(item) || !item.bytes))) return setPreviewId(item.id);
-    if ("transcript" in item) return open(item);
     const cached = local.find(row => row.id === item.id);
+    if (locked || ("status" in item && (pending(item) || !item.bytes))) return showDetail({ item, cached });
+    if ("transcript" in item) return open(item);
     setOpening(item.id);
     try {
       const result = await getRecordedMeeting(item.id);
@@ -367,6 +368,7 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
       if (mounted.current) setOpening("");
     }
   }
+  if (opening) return <p role="status" className="mt-4 text-sm">Đang mở bản ghi…</p>;
   return <div className="flex w-full flex-1 flex-col">
     {loading && <p role="status" className="mt-4 text-sm">Đang tìm bản ghi trên máy chủ…</p>}
     {error && <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -376,24 +378,15 @@ function MeetingHistory({ storageScope, serverBacked, open, locked }: {
     </div>}
     {sorted.length ? <ul aria-label="Lịch sử ghi chép" className="divide-y divide-outline-variant">{sorted.map(entry => {
       const remote = "status" in entry ? entry : null;
-      const expanded = previewId === entry.id;
-      const cached = local.find(row => row.id === entry.id);
       const status = remote?.status === "recording" ? "Đang ghi âm" : remote?.status === "failed"
         ? remote.bytes ? "Chưa tạo được biên bản" : "Máy chủ chưa nhận được âm thanh"
         : remote && pending(remote) ? "Đang xử lý" : "Đã có biên bản";
-      const detail = expanded ? "Thu gọn kết quả" : "fileName" in entry
+      const detail = "fileName" in entry
         ? stripMarkdownForPreview(entry.summary || entry.transcript) || status
         : session.processing?.id === entry.id ? "Đang xử lý · Xem kết quả" : status;
       return <HistoryRow key={entry.id} title={entry.title || "Cuộc họp"} date={entry.createdAt}
-        detail={detail} onOpen={() => void select(entry)}
-        expanded={locked || expanded || (remote && (pending(remote) || !remote.bytes)) ? expanded : undefined}
-        disabled={!!opening}>
-        {expanded && <MeetingResultPreview id={entry.id} cached={cached} serverBacked={serverBacked}
-          recording={remote?.status === "recording" && !session.processing && !!(session.recording || session.remote)}
-          />}
-      </HistoryRow>;
+        detail={detail} onOpen={() => void select(entry)} />;
     })}</ul> : !loading && !error && <HistoryEmpty />}
-    {opening && <p role="status" className="text-sm">Đang mở bản ghi…</p>}
   </div>;
 }
 
@@ -402,6 +395,7 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
   const { recording, paused, seconds, busy, starting, summarizing, error, setError, title, setTitle, notes, setNotes } = session;
   const [mode, setMode] = useState<"record" | "upload">("record");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [detail, setDetail] = useState<MeetingDetail | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [restored, setRestored] = useState(() => restoredMeeting(storageScope));
@@ -414,6 +408,8 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
   const noteInput = useRef<HTMLTextAreaElement>(null);
 
   function newMeeting() {
+    if ((busy || summarizing) && !session.continueInBackground()) return;
+    setMode("record");
     setRestored(undefined);
     setPast(null);
     setFile(null);
@@ -438,6 +434,7 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
   }
 
   function selectMeeting(entry: Meeting) {
+    setDetail(null);
     setPast(entry);
     setHistoryOpen(false);
   }
@@ -457,13 +454,31 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
     }));
   });
 
-  if (!owner && session.active && !historyPanel) {
+  if (!owner && session.active && !historyPanel && !historyOpen) {
     return <p role="status" className="p-4 text-pretty text-on-surface">Đang có phiên ghi âm ở nơi khác. Hãy quay lại nơi bắt đầu ghi âm để xem ghi chú.</p>;
   }
 
   const action = cn("grid size-16 place-items-center rounded-full border border-outline-variant bg-surface-container-lowest shadow-md hover:bg-surface-container-low sm:size-20", focus);
   const historyList = (sidebar: boolean) => <MeetingHistory key={storageScope} storageScope={storageScope} serverBacked={session.serverBacked}
+    showDetail={entry => { setDetail(entry); setHistoryOpen(true); if (sidebar) historyPanel?.open(); }}
     locked={session.active} open={entry => { selectMeeting(entry); if (sidebar) historyPanel?.open(); }} />;
+  if (detail && !historyPanel) {
+    const { item, cached } = detail;
+    return <section aria-label="Chi tiết cuộc họp" className="min-h-0 flex-1 overflow-y-auto bg-surface-container-lowest px-4 py-4 text-on-surface sm:px-6">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="break-words text-balance text-xl font-semibold">{item.title || "Cuộc họp"}</h2>
+          <time dateTime={item.createdAt} className="text-xs tabular-nums text-on-surface-variant">{formatAssistantTemporalValue(item.createdAt)}</time>
+        </div>
+        <button type="button" autoFocus onClick={() => setDetail(null)}
+          className={cn("inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-outline-variant px-3.5 text-sm font-medium hover:bg-surface-container-low", focus)}>
+          <History className="size-4" aria-hidden="true" />Quay lại
+        </button>
+      </div>
+      <MeetingResultPreview key={item.id} id={item.id} cached={cached} serverBacked={session.serverBacked}
+        recording={"status" in item && item.status === "recording" && !session.processing && !!(session.recording || session.remote)} />
+    </section>;
+  }
   return <section aria-label="Ghi chép cuộc họp" data-standalone={standalone} className="min-h-0 flex-1 overflow-y-auto bg-surface-container-lowest px-4 py-4 text-on-surface sm:px-6">
     <ConfirmDialog native appearance="erp" isOpen={confirmCancel && Boolean(recording || session.remote || session.failedAudio)}
       title="Hủy ghi âm?" description="Bản ghi và ghi chú của cuộc họp này sẽ bị xóa."
@@ -472,13 +487,13 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
     <div className={cn("flex min-h-full w-full flex-col", !selected && !historyOpen && "mx-auto max-w-6xl")}>
       <div className="flex items-center justify-between gap-2">
         {historyPanel && createPortal(historyList(true), historyPanel.target)}
-        {historyOpen ? <h2 className="text-balance text-base font-semibold">Lịch sử ghi chép</h2> : selected ? <button type="button" disabled={summarizing} onClick={newMeeting} className={cn("text-sm font-medium text-primary no-underline hover:text-on-surface", focus)}>← Ghi chép mới</button> : <span />}
-        <button type="button" aria-pressed={historyOpen} onClick={() => setHistoryOpen(value => !value)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3.5 text-sm font-medium hover:bg-surface-container-low", focus)}><History className="size-4" aria-hidden="true" />{historyOpen ? "Quay lại" : "Lịch sử"}</button>
+        {historyOpen ? <h2 className="text-balance text-base font-semibold">Lịch sử ghi chép</h2> : selected || (busy && owner) ? <button type="button" onClick={newMeeting} className={cn("min-h-9 text-sm font-medium text-primary no-underline hover:text-on-surface", focus)}>← Ghi chép mới</button> : <span />}
+        <button type="button" onClick={() => setHistoryOpen(value => !value)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3.5 text-sm font-medium hover:bg-surface-container-low", focus)}><History className="size-4" aria-hidden="true" />{historyOpen || (past && selected) ? "Quay lại" : "Lịch sử"}</button>
       </div>
       {!session.active && !selected && !historyOpen && <div role="group" aria-label="Nguồn âm thanh cuộc họp" className="mx-auto mt-3 flex w-full max-w-md rounded-lg bg-surface-container-low p-1"><button type="button" aria-pressed={mode === "record"} onClick={() => setMode("record")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "record" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Ghi âm</button><button type="button" aria-pressed={mode === "upload"} onClick={() => setMode("upload")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "upload" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Tải âm thanh</button></div>}
       {owner && session.stopReason && <p role="status" className="mt-3 text-center text-sm text-on-surface-variant">{session.stopReason}</p>}
       {historyOpen && !historyPanel && historyList(false)}
-      {historyOpen && !historyPanel && !session.active ? null
+      {historyOpen && !historyPanel ? null
       : starting || busy || session.failedAudio ? null
       : selected ? <div className="mt-4 w-full">
         <div className="mb-4">
@@ -496,24 +511,38 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
             <div className="flex flex-wrap items-center gap-2">
               {selected.transcript.trim() && <MeetingTextDownload key={selected.id} entry={selected} />}
               {selected.summary?.trim() && !summarizing && <MeetingTextDownload key={selected.id + "-summary"} entry={selected} summary />}
-              <button type="button" disabled={summarizing} onClick={() => { setPast(null); if (selected.failed) return session.retryMeeting(selected.id, storageScope); session.setSelected(selected); void session.summarize(storageScope, selected); }} className={cn("min-h-9 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50", focus)}>{selected.summary ? "Tạo lại phân tích" : "Phân tích cuộc họp"}</button>
+              {(selected.failed || selected.transcript.trim()) && <button type="button" disabled={summarizing} onClick={() => { setPast(null); if (selected.failed) return session.retryMeeting(selected.id, storageScope); session.setSelected(selected); void session.summarize(storageScope, selected); }} className={cn("min-h-9 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50", focus)}>{selected.summary ? "Tạo lại phân tích" : "Phân tích cuộc họp"}</button>}
             </div>
           </div>
-          {selected.failed ? <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa tạo được biên bản từ bản ghi.</p> : summarizing ? <p role="status" className="mt-4 text-sm text-on-surface-variant">AI đang phân tích nội dung cuộc họp…</p> : selected.summary ? <div className="mt-4 text-sm leading-relaxed text-on-surface"><AssistantMessageContent content={selected.summary} /></div> : <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa có phân tích. Hãy chọn “Phân tích cuộc họp” để tạo biên bản.</p>}
+          {selected.failed ? <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa tạo được biên bản từ bản ghi.</p> : summarizing ? <p role="status" className="mt-4 text-sm text-on-surface-variant">AI đang phân tích nội dung cuộc họp…</p> : selected.summary ? <div className="mt-4 text-sm leading-relaxed text-on-surface"><AssistantMessageContent content={selected.summary} /></div> : !selected.transcript.trim() ? <p role="status" className="mt-4 text-pretty text-sm text-on-surface-variant">{unclearMeetingSpeech}</p> : <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa có phân tích. Hãy chọn “Phân tích cuộc họp” để tạo biên bản.</p>}
           {selected.summary && !summarizing && <MeetingAudioDownload key={selected.id} entry={selected} />}
         </section>
         <details open className="mt-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
           <summary className={cn("cursor-pointer text-sm font-medium text-on-surface", focus)}>Xem bản chép lời và ghi chú đầu vào</summary>
           {selected.notes && <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Ghi chú đầu vào</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm text-on-surface-variant">{formattedNotes(selected.notes)}</p></div>}
-          <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Bản chép lời</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm leading-6">{selected.transcript}</p></div>
+          <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Bản chép lời</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm leading-6">{selected.transcript || "Chưa có lời nói đủ rõ để hiển thị."}</p></div>
         </details>
       </div>
       : recording || session.remote ? <div className="mt-4 grid min-h-96 flex-1 gap-4 lg:grid-cols-3"><div className="flex flex-col items-center justify-center rounded-2xl border border-outline-variant p-6 lg:col-span-2">{recording ? <MeetingWaveform stream={recording} paused={paused} seconds={seconds} /> : <p role="timer" className="mb-10 text-xl tabular-nums">{clock(seconds)}</p>}<div className="flex gap-5 sm:gap-10"><div className="text-center"><button type="button" aria-label="Hủy ghi âm" onClick={() => setConfirmCancel(true)} className={action}><X className="size-7" aria-hidden="true" /></button><span className="mt-3 block text-sm">Hủy</span></div><div className="text-center"><button type="button" aria-label={paused ? "Tiếp tục ghi âm" : "Tạm dừng ghi âm"} onClick={session.togglePause} className={action}>{paused ? <Play className="size-7" aria-hidden="true" /> : <Pause className="size-7" aria-hidden="true" />}</button><span className="mt-3 block text-sm">{paused ? "Tiếp tục" : "Tạm dừng"}</span></div><div className="text-center"><button type="button" aria-label="Hoàn tất ghi âm" onClick={() => session.finish()} className={action}><Square className="size-7 fill-primary text-primary" aria-hidden="true" /></button><span className="mt-3 block text-sm">Hoàn tất</span></div></div></div><div className="flex min-h-80 flex-col rounded-2xl border border-outline-variant p-4"><h3 className="font-medium">Ghi chú</h3><div role="toolbar" aria-label="Định dạng ghi chú" className="mt-3 flex flex-wrap gap-1 border-b border-outline-variant pb-2">{([ ["bold", "B"], ["italic", "I"], ["underline", "U"], ["strike", "S"], ["bullet", "•"], ["number", "1."] ] as const).map(([kind, label]) => <button key={kind} type="button" aria-label={"Định dạng " + kind} onClick={() => formatNote(kind)} className={cn("grid size-9 place-items-center rounded-md text-sm text-on-surface-variant hover:bg-surface-container-low", focus)}>{label}</button>)}</div><input aria-label="Tiêu đề ghi chú" value={title} onChange={event => { setTitle(event.target.value); }} placeholder="Nội dung tiêu đề" className="mt-5 w-full border-0 bg-transparent text-lg outline-none placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary" /><textarea ref={noteInput} aria-label="Ghi chú cuộc họp" value={notes} onChange={event => { setNotes(event.target.value); }} placeholder="Nhập các ghi chú của bạn" className="mt-3 min-h-48 w-full flex-1 resize-none border-0 bg-transparent text-sm outline-none placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary" /></div></div>
       : <div className={cn("flex flex-1 flex-col items-center", mode === "upload" ? "pt-6 sm:pt-8" : "pt-10 sm:pt-14")}><h2 className="text-balance text-2xl font-semibold text-on-surface sm:text-3xl">Phân tích <span className="text-primary">cuộc họp</span></h2><p className="mt-4 max-w-2xl text-center text-pretty text-sm text-on-surface-variant sm:text-base">{mode === "record" ? "Ghi âm để AI phân tích cuộc họp, tổng hợp quyết định và việc cần làm." : "Tải lên tệp âm thanh để AI phân tích và tạo biên bản cuộc họp."}</p>{mode === "record" && <p className="text-sm text-on-surface-variant">Ghi âm tối đa {recordingLimitLabel} · Bản ghi và tệp tải lên tối đa {recordingSizeLabel}</p>}{mode === "record" ? <><div className="mt-12 w-full max-w-lg rounded-xl border border-primary bg-primary/5 p-5"><span className="flex size-11 items-center justify-center rounded-lg bg-primary/10 text-primary"><AudioLines className="size-5" aria-hidden="true" /></span><h3 className="mt-3 text-balance font-medium text-primary">Ghi âm trực tiếp</h3><p className="mt-2 text-pretty text-sm text-on-surface-variant">Ghi âm qua micro và lưu từng phần trên máy chủ trong 7 ngày. Đóng tab ERP cuối cùng sẽ kết thúc ghi âm và tạo biên bản.</p></div><button type="button" disabled={busy} onClick={() => void session.start(storageScope)} className={cn("mt-12 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:bg-primary/90 disabled:opacity-50", focus)}><Mic className="size-5" aria-hidden="true" />Bắt đầu ghi âm</button></> : <div onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }} className="mt-6 flex min-h-64 w-full max-w-4xl flex-col items-center justify-center rounded-2xl border border-dashed border-primary/50 p-6 text-center sm:min-h-72"><MeetingAudioFileIcon /><button type="button" onClick={() => input.current?.click()} className={cn("mt-5 text-lg font-semibold text-on-surface hover:opacity-80", focus)}>Chọn âm thanh <span className="text-primary">để phân tích</span></button><input ref={input} type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm" aria-label="Tệp âm thanh cuộc họp" className="sr-only" onChange={event => chooseFile(event.target.files?.[0])} /><p className="mt-6 text-sm text-on-surface-variant">Giới hạn tải lên: 50 MB</p><p className="mt-2 text-sm text-on-surface-variant">Định dạng hỗ trợ: .mp3, .wav, .m4a, .ogg, .flac, .webm</p>{file && <><p className="mt-5 text-sm font-medium">{file.name}</p><button type="button" disabled={busy} onClick={() => { void session.transcribe(storageScope, file); setFile(null); }} className={cn("mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-on-primary disabled:opacity-50", focus)}><Upload className="size-4" aria-hidden="true" />Phân tích cuộc họp</button></>}</div>}</div>}
 
       {starting && <p role="status" className="mt-5 text-center text-sm">Đang chờ quyền micro…</p>}
-      {busy && !error && !historyOpen && !historyPanel && <p role="status" className="mt-5 text-center text-pretty text-sm text-on-surface">Đang tạo biên bản cuộc họp…</p>}
-      {session.failedAudio && <div className="mt-4 flex flex-wrap justify-center gap-2">
+      {busy && owner && !historyOpen && !historyPanel && (
+        <div className="mt-5 flex flex-col items-center gap-3 text-center text-sm">
+          {!error && <p role="status" className="text-pretty">Đang tạo biên bản cuộc họp…</p>}
+          <p className="text-pretty text-on-surface-variant">Bạn có thể ghi âm cuộc họp tiếp theo và xem kết quả cuộc họp trước trong Lịch sử.</p>
+          <button type="button" onClick={() => {
+            setMode("record");
+            setPast(null);
+            setRestored(undefined);
+            setFile(null);
+            void session.start(storageScope);
+          }} className={cn("mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:bg-primary/90", focus)}>
+            <Mic className="size-5" aria-hidden="true" />Bắt đầu ghi âm
+          </button>
+        </div>
+      )}
+      {session.failedAudio && !historyOpen && <div className="mt-4 flex flex-wrap justify-center gap-2">
         <button type="button" onClick={session.retry} className={cn("min-h-10 rounded-lg bg-primary px-4 text-on-primary hover:bg-primary/90", focus)}>Thử chép lời lại</button>
         <button type="button" onClick={() => setConfirmCancel(true)} className={cn("min-h-10 rounded-lg border border-outline-variant px-4 hover:bg-surface-container-low", focus)}>Hủy bản ghi</button>
       </div>}
