@@ -112,14 +112,18 @@ export async function research<T extends Row>(
   query:string, request: Pick<Plan,"dates"|"mode"|"intents">,
   lookup:(phrase:string, day:string, mode:Mode)=>Promise<T[] | null>,
   report:Report,
+  namedLaw?: { name: string; lookup: (day: string) => Promise<T[]> },
 ) {
   report("planning");
   const relevant = fieldGuard(query);
   const intents = [...request.intents];
   const topics = await planTopics(query,intents);
-  const groups = request.dates.flatMap(day => topics.map(topic => ({day, topic, rows: [] as T[]})));
+  const direct = namedLaw && { label: 'Văn bản gốc', search: namedLaw.name, alternative: namedLaw.name };
+  const searches = direct ? [direct, ...topics] : topics;
+  const groups = request.dates.flatMap(day => searches.map(topic => ({day, topic, rows: [] as T[]})));
   const find = async (g: typeof groups[number], phrase:string) => {
-    const rows = await lookup(phrase,g.day,request.mode).catch(error => {
+    const fetchRows = namedLaw && g.topic === direct ? namedLaw.lookup(g.day) : lookup(phrase,g.day,request.mode);
+    const rows = await fetchRows.catch(error => {
       if (error?.name === "TimeoutError" || error?.code === 50 || [502,503,504].includes(error?.status)) return [];
       throw error;
     });
@@ -162,10 +166,11 @@ export async function research<T extends Row>(
       evidence.push({...row,researchDates:[g.day]});
     }
   }
-  const missing = groups.filter(g=>!g.rows.length).map(g=>[clean(g.topic.label) ? g.topic.label : "chủ đề được hỏi",g.day]);
+  const missing = groups.filter(g=>!g.rows.length && g.topic !== direct).map(g=>[clean(g.topic.label) ? g.topic.label : "chủ đề được hỏi",g.day]);
   const tasks=[
     "Mốc đối chiếu " + request.dates.join(", ") + ". Chế độ " + ({issued:"ban hành trong năm",effective:"bắt đầu hiệu lực trong năm",asOf:"áp dụng tại mốc tra cứu"})[request.mode] + ".",
     "Nghiên cứu theo các ý định " + intents.join(", ") + ". Chỉ kết luận trong phạm vi các nguồn đã kiểm tra. Không khẳng định đã tra đủ hay mới nhất toàn quốc.",
+    "Nếu chỉ có các điều đã rà soát của văn bản hết hiệu lực một phần, nêu rõ giới hạn. Không coi một vài điều là toàn văn hay tự xác nhận không có thay đổi.",
     "Phân biệt ngày ban hành, hiệu lực văn bản và thời điểm áp dụng điều khoản. Đối chiếu cùng tiêu chí theo từng mốc có nguồn. Thiếu căn cứ ở một mốc thì nói rõ và không suy ra thay đổi từ việc thiếu nguồn. Phân biệt văn bản gốc, sửa đổi, thay thế và hướng dẫn.",
     "Mỗi mốc tra cứu chỉ dùng nguồn có researchDates tương ứng. Nếu không đủ nguồn so sánh thì nêu giới hạn, không suy đoán. Không xem ngày tra cứu là ngày hiệu lực.",
     "Mỗi ý một câu ngắn có mã trích dẫn ngay trước dấu chấm. Không cần viết lại mốc tra cứu hay tên kho. Nêu phần chưa xác minh được.",

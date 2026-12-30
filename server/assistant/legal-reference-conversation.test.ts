@@ -144,11 +144,15 @@ it("retains an explicit application date in the next explanation", () => {
   expect(values?.asOf).toBe("2025-07-01");
 });
 
-it("routes short questions in explicit legal mode through the legal repository", async () => {
-  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(), mode: "qa", legalMode: true, text: "Nghỉ cưới mấy hôm?" });
+it.each(["Nghỉ cưới mấy hôm?", "luật lao động mới nhất 2026", "Tổng hợp luật lao động", "So sánh luật lao động 2025 và 2026", "Nghỉ phép được bao nhiêu ngày?"])("routes explicit legal query %s through the legal repository", async text => {
+  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(), mode: "qa", legalMode: true, text });
   expect(reply.status).toBe("completed");
   expect(String(fetcher.mock.calls[0][0])).toContain("/legal-reference/answer");
-  expect(JSON.parse(fetcher.mock.calls[0][1].body).query).toBe("Nghỉ cưới mấy hôm?");
+  expect(JSON.parse(fetcher.mock.calls[0][1].body).query).toBe(text);
+  expect(reply.link).toBe("/van-ban-phap-luat");
+  expect(reply.reply).toContain("Nội dung được quy định tại Điều 1 [1].");
+  expect(parseAssistantResultTable(reply.reply)?.rows[0].values["Văn bản"]).toContain("VB-01");
+  expect(reply.reply).not.toContain("Không có kết quả phù hợp.");
   expect(reply.reply).toContain("VB-01");
   expect(state.provider).not.toHaveBeenCalled();
 });
@@ -221,4 +225,15 @@ it("recognizes everyday disputes but leaves ERP commands alone", () => {
   expect(legalQuestionValues("Cong ty no luong toi 2 thang")).toBeTruthy();
   expect(legalQuestionValues("Chủ trọ không trả tiền cọc")).toBeTruthy();
   expect(legalQuestionValues("Tạo báo cáo nợ lương")).toBeNull();
+});
+
+it("preserves the legal repository's explanation when no approved sources are available", async () => {
+  const answer = "Kho chưa có điều khoản đã được xác nhận cho mốc tra cứu.";
+  fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ answer, sources: [] }), {
+    headers: { "Content-Type": "application/json" },
+  }));
+  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(),
+    mode: "qa", legalMode: true, text: "luật lao động mới nhất 2026" });
+  expect(reply.reply).toBe(answer);
+  expect(state.provider).not.toHaveBeenCalled();
 });

@@ -9,7 +9,7 @@ const lookup = vi.hoisted(() => vi.fn());
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
 vi.mock("./legal-seed", () => ({ sharedCatalog: async () => ({ rows: [] }), seedMatches: lookup }));
-vi.mock("./legal-natural", () => ({ naturalTarget: () => ({ ids: ["sample"] }) }));
+vi.mock("./legal-natural", async importOriginal => ({ ...await importOriginal<typeof import("./legal-natural")>(), naturalTarget: () => ({ ids: ["sample"] }) }));
 vi.mock("../models/legal-reference.model", () => ({
   LegalChunkModel: { find: () => ({ limit: () => ({ maxTimeMS: () => ({ lean: async () => [] }) }) }) },
 }));
