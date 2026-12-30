@@ -317,3 +317,12 @@ it("never accepts a supported verdict on a legal claim without its own citation"
   expect(result.used).toEqual([]);
   expect(result.retryHint).toContain("Câu 2. Thiếu dẫn nguồn");
 });
+
+it("normalizes PDF spacing for area while rejecting changed quantities and dimensions",async()=>{
+  vi.stubEnv("LEGAL_CLAIM_REVIEW","false");
+  const row={...one,text:"Diện tích dưới 500 m 2 và dưới 07 tầng."};
+  expect(await checkLegalAnswer("Dưới 500 m² và dưới 7 tầng [1].",[row])).toEqual([row]);
+  expect(await checkLegalAnswer("Dưới 501 m² [1].",[row])).toEqual([]);
+  expect(await checkLegalAnswer("Dưới 500 ha [1].",[row])).toEqual([]);
+  expect(await checkLegalAnswer("Dưới 500 m² [1].",[{...one,text:"Chiều dài 500 m 2 cm."}])).toEqual([]);
+});

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { spokenTerms, spokenHeading } from "./legal-spoken";
-import { codeTopic } from "./legal-natural";
+import { topicHints } from "./legal-natural";
 import { normalizeLegal } from "./legal-research";
 import { guidance } from "./legal-analysis";
 
@@ -41,12 +41,12 @@ it("uses the action and the requested detail to choose among headings", () => {
 
 it("distinguishes ordinary working hours from other activities", () => {
   expect(
-    codeTopic("Công ty bắt em làm 10 tiếng mỗi ngày đúng ko?")?.articles,
-  ).toEqual(["Điều 105"]);
+    topicHints("Công ty bắt em làm 10 tiếng mỗi ngày đúng ko?"),
+  ).toContain("thoi gio lam viec binh thuong");
   for (const q of [
     "Em học làm 8 tiếng mỗi ngày",
     "Tôi làm 3 tiếng mỗi ngày để tăng ca",
     "Em làm 8 tiếng mỗi ngày tính lương thế nào?",
   ])
-    expect(codeTopic(q)).toBeUndefined();
+    expect(topicHints(q)).toBeUndefined();
 });

@@ -15,6 +15,15 @@ const yearPattern = /\b(?:19|20)\d{2}\b/g;
 const latest = /\b(?:moi nhat|cap nhat|co gi moi|diem moi|thay doi|sua doi)\b/;
 const compare = /\b(?:so sanh|doi chieu|khac nhau|khac gi|so voi)\b/;
 
+// A request for an overview of an activity is meaningful without a personal story.
+// Keep precise eligibility, deadline, amount and citation questions on the direct path.
+export function overviewSubject(query:string) {
+  const text=normalizeLegal(query);
+  const subject=text.match(/^(?:(?:cho (?:toi|minh|em) (?:hoi|biet)|toi muon (?:biet|tim hieu)|xin hoi|tong hop|giai thich) )?(?:(?:cac|nhung|tat ca cac) quy dinh (?:phap luat )?(?:ve|khi|lien quan den)|quy dinh (?:phap luat )?ve viec|thu tuc va dieu kien (?:de|khi)) (?:viec )?(.+)$/)?.[1];
+  if(!subject || subject.length<3 || /\b(?:dieu \d+|khoan \d+|bao nhieu|bao lau|may ngay|co (?:can|phai|duoc)|duoc khong|khi nao|muc phat|so sanh|toi da|truong hop cua)\b/.test(subject)) return;
+  return subject;
+}
+
 export function researchRequest(query: string, asOf: Date): Omit<Plan,"topics"> | {question:string} | undefined {
   const text = normalizeLegal(query);
   if (/\b(?:luat nao|van ban nao|toan van|nguyen van|sau nam|truoc nam)\b/.test(text)) return;
@@ -23,7 +32,7 @@ export function researchRequest(query: string, asOf: Date): Omit<Plan,"topics"> 
   const mode: Mode = /\bban hanh (?:trong |vao )?(?:nam )?\d{4}\b/.test(text) ? "issued"
     : /\b(?:bat dau )?co hieu luc (?:trong |tu |vao )?(?:nam )?\d{4}\b/.test(text) ? "effective" : "asOf";
   const current = asOf.toISOString().slice(0,10);
-  const overview = /\b(?:tong hop|tong quan|nghien cuu|ra soat|toan bo quy dinh)\b/.test(text);
+  const overview = !!overviewSubject(query) || /\b(?:tong hop|tong quan|nghien cuu|ra soat|toan bo quy dinh)\b/.test(text);
   const business = /\b(?:mo|thanh lap|kinh doanh)\b.{1,80}\b(?:can gi|can lam gi|thu tuc|giay to|can nhung gi|phai lam gi)\b/.test(text);
   const multi = business || (/[,;]/.test(query) || /\bva\b/.test(text)) && /\b(?:mo|kinh doanh|thue|thanh lap|nhan vien|sa thai|no luong|bao hiem)\b/.test(text);
   const yearly = years.length > 0 && /\b(?:luat|quy dinh|nghi dinh|thong tu|van ban|ap dung|hieu luc)\b/.test(text);
@@ -64,7 +73,7 @@ async function ask(instruction: string, data: unknown, stage: "planning" | "asse
 }
 
 async function planTopics(query: string, intents: string[], options:string[], reviewedSubjects:string[]) {
-  const raw = await ask('Phân tách mọi ý hỏi, kể cả các lĩnh vực liên quan trực tiếp. Phân loại các ý định bổ sung trong danh sách thủ tục, rủi ro, nhiều lĩnh vực, so sánh, cập nhật. Với câu hỏi rộng đề xuất 2 hoặc 3 lựa chọn ngắn bằng từ thông dụng cho khách, như các việc cần làm hoặc quyền lợi, không dùng tên văn bản hay số hiệu. Trả JSON {"options":["chủ đề thực tế"],"intents":["thủ tục"],"topics":[{"label":"chủ đề","search":"cụm từ pháp lý","alternative":"cách tra khác"}]}. Tối đa 5 chủ đề. Mỗi label và option chỉ 3 đến 6 từ. Mỗi search và alternative là một cụm chuyên biệt từ 4 đến 8 từ, dưới 70 ký tự. Không gộp nhiều ý trong một cụm. Dùng tiếng Việt, chỉ chữ và khoảng trắng, giữ lĩnh vực ở mỗi cụm. Không tên riêng, số hiệu hoặc ngày. Khi câu hỏi rộng, hệ thống đã tự tìm văn bản gốc và hướng dẫn. Hãy dành ba truy vấn đầu cho ba việc cụ thể thường gặp, mỗi việc phải có từ khóa chuyên biệt để tìm điều khoản áp dụng, tuyệt đối không thêm cụm thay đổi mới hoặc chuyển tiếp vào ba truy vấn này. Dùng tên các việc đó cho options. Tránh cụm chung như quy định hiện hành, vấn đề thực tế hoặc quyền và nghĩa vụ. Tìm thêm các thay đổi ảnh hưởng trực tiếp đến những việc đó. Khi có câu hỏi tiếp, tập trung vào ý hỏi cuối. Giữ đúng phạm vi câu hỏi. Nếu có reviewedSubjects, ưu tiên hai chủ đề thực tế có thể giải thích từ các đoạn đã rà soát, tìm thêm văn bản khác cho các chủ đề này. Không coi các đoạn đó là thay đổi mới.', {query,intents,reviewedSubjects});
+  const raw = await ask('Phân tách mọi ý hỏi, kể cả các lĩnh vực liên quan trực tiếp. Phân loại các ý định bổ sung trong danh sách thủ tục, rủi ro, nhiều lĩnh vực, so sánh, cập nhật. Với câu hỏi rộng đề xuất 2 hoặc 3 lựa chọn ngắn bằng từ thông dụng cho khách, như các việc cần làm hoặc quyền lợi, không dùng tên văn bản hay số hiệu. Trả JSON {"options":["chủ đề thực tế"],"intents":["thủ tục"],"topics":[{"label":"chủ đề","search":"cụm từ pháp lý","alternative":"cách tra khác"}]}. Tối đa 5 chủ đề. Mỗi label và option chỉ 3 đến 6 từ. Mỗi search và alternative là một cụm chuyên biệt từ 4 đến 8 từ, dưới 70 ký tự. Không gộp nhiều ý trong một cụm. Dùng tiếng Việt, chỉ chữ và khoảng trắng, giữ lĩnh vực ở mỗi cụm. Không tên riêng, số hiệu hoặc ngày. Khi câu hỏi rộng, hệ thống đã tự tìm văn bản gốc và hướng dẫn. Hãy dành ba truy vấn đầu cho ba việc cụ thể thường gặp, mỗi việc phải có từ khóa chuyên biệt để tìm điều khoản áp dụng, tuyệt đối không thêm cụm thay đổi mới hoặc chuyển tiếp vào ba truy vấn này. Dùng tên các việc đó cho options. Tránh cụm chung như quy định hiện hành, vấn đề thực tế hoặc quyền và nghĩa vụ. Chỉ khi khách hỏi điểm mới hoặc yêu cầu so sánh, tìm thêm các thay đổi ảnh hưởng đến những việc đó. Nếu có activity, tối đa ba nhóm việc, không mở rộng sang lĩnh vực khác. Khi có câu hỏi tiếp, tập trung vào ý hỏi cuối. Khi có activity, chỉ tìm quy định cho hoạt động đó theo thứ tự việc cần làm, điều kiện bắt buộc, trường hợp miễn và thủ tục. Không giả định thêm quy mô, nghề, địa bàn. Khi chưa biết hoàn cảnh vẫn tìm quy tắc chung. Giữ đúng phạm vi câu hỏi. Nếu có reviewedSubjects, ưu tiên hai chủ đề thực tế có thể giải thích từ các đoạn đã rà soát, tìm thêm văn bản khác cho các chủ đề này. Không coi các đoạn đó là thay đổi mới.', {query,intents,reviewedSubjects,activity:overviewSubject(query)});
   if (raw && typeof raw === "object" && "options" in raw && Array.isArray(raw.options)) options.push(...raw.options.filter(clean).slice(0,3));
   const topics: Topic[] = [];
   if (raw && typeof raw === "object" && "intents" in raw && Array.isArray(raw.intents)) {

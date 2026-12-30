@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { findLegalMatches, legalAnswerContext, legalAnswerSources, legalSourceContext } from "../router";
-import { codeTopic, naturalTarget, naturalRelevance } from "./legal-natural";
+import { matchTopicHeadings, topicHints, naturalTarget, naturalRelevance } from "./legal-natural";
 import { sharedCatalog } from "./legal-seed";
 
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
@@ -86,12 +86,12 @@ it("finds the governing construction law for colloquial questions without fallin
   expect(naturalTarget(q, [], asOf, {}).ids).toEqual([]);
   expect(naturalTarget(q, rows, asOf, { jurisdiction: "local" }).ids).toEqual([]);
   expect(naturalTarget(q, rows, new Date("2025-12-01"), {}).ids).toEqual([]);
-  expect(naturalTarget("Luật nào về xây nhà máy?", rows, asOf, {}).homeOverview).toBeFalsy();
+  expect(naturalTarget("Luật nào về xây nhà máy?", rows, asOf, {}).subjectOverview).toBeFalsy();
   const db = mongoose.connection.db!;
   const fragments = [["1"], ["48", "3"], ["48", "1", "b"], ["94", "1"], ["94", "2"], ["48", "2", "a"]];
   await db.collection<typeof law & { _id: string; article: string; text: string }>("legal_seed_20260723").insertMany(fragments.map(([article, clause, point], i) => ({
     ...law, _id: law.id + ":" + i, article: "Điều " + article, clause, point,
-    issuingAuthority: "Bộ Xây dựng", jurisdiction: "ministry", text: "hoạt động xây dựng", vector: Buffer.alloc(384),
+    issuingAuthority: "Bộ Xây dựng", jurisdiction: "ministry", text: ["Phạm vi điều chỉnh", "Khởi công xây dựng nhà ở riêng lẻ", "Điều kiện xây dựng nhà ở riêng lẻ", "Hiệu lực thi hành", "Hiệu lực thi hành riêng", "Thủ tục dành cho công trình cảng biển"][i], vector: Buffer.alloc(384),
   })));
   const hits = await findLegalMatches(q, asOf, { authority: "Quốc hội", jurisdiction: "central" });
   expect(hits).toHaveLength(5);
@@ -212,10 +212,17 @@ it.each([
 ])("only selects the applicable labour code for %s", (q, articles) => {
   const row = { id: "1", title: "Bộ luật Lao động", symbol: "45/2019/QH14", effectiveDate: "2021-01-01",
     status: "effective", field: "", jurisdiction: "central", issuingAuthority: "Quốc hội" };
-  const other = { ...row, id: "2", symbol: "10/2012/QH13" };
-  expect(naturalTarget(q, [other, row], date, {})).toEqual({ ids: ["1"], articles });
-  expect(naturalTarget(q, [other], date, {}).ids).toEqual([]);
-  expect(naturalTarget(q, [row], new Date("2020-01-01"), {}).ids).toEqual([]);
+  const headings:[string,string,string][]=[
+    [row.id,"Điều 105","Thời giờ làm việc bình thường"],
+    [row.id,"Điều 113","Nghỉ hằng năm"],
+    [row.id,"Điều 114","Ngày nghỉ hằng năm tăng thêm theo thâm niên làm việc"],
+    [row.id,"Điều 115","Nghỉ việc riêng, nghỉ không hưởng lương"],
+  ];
+  const hints=topicHints(q)!;
+  expect(matchTopicHeadings(hints,headings,new Set([row.id]))).toEqual({ids:[row.id],articles,listArticle:true});
+  expect(matchTopicHeadings(hints,headings,new Set(["2"]))).toBeUndefined();
+  const newEdition=headings.map(([_,article,label])=>["revision","Mục "+article,label] as const);
+  expect(matchTopicHeadings(hints,newEdition,new Set(["revision"]))?.articles).toEqual(articles.map(article=>"Mục "+article));
 });
 
 it.each([
@@ -226,7 +233,7 @@ it.each([
   "quy định về giờ làm thêm ban đêm",
   "người lao động gia công theo đơn đặt hàng làm việc tối đa bao nhiêu giờ",
 ])("keeps specific contexts out of the ordinary schedule shortcut for %s", query=>{
-  expect(codeTopic(query)).toBeUndefined();
+  expect(topicHints(query)).toBeUndefined();
 });
 
 it("does not substitute sector allowances for general annual leave when the code is absent", async () => {

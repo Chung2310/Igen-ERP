@@ -244,6 +244,8 @@ function facts(value: string) {
     return " ";
   };
   const body = plainText(value)
+    // PDF extraction often separates the superscript from the area unit.
+    .replace(/(\d) *m +2(?![\p{L}\d]| (?:cm|mm|m|km)\b)/gu,"$1 m²")
     .replace(/\b(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g, (_, y, m, d) => date(y, m, d))
     .replace(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, (_, d, m, y) => date(y, m, d))
     .replace(/\b(\d{1,2}) tháng (\d{1,2}) năm (\d{4})\b/g, (_, d, m, y) => date(y, m, d))

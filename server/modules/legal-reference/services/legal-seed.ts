@@ -1,3 +1,4 @@
+import { snapshotReviews, reviewById, type SnapshotReview } from "./legal-snapshot-reviews";
 import { publishedEntries, publishedMatches } from "./legal-approved";
 import { verifiedAuthority } from "./legal-authority";
 import { eligible, naturalRelevance } from "./legal-natural";
@@ -138,47 +139,43 @@ async function* streamRows(page: number, selection: Awaited<ReturnType<typeof re
   }
 }
 
-// Reviewed against 18/VBHN-VPQH (Feb 2026) and 221/2026/VBHN-LQ-VPQH,
-// pp. 41, 44–45. The shard hash binds the review to this exact snapshot.
-// https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/221-vbhn-vpqh.signed.pdf
-const labourReview = {
-  id: "139264", symbol: "45/2019/QH14", page: 109, line: 245,
-  sha256: "f0568a45563c8d179f0daa7bd5ec7b360c5926d7953921933ece36e31e223e23",
-  articles: ["Điều 105", "Điều 113", "Điều 114", "Điều 115"],
-};
-
 export function reviewedArticles(row: Row) {
-  if (row.id !== labourReview.id || row.symbol !== labourReview.symbol || row.status !== "partially_effective"
-      || row.effectiveDate !== "2021-01-01" || row.expiryDate || row.issuingAuthority !== "Quốc hội") return [];
+  const review=reviewById.get(row.id);
+  if (!review || row.symbol !== review.symbol || row.status !== "partially_effective"
+      || row.effectiveDate !== review.effectiveDate || row.expiryDate || row.issuingAuthority !== review.issuingAuthority) return [];
   const { id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, expiryDate, status, sourceUrl } = row;
-  return labourReview.articles.flatMap(article => {
+  return review.articles.flatMap(article => {
     const chunks = row.chunks.filter(chunk => chunk.article === article);
     if (!chunks.length) return [];
     // Keep the clause introducing a list together with all its lettered points.
     const text = chunks.map(c => (c.point ? c.point + ") " : c.clause ? c.clause + ". " : "") + c.text).join("\n");
     return [{ _id: id + ":" + article, id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, expiryDate,
-      status, jurisdiction: "central", sourceUrl, article, chapter: chunks[0].chapter, text,
+      status, jurisdiction: review.jurisdiction, sourceUrl, article, chapter: chunks[0].chapter, text,
       vector: Buffer.from(Float32Array.from(embedLegalText(text)).buffer) }];
   });
 }
 
-async function readReviewed() {
-  const { page, line, id, sha256 } = labourReview;
-  const selection = { ids: new Map([[page * 1000 + line, id]]), manifest: { ["rag/" + page + ".jsonl.gz"]: { sha256 } } };
+async function readReviewed({page,line,id,sha256}: SnapshotReview) {
+  const selection = { ids: new Map([[page * 1000 + line, id]]), manifest: { ["rag/" + String(page).padStart(3,"0") + ".jsonl.gz"]: { sha256 } } };
   let result: Part[] = [];
   // Exhaust the stream before publishing anything so the checksum has passed.
   for await (const row of streamRows(page, selection, slices, "partially_effective")) result = reviewedArticles(row);
   return result;
 }
 
-let reviewed: Promise<Part[]> | undefined;
-export function loadReviewed() {
-  return reviewed ??= readReviewed().catch(() => {
-    // Missing or damaged upload must not take the rest of the catalog offline.
-    console.warn("[LegalSeed] Cannot verify reviewed articles from shard 109");
-    setTimeout(() => { reviewed = undefined; }, 30000).unref();
+const reviewed=new Map<string,Promise<Part[]>>();
+export function loadReviewed(id:string) {
+  const review=reviewById.get(id);
+  if(!review) return Promise.resolve<Part[]>([]);
+  const cached=reviewed.get(id);
+  if(cached) return cached;
+  const task=readReviewed(review).catch(()=>{
+    console.warn("[LegalSeed] Cannot verify reviewed articles from shard",review.page);
+    setTimeout(()=>reviewed.delete(id),30000).unref();
     return [];
   });
+  reviewed.set(id,task);
+  return task;
 }
 
 const batchSize = 50;
@@ -253,7 +250,7 @@ export async function startSeed(manual = false) {
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
 
-export type LegalTarget = { reviewedOverview?: boolean; checkSources?: boolean; listArticle?: boolean; ambiguous?: boolean; homeOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
+export type LegalTarget = { reviewedOverview?: boolean; checkSources?: boolean; listArticle?: boolean; ambiguous?: boolean; subjectOverview?: boolean; ids?: string[]; articles?: string[]; terms?: string[]; anchor?: string; phrase?: string };
 
 import { chunkBoosts, vectorBoosts, vectorCandidates } from "./legal-semantic";
 
@@ -313,8 +310,8 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     }, { promoteBuffers: true, maxTimeMS: 1500 }).toArray().catch(() => []);
     rows.push(...added.filter(row => row._id.startsWith(row.id + ":")));
   }
-  if (target.ids?.includes(labourReview.id) && (target.articles?.length || target.reviewedOverview) && day <= new Date().toISOString().slice(0, 10)) {
-    const supplement = await loadReviewed();
+  if (target.ids?.some(id=>reviewById.has(id)) && (target.articles?.length || target.reviewedOverview) && day <= new Date().toISOString().slice(0, 10)) {
+    const supplement = (await Promise.all(target.ids.filter(id=>reviewById.has(id)).map(loadReviewed))).flat();
     for (const part of supplement) {
       if (part.effectiveDate > day || !part.article || (target.articles && !target.articles.includes(part.article))) continue;
       if (filters.jurisdiction && filters.jurisdiction !== part.jurisdiction) continue;
@@ -391,17 +388,21 @@ async function buildCatalog() {
       issueDate: row.issueDate?.toISOString().slice(0, 10), field: row.field || "", effectiveDate: row.effectiveDate?.toISOString().slice(0, 10) || "",
       sourceUrl: row.sourceUrl || "", status: row.status, jurisdiction: row.jurisdiction });
   }
-  const supplement = job && !blocked.has(labourReview.id) ? await loadReviewed() : [];
-  if (supplement.length) {
-    const { id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction } = supplement[0];
-    published.unshift({ id, symbol, title, issuingAuthority, field, issueDate, effectiveDate, sourceUrl, status, jurisdiction });
+  const supplement = job ? (await Promise.all(snapshotReviews.filter(r=>!blocked.has(r.id)).map(r=>loadReviewed(r.id)))).flat() : [];
+  const unique=new Map(supplement.map(row=>[row.id,row]));
+  for(const {id,symbol,title,issuingAuthority,field,issueDate,effectiveDate,sourceUrl,status,jurisdiction} of unique.values()) {
+    published.unshift({id,symbol,title,issuingAuthority,field,issueDate,effectiveDate,sourceUrl,status,jurisdiction});
   }
   const reviewed = job ? await publishedEntries() : [];
   const approved = new Set(reviewed.map(row => row.id));
   const rows = mergeCatalog(seed, published.concat(reviewed), blocked);
   const versions = new Map(updates.filter(r => r.sourceDocumentId && r.companyCode === "@APIBOX:" + r.sourceDocumentId && r.currentVersionId)
     .map(r => [r.sourceDocumentId!, String(r.currentVersionId)]));
-  return { rows, versions, approved, health: { approvedDocuments: approved.size, documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
+  // Supplemental texts have no headings in the original index. Cache only
+  // search hints; publication and permissions are checked again at retrieval.
+  const reviewedHeadings: [string,string,string][] = supplement.flatMap(row=>
+    row.article && !versions.has(row.id) ? [[row.id,row.article,row.text.slice(0,160)]] : []);
+  return { rows, versions, approved, reviewedHeadings, health: { approvedDocuments: approved.size, documents: rows.length, seedDocuments: job?.documents ?? 0, seedChunks: job?.chunks ?? 0 } };
 }
 
 let cache: ReturnType<typeof buildCatalog> | undefined;

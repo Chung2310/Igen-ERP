@@ -428,3 +428,18 @@ it("does not repeat the topic picker when the selected subject has no evidence",
   expect(data.customerAnswer).toContain("hợp đồng lao động");
   expect(data.customerAnswer).not.toMatch(/mới nhất|tìm hiểu kỹ hơn/);
 });
+
+it("answers a broad activity without requiring the customer to supply a personal case",async()=>{
+  const activity="các quy định về việc xây nhà";
+  const house={...temp,title:"Văn bản mẫu",text:"Kiểm tra hồ sơ trước khi xây nhà"};
+  lookup.mockResolvedValue([house]);
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Hồ sơ",search:"hồ sơ xây nhà",alternative:"xin phép xây dựng"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Kiểm tra hồ sơ trước khi xây nhà [1]."})
+    .mockResolvedValueOnce(qualityReview(true,true,[]));
+  const result=await answer(activity);
+  expect(result.customerAnswer).toContain("Kiểm tra hồ sơ");
+  expect(result.customerAnswer).not.toContain("Bạn đang gặp tình huống gì");
+  expect(JSON.parse(String(model.mock.calls[0][0].messages[1].content)).activity).toBe("xay nha");
+  expect(lookup.mock.calls[0][0]).toBe("hồ sơ xây nhà");
+});

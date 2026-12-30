@@ -128,3 +128,10 @@ it("grounds planning in the accessible subjects of partially reviewed documents"
   expect(lookup).toHaveBeenCalledTimes(1);
   expect(JSON.parse(String(model.mock.calls[0][0].messages[1].content)).reviewedSubjects).toEqual(["Nội dung đã kiểm tra"]);
 });
+
+it.each(["các quy định về việc xây nhà","Những quy định khi mở quán cà phê","các quy định pháp luật về cho thuê căn hộ","quy định về việc đăng ký hộ kinh doanh"])("recognizes a broad activity without personal facts: %s",q=>{
+  expect(researchRequest(q,asOf)).toMatchObject({mode:"asOf",dates:["2026-10-08"]});
+});
+it.each(["Quy định về việc xây nhà có cần xin phép không?","Điều 30 quy định về việc cho thuê","Các quy định về việc thu phí bao nhiêu?"])("keeps a precise question on its own route: %s",q=>{
+  expect(researchRequest(q,asOf)).toBeUndefined();
+});

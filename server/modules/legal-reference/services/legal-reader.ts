@@ -1,3 +1,4 @@
+import { reviewById } from "./legal-snapshot-reviews";
 import { approvedParts } from "./legal-approved";
 import { createHash } from "node:crypto";
 import { publishedChain } from "./legal-history";
@@ -86,9 +87,9 @@ export async function readPublished(id: string, version?: number) {
     if (version !== undefined && version !== 1) return;
     parts = await approvedParts(id);
     if (!parts.length) return;
-  } else if (id === "139264") {
+  } else if (reviewById.has(id)) {
     if (version !== undefined && version !== 1) return;
-    parts = await loadReviewed();
+    parts = await loadReviewed(id);
   } else {
     if (version !== undefined && version !== 1) return;
     const docs = await db

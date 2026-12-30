@@ -31,7 +31,7 @@ beforeAll(async()=>{
     sourceUrl,partial:true,articles:["Điều 105"],
   });
   await reviewChunks().insertMany(["Điều 105","Điều 106"].map((article,position)=>({
-    _id:id+":"+position,id,position,article,text:"Đoạn kiểm thử "+article+" trong văn bản mẫu, không phải nội dung quy định.",
+    _id:id+":"+position,id,position,article,text:"Thời giờ làm việc bình thường\nĐoạn kiểm thử "+article+" trong văn bản mẫu, không phải nội dung quy định.",
     vector:Buffer.alloc(384),
   })));
   invalidateCatalog();
