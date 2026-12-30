@@ -55,9 +55,11 @@ beforeAll(async () => {
   await mongoose.connect(server.getUri());
   const db = mongoose.connection.db!;
   await db
-    .collection<{ _id: string; status: string; documents: number }>(
-      "legal_seed_jobs",
-    )
+    .collection<{
+      _id: string;
+      status: string;
+      documents: number;
+    }>("legal_seed_jobs")
     .insertOne({ _id: "seed-20260723", status: "completed", documents: 53204 });
   await db
     .collection("legal_seed_20260723")
@@ -193,6 +195,35 @@ it.runIf(process.env.LEGAL_ORIGINAL_ZIP)(
   },
   600000,
 );
+const reply = (record: typeof doc, id: string, code: string) =>
+  new Response(
+    JSON.stringify({
+      success: true,
+      data: {
+        id,
+        lang: "vi",
+        status: "Publish",
+        docNum: record.symbol,
+        agencyName: record.issuingAuthority,
+        issueDate: record.issueDate,
+        effFrom: record.effectiveDate,
+        docGroup: "VBQPPL",
+        effStatus: {
+          name: code === "CHL" ? "Còn hiệu lực" : "Hết hiệu lực toàn bộ",
+          code,
+        },
+        documentIssues: [{ agencyName: record.issuingAuthority }],
+        documentMajors: [{ name: record.field }],
+        hasContent: true,
+        documentContent: {
+          id,
+          content:
+            "<p>Điều 1. Nội dung kiểm thử số 1</p><p>Điều 2. Nội dung kiểm thử số 2</p>",
+        },
+      },
+    }),
+  );
+
 it("stops on rate limits, resumes, and checks live effect again before publication", async () => {
   const record = {
     ...doc,
@@ -226,35 +257,9 @@ it("stops on rate limits, resumes, and checks live effect again before publicati
   const read = vi
     .fn()
     .mockResolvedValueOnce(new Response("wait", { status: 429 }));
-  const reply = (code: string) =>
-    new Response(
-      JSON.stringify({
-        success: true,
-        data: {
-          id: "983",
-          lang: "vi",
-          status: "Publish",
-          docNum: record.symbol,
-          agencyName: record.issuingAuthority,
-          issueDate: record.issueDate,
-          effFrom: record.effectiveDate,
-          docGroup: "VBQPPL",
-          effStatus: {
-            name: code === "CHL" ? "Còn hiệu lực" : "Hết hiệu lực toàn bộ",
-            code,
-          },
-          documentIssues: [{ agencyName: record.issuingAuthority }],
-          documentMajors: [{ name: record.field }],
-          hasContent: true,
-          documentContent: {
-            id: "983",
-            content:
-              "<p>Điều 1. Nội dung kiểm thử số 1</p><p>Điều 2. Nội dung kiểm thử số 2</p>",
-          },
-        },
-      }),
-    );
-  read.mockResolvedValueOnce(reply("CHL")).mockResolvedValueOnce(reply("HHL"));
+  read
+    .mockResolvedValueOnce(reply(record, "983", "CHL"))
+    .mockResolvedValueOnce(reply(record, "983", "HHL"));
   vi.stubGlobal("fetch", read);
   try {
     const batch = await queueBulk(input, "one");
@@ -284,6 +289,100 @@ it("stops on rate limits, resumes, and checks live effect again before publicati
     expect((await reviewDetail(record.id)).group).toBe("check");
     expect(await approvedParts(record.id)).toEqual([]);
     expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 60000);
+
+it("continues past 200, respects rate limits and resumes publication without duplicating decisions", async () => {
+  const records = reviewRecords();
+  await records.updateMany(
+    { status: "review" },
+    { $set: { group: "blocked" } },
+  );
+  const record = {
+    ...doc,
+    id: "legacy:2197",
+    symbol: "99984/2020/QH14",
+    textHash: "d".repeat(64),
+  };
+  const bytes = gzipSync(JSON.stringify(record) + "\n");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  await uploadSupplement(hash, 0, 1, bytes);
+  await queueSupplement([hash]);
+  await runSupplement();
+  await records.updateOne({ _id: record.id }, { $set: { group: "check" } });
+  const row = (await records.findOne({ _id: record.id }))!;
+  await records.insertMany(
+    Array.from({ length: 200 }, (_, i) => ({
+      ...row,
+      _id: "legacy:100000000" + i,
+      identity: "prior" + i,
+      sourceCheck: {
+        at: new Date(),
+        batch: "prior",
+        outcome: "source" as const,
+        reason: "prior",
+      },
+    })),
+  );
+  const input = { mode: "continuous", confirmed: true, autoPublish: true };
+  await expect(
+    queueBulk({ ...input, autoPublish: false }, "one"),
+  ).rejects.toThrow();
+  const parent = await queueBulk(input, "one");
+  await queueBulk({ mode: "pause", parent, confirmed: true }, "one");
+  expect((await bulkStatus()).recent[0].status).toBe("paused");
+  await queueBulk({ mode: "resume", parent }, "one");
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(reply(record, "18194", "CHL"))
+    .mockResolvedValueOnce(
+      new Response("", { status: 429, headers: { "retry-after": "180" } }),
+    )
+    .mockResolvedValueOnce(reply(record, "18194", "CHL"));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    await runBulk();
+    const status = (await bulkStatus()).recent[0];
+    expect(status).toMatchObject({
+      status: "running",
+      previous: 200,
+      next: 200,
+      total: 201,
+      retries: 1,
+    });
+    expect(status.retryAt!.getTime()).toBeGreaterThan(Date.now() + 150000);
+    expect((await reviewDetail(record.id)).group).toBe("ready");
+    await runBulk();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const jobs = mongoose.connection.db!.collection<{
+      _id: string;
+      until: Date;
+    }>("legal_review_batches");
+    await jobs.updateOne({ _id: parent }, { $set: { until: new Date(0) } });
+    await Promise.all([runBulk(), runBulk()]);
+    const result = await bulkStatus();
+    expect(result.recent[0]).toMatchObject({
+      status: "done",
+      published: 1,
+      next: 201,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0][0]).toContain("/doc/18194");
+    expect(await approvedParts(record.id)).toHaveLength(2);
+    const batch = (await records.findOne({ _id: record.id }))!.batch;
+    expect(result.available).toContainEqual({
+      id: batch,
+      mode: "withdraw",
+      count: 1,
+    });
+    await queueBulk(
+      { mode: "withdraw", parent: batch, count: 1, ...confirm },
+      "one",
+    );
+    await runBulk();
+    expect(await approvedParts(record.id)).toEqual([]);
   } finally {
     vi.unstubAllGlobals();
   }

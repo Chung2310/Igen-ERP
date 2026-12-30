@@ -270,10 +270,10 @@ it("researches a yearly overview with original filters, two dates and reviewed s
   const phrase="đăng ký tạm trú";
   lookup.mockResolvedValue([temp]);
   model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Tạm trú",search:phrase,alternative:"cư trú"}]})})
-    .mockResolvedValueOnce({text:'{"missing":[]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0,1],"missing":[]}'})
     .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
     .mockResolvedValueOnce(review(["supported"]));
-  const result=await answer("Luật cư trú mới nhất 2026");
+  const result=await answer("Luật cư trú có gì mới 2026");
   expect(lookup.mock.calls.map(args=>args.slice(0,3))).toEqual([asOf,"2025-12-31"].map(day=>[phrase,new Date(day),filters]));
   expect(result.answer).toContain("Đăng ký tạm trú [1]");
   expect(result.answer).toContain("31/12/2025");
@@ -285,7 +285,7 @@ it("researches a yearly overview with original filters, two dates and reviewed s
 it("retains candidate documents without an unverified draft if generation times out",async()=>{
   lookup.mockResolvedValue([temp]);
   model.mockResolvedValueOnce({text:'{"topics":[{"label":"Cư trú","search":"đăng ký tạm trú","alternative":"đăng ký cư trú"}]}'})
-    .mockResolvedValueOnce({text:'{"missing":[]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
     .mockRejectedValueOnce(new DOMException("time","TimeoutError"));
   const result=await answer("Tổng hợp luật cư trú năm 2026");
   expect(result.answer).toContain("Chưa xác minh");
@@ -296,7 +296,7 @@ it("offers dated excerpts but not an unverified draft for an overview",async()=>
   const text = "Nội dung thử nghiệm về việc đăng ký tạm trú trong phạm vi văn bản mẫu.";
   lookup.mockResolvedValue([{...temp,text}]);
   model.mockResolvedValueOnce({text:'{"topics":[{"label":"Cư trú","search":"đăng ký tạm trú","alternative":"đăng ký cư trú"}]}'})
-    .mockResolvedValueOnce({text:'{"missing":[]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
     .mockResolvedValue({text:"Nhận định không có căn cứ [99]."});
   const result=await answer("Tổng hợp luật cư trú năm 2026");
   expect(result.answer).toContain(text);

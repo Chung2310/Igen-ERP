@@ -511,6 +511,10 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       (sources.some(s=>s.status === "partially_effective") ? "\nCó văn bản hết hiệu lực một phần. Chỉ các điều đã được rà soát được dùng để đối chiếu." : "") +
       (sources.length && overviewData.missing.length ? "\nChưa đủ nguồn cho " + overviewData.missing.map(([label,day])=>label+" ("+formatAssistantTemporalValue(day)+")").join(", ")+ "." : "") : "";
     if (!sources.length) response.locals.legalOutcome = "empty";
+    if (plan && !sources.length && overviewData?.foundCandidates) {
+      return response.json({query,asOf:asOf.toISOString(),sources:[],
+        answer:"Mình đã tìm thấy văn bản nhưng chưa xác minh được đoạn nào trả lời trực tiếp câu hỏi này." + scopeNote});
+    }
     if (plan && !sources.length) {
       const { rows } = await sharedCatalog();
       if (!rows.length) return response.json({query, asOf: asOf.toISOString(), sources: [],
@@ -588,6 +592,17 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         sources.every(row => row.sourceUrl === sources[0].sourceUrl && row.article === sources[0].article);
       // Keep excerpts from different application dates separate. Never
       // present the rejected draft as an interpretation of these fragments.
+      if (named && plan?.dates.length === 1 && plan.intents.includes("cập nhật") && overviewData?.primaryUrls.size === 1) {
+        const primary = sources.filter(row => overviewData.primaryUrls.has(row.sourceUrl));
+        if (primary.length) {
+          const law = primary[0];
+          const title = law.title.includes(law.symbol) ? law.title : law.title + " (" + law.symbol + ")";
+          const lead = title + " " + law.citation + "\nChưa đủ căn cứ để xác nhận toàn bộ sửa đổi đến ngày tra cứu.";
+          const quotes = articleExcerpts(primary, "", lead + "\nDưới đây là trích đoạn từ các điều đã rà soát." + scopeNote);
+          if (quotes?.sources.includes(law)) return sendExcerpts(quotes);
+          return sendExcerpts({sources:[law],answer:lead + scopeNote});
+        }
+      }
       const excerpts = plan
         ? plan.dates.length === 1 && articleExcerpts(sources, "", "Chưa xác minh được bản tổng hợp. Bạn có thể đối chiếu các đoạn gốc dưới đây. Có thể còn điều kiện hoặc ngoại lệ khác." + scopeNote)
         : focused && articleExcerpts(sources, query);

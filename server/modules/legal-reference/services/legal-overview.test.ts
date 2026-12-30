@@ -19,7 +19,8 @@ const topics = [
 beforeEach(()=>vi.clearAllMocks());
 describe("legal overview",()=>{
   it("routes latest, year-specific and comparative requests without hijacking references",()=>{
-    expect(researchRequest(query,asOf)).toEqual(request);
+    expect(researchRequest(query,asOf)).toEqual({dates:["2026-10-08"],mode:"asOf",intents:["tổng hợp","cập nhật"]});
+    expect(researchRequest("Luật lao động có gì mới 2026",asOf)).toEqual(request);
     expect(researchRequest("Luật lao động ban hành năm 2026",asOf)).toMatchObject({mode:"issued"});
     expect(researchRequest("Luật lao động có hiệu lực năm 2026",asOf)).toMatchObject({mode:"effective"});
     expect(researchRequest("So sánh quy định năm 2023 và 2025",asOf)).toMatchObject({dates:["2025-12-31","2023-12-31"]});
@@ -30,7 +31,7 @@ describe("legal overview",()=>{
   });
 
   it("bounds concurrency, checks coverage, merges repeated versions and exposes missing dates", async()=>{
-    model.mockResolvedValueOnce({text:JSON.stringify({topics})}).mockResolvedValueOnce({text:'{"missing":[0,0,90]}'});
+    model.mockResolvedValueOnce({text:JSON.stringify({topics})}).mockResolvedValueOnce({text:'{"keep":[0,1,2],"missing":[0,0,90]}'});
     let active=0,peak=0;
     const look=vi.fn(async (term:string,day:string)=>{
       peak=Math.max(peak,++active);
@@ -44,7 +45,7 @@ describe("legal overview",()=>{
     expect(peak).toBe(3);
     expect(look).toHaveBeenCalledTimes(6);
     expect(result.evidence[0].researchDates).toEqual(request.dates);
-    expect(result.missing).toEqual([["Hợp đồng","2025-12-31"]]);
+    expect(result.missing).toEqual([["Tiền lương","2026-10-08"],["Hợp đồng","2025-12-31"]]);
     expect(progress.mock.calls.flat()).toEqual(["planning","searching","assessing","supplementing"]);
   });
 
@@ -60,7 +61,41 @@ describe("legal overview",()=>{
     const result=await research(query,request,async()=>[{...sample,title:"Luật Xây dựng",text:"lao động"}],vi.fn());
     expect(result.evidence).toHaveLength(0);
     expect(result.missing).toHaveLength(4);
-    expect(model).toHaveBeenCalledTimes(1);
+    expect(model).toHaveBeenCalledTimes(3);
+  });
+
+  it("filters budget, restructuring and overseas employment from a general labor code lookup",async()=>{
+    model.mockResolvedValueOnce({text:JSON.stringify({topics,intents:["so sánh"]})}).mockResolvedValueOnce({text:'{"keep":[3,4,8,9],"missing":[]}'});
+    const rows = ["Quy định Hệ thống Mục lục ngân sách nhà nước","Chế độ đối với cán bộ và người lao động trong sắp xếp tổ chức","Luật Người lao động Việt Nam đi làm việc ở nước ngoài theo hợp đồng","Bộ Luật lao động số 45/2019/QH14","Nghị định hướng dẫn Bộ luật Lao động"].map(title=>({...sample,title,sourceUrl:title,field:"Lao động"}));
+    const result=await research(query,{mode:"asOf",dates:["2026-12-30"],intents:["tổng hợp","cập nhật"]},async()=>rows,vi.fn());
+    expect(result.evidence.map(r=>r.title)).toEqual(rows.slice(3).map(r=>r.title));
+    expect(result.intents).not.toContain("so sánh");
+  });
+
+  it.each([
+    ["Luật đất đai mới nhất 2026","Quyền sử dụng đất","Đăng ký biến động"],
+    ["Tổng hợp thuế doanh nghiệp 2026","Chi phí được trừ","Chứng từ thanh toán"],
+    ["Mở cửa hàng cần gì?","Giấy phép","Đăng ký kinh doanh"],
+  ])("ranks individual passages and reviews supplementary hits for %s",async(question,label,alternative)=>{
+    model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label,search:label,alternative}]})})
+      .mockResolvedValueOnce({text:'{"keep":[1,1,999,"0"],"missing":[0]}'})
+      .mockResolvedValueOnce({text:'{"keep":[2,0],"missing":[]}'});
+    const lookup=vi.fn(async (phrase:string)=>[0,1].map(i=>({...sample,title:"Văn bản mẫu",text:phrase+i})));
+    const result=await research(question,{...request,dates:["2026-10-08"]},lookup,vi.fn());
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(result.evidence.map(r=>r.text)).toEqual([alternative+"1",label+"1"]);
+    expect(result.missing).toEqual([]);
+    const input=JSON.parse(model.mock.calls[2][0].messages[1].content as string);
+    expect(input.query).toBe(question);
+    expect(input.groups[0].evidence.map((r:{excerpt:string})=>r.excerpt)).toEqual([label+"1",alternative+"0",alternative+"1"]);
+  });
+
+  it("keeps only the catalogue match when relevance assessment fails",async()=>{
+    model.mockResolvedValueOnce({text:JSON.stringify({topics})}).mockResolvedValueOnce({text:"bad JSON"}).mockResolvedValueOnce({text:"{}"});
+    const result=await research(query,{...request,dates:["2026-10-08"]},async()=>[{...sample,text:"unverified"}],vi.fn(),
+      {name:"catalogue",lookup:async()=>[sample]});
+    expect(result.evidence.map(r=>r.text)).toEqual([sample.text]);
+    expect(result.missing).toHaveLength(2);
   });
 
   it("records only stages on the correct active turn",async()=>{
