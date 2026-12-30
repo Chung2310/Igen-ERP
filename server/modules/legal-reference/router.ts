@@ -1,4 +1,4 @@
-import { activityExceptions, prerequisiteSummary, relatedClauses } from "./services/legal-related-clauses";
+import { activityExceptions, exceptionChecklist, prerequisiteSummary, relatedClauses } from "./services/legal-related-clauses";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
 import { activityQuestion, overviewSubject, research, researchRequest } from "./services/legal-overview";
@@ -691,7 +691,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       const expanded=expandLegal(activity);
       const priority=selected && normalizeLegal(selected).replace(/^truong hop /,"");
       const focus=expanded.replace(named," ").replace(/\s+/g," ").trim();
-      if(!selected && activityQuestion(query)) {
+      if((!selected && activityQuestion(query)) || (selected && /\bmien\b/.test(normalizeLegal(selected)))) {
         exceptionSubject=focus;
         exceptions.push(...activityExceptions(activityPool,focus).slice(0,1));
       }
@@ -963,11 +963,11 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const offTopic = focusedTopic && !focusedTopic.references.some(ref=>used?.some(row=>row.citation===ref.citation));
     if (!result || !used?.length || offTopic) {
       // This source-only summary is independent of every generated draft.
-      if (pairQuestion && pair && plan && !sources.some(s=>s[indexedChange] || s[pairedEvidence])) {
+      if ((pairQuestion || (selected && activityAnswer)) && pair && plan && !sources.some(s=>s[indexedChange] || s[pairedEvidence])) {
         const rule=sources.find(s=>samePassage(s,pair.rule));
         const point=sources.find(s=>samePassage(s,pair.point));
         if (rule && point) {
-          const summary=prerequisiteSummary(rule,point,plan.dates[0],exceptionSubject);
+          const summary=selected ? exceptionChecklist(rule,point,plan.dates[0],exceptionSubject,selected) : prerequisiteSummary(rule,point,plan.dates[0],exceptionSubject);
           if(summary) return sendExcerpts({answer:summary,sources:[rule,point]},summary);
         }
       }

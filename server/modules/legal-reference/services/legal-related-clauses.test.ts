@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {activityExceptions,prerequisiteSummary,relatedClauses} from "./legal-related-clauses";
+import {activityExceptions,exceptionChecklist,prerequisiteSummary,relatedClauses} from "./legal-related-clauses";
 
 it("keeps clause introductions and the referenced point only in the same live edition",()=>{
   const root={referenceId:"one",symbol:"A",versionNumber:2,article:"Điều 77",clause:"8",text:"Thực hiện theo điểm đ khoản 6 Điều này.",sourceUrl:"https://example.org"};
@@ -31,4 +31,17 @@ it("renders just a sourced prerequisite and never decides eligibility",()=>{
   for(const change of [{status:"partially_effective"},{effectiveDate:"2027-01-01"},{text:rule.text+" Thêm điều kiện."},{clause:"9"}]){
     expect(prerequisiteSummary({...rule,...change},point,day,"cua hang nho")).toBeUndefined();
   }
+});
+
+it("preserves all limits and exclusions for a selected exemption, never infers omitted criteria",()=>{
+  const day="2026-01-05";
+  const rule={referenceId:"A",sourceUrl:"https://example.org",symbol:"VB",versionNumber:1,article:"Điều 2",clause:"3",citation:"[3]",status:"effective",effectiveDate:"2026-01-01",researchDates:[day],text:"Trước khi mở cửa, chủ cơ sở phải có giấy chứng nhận trừ các trường hợp sau đây:"};
+  const point={...rule,point:"b",citation:"[2]",text:"Cửa hàng nhỏ có diện tích dưới 100 m 2 có quy mô dưới 10 người và không thuộc một trong các nhóm: bán thực phẩm; kinh doanh hóa chất;"};
+  const render=(text:string,choice="trường hợp miễn giấy chứng nhận")=>exceptionChecklist(rule,{...point,text},day,"cua hang nho",choice);
+  const result=render(point.text);
+  for(const term of ["đồng thời","dưới 100 m²","dưới 10 người","Bán thực phẩm","Kinh doanh hóa chất","[3][2]"]) expect(result).toContain(term);
+  expect(render(point.text,"miễn lệ phí")).toBeUndefined();
+  expect(render(point.text.slice(0,-1))).toBeUndefined();
+  expect(render(point.text.replace("có quy mô","hoặc có quy mô"))).toBeUndefined();
+  expect(render(point.text.replace("100","nhiều"))).toBeUndefined();
 });
