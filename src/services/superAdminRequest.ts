@@ -54,7 +54,7 @@ export async function superAdminRequest(path: string, init: SuperAdminRequestIni
     const correlationId = data.correlationId || data.requestId || data.error?.requestId;
     toast.error(correlationId ? `${message} (Mã đối soát: ${correlationId})` : message);
   }
-  if (!response.ok) throw Object.assign(new Error(data.message || "Yêu cầu thất bại"), { correlationId: data.correlationId, status: response.status, code: data.code });
+  if (!response.ok) throw Object.assign(new Error(data.message || "Yêu cầu thất bại"), { correlationId: data.correlationId || data.requestId || data.error?.requestId || response.headers?.get("x-request-id") || response.headers?.get("cf-ray"), status: response.status, code: data.code });
   const method = String(requestInit.method || "GET").toUpperCase();
   if (method !== "GET" && !suppressSuccessToast) {
     toast.success(successMessage || (typeof data.message === "string" ? data.message : defaultSuccessMessage(method, path)));
