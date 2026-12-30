@@ -83,7 +83,7 @@ function SeparateAiPlans() {
       <header className="sa-ai-page-header">
         <div>
           <h3>Gói AI riêng</h3>
-          <p className="sa-ai-muted">Quản lý lượt AI cấp riêng cho doanh nghiệp hoặc người dùng. Credit đi kèm gói ERP nằm trong mục Cấp gói doanh nghiệp.</p>
+          <p className="sa-ai-muted">Cấp Credit vào ví doanh nghiệp hoặc cấp gói tính theo lượt cho doanh nghiệp và người dùng.</p>
         </div>
         <button type="button" className="sa-ai-button sa-ai-button-primary" disabled={loading} onClick={createPlan}>
           <Plus size={17} aria-hidden="true" />Tạo gói AI

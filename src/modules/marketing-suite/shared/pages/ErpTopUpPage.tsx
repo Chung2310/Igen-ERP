@@ -1,3 +1,4 @@
+import { socketService } from "../../../../services/socketService";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../../../components/common/ConfirmDialog";
 import { ErpRefreshButton } from "../../../../components/common/ErpRefreshButton";
@@ -26,8 +27,9 @@ const presetsForOffer = (offer: TopUpOffer) => {
     : [1, 2, 5, 10].map(mult => offer.minimum * mult);
   return candidates.filter(n => n >= offer.minimum && n <= offer.maximum && n % offer.step === 0);
 };
-const statusLabels = { pending: "Chờ thanh toán", paid: "Đã thanh toán", failed: "Tạo đơn thất bại", cancelled: "Đã hủy" };
+const statusLabels = { granted: "Được cấp bởi Superadmin", pending: "Chờ thanh toán", paid: "Đã thanh toán", failed: "Tạo đơn thất bại", cancelled: "Đã hủy" };
 const statusBadgeClass = {
+  granted: "bg-primary/10 text-primary",
   pending: "bg-surface-container text-on-surface-variant",
   paid: "bg-primary/10 text-primary",
   failed: "bg-error-container text-on-error-container",
@@ -233,6 +235,7 @@ export function ErpTopUpPage({ company }: { company: string }) {
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
   const [preferredMonths, setPreferredMonths] = useState<1 | 12>(1);
+  useEffect(() => socketService.on("ai-subscription:updated", () => setVersion(n => n + 1)), []);
   const params = new URLSearchParams(window.location.search);
   const returned = Number(params.get("topUpOrder"));
   const cancelled = params.get("cancelled") === "1";
@@ -376,7 +379,7 @@ export function ErpTopUpPage({ company }: { company: string }) {
                         {topUpLabels[o.kind]} · {fmt(o.quantity)} {unit(o.kind)}
                       </p>
                       <p className="text-xs text-on-surface-variant">
-                        Đơn {o.orderCode} · {when(o.createdAt)} · {fmt(o.amount)} đ
+                        {o.status === "granted" ? "Mã cấp" : "Đơn"} {o.orderCode} · {when(o.createdAt)}{o.status !== "granted" && " · " + fmt(o.amount) + " đ"}
                       </p>
                       {o.expiresAt && (
                         <p className="text-xs text-on-surface-variant">

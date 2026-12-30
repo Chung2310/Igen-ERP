@@ -1,3 +1,4 @@
+import { useAiBalance } from "../../../../hooks/useAiBalance";
 import { ErpLimitsPanel } from "../../../../components/ErpLimitsPanel";
 import { useEffect, type SVGProps } from "react";
 import { ErpTopUpPage } from "./ErpTopUpPage";
@@ -41,6 +42,8 @@ function CompanyAiSubscription() {
   const { userProfile } = useAuth();
   const [view, setView] = useSubTabRouter(AI_SUBSCRIPTION_SUB_TAB_ROUTES, "credits");
 
+  const balance = useAiBalance(userProfile?.uid, userProfile?.companyCode, 30_000);
+  const plan = balance?.companyPlan;
   const admin = userProfile?.role === "admin";
   const extras = admin && view !== "usage";
   useEffect(() => {
@@ -76,10 +79,21 @@ function CompanyAiSubscription() {
       </ModuleNavigation>
       <div className="min-h-0 flex-1 overflow-y-auto p-1 sm:p-1.5 lg:p-0">
         <div className="ai-subscription-panel ai-subscription-content min-h-full w-full space-y-5 p-4">
+          {balance === null && <p role="alert" className="text-sm text-error">Không thể tải số dư và gói AI của doanh nghiệp.</p>}
+          {plan && (
+            <section aria-label="Gói AI riêng của doanh nghiệp" className="space-y-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 text-sm text-on-surface">
+              <h2 className="wrap-anywhere text-balance text-base font-semibold">Gói AI riêng · {plan.planName}</h2>
+              <p role="status" className="text-pretty font-medium tabular-nums">
+                Còn {plan.remaining.toLocaleString("vi-VN")} trên {plan.aiLimit.toLocaleString("vi-VN")} lượt AI
+                <span className="text-on-surface-variant"> · Hết hạn {new Date(plan.expiresAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</span>
+              </p>
+              <p className="text-pretty text-on-surface-variant">Lượt AI dùng chung cho doanh nghiệp. Trợ lý AI và các tác vụ tính theo Credit dùng số dư riêng.</p>
+            </section>
+          )}
           {admin && <div id="erp_topups" hidden={!extras}>{extras && <ErpTopUpPage company={userProfile.companyName || userProfile.companyCode || "Doanh nghiệp"} />}</div>}
           <div id="ai_subscription_credits" hidden={extras} className="space-y-5">
             {!extras && admin && <ErpLimitsPanel key={userProfile.subscriptionVersion + "/" + userProfile.subscriptionExpiresAt} />}
-            {!admin && <AiCreditPricingPage />}
+            {!admin && <AiCreditPricingPage balance={balance} />}
           </div>
         </div>
       </div>

@@ -17,14 +17,21 @@ subscriptionRouter.get("/credits", async (req: AuthenticatedRequest, res, next) 
   try {
     const companyCode = req.user?.companyCode?.trim().toUpperCase();
     if (!companyCode) return res.status(403).json({ status: "error", message: "Không xác định được doanh nghiệp." });
-    const [balance, extra] = await Promise.all([aiCreditService.balance(companyCode), topUpBalance(companyCode)]);
-    if (!extra.assistant && !extra.credit) return res.json({ status: "success", data: balance });
+    const [balance, extra, period] = await Promise.all([
+      aiCreditService.balance(companyCode), topUpBalance(companyCode), aiSubscriptionService.summary(companyCode),
+    ]);
+    // A plan pays by request. Wallet credits have a separate, model-dependent cost.
+    const now = new Date();
+    const companyPlan = period?.status === "active" && period.startsAt <= now && period.expiresAt > now
+      ? { planName: period.planName, remaining: period.remaining, aiLimit: period.aiLimit, expiresAt: period.expiresAt }
+      : null;
+    if (!extra.assistant && !extra.credit) return res.json({ status: "success", data: { ...balance, companyPlan } });
     const soonest = await ErpTopUp.findOne({ companyCode, kind: { $in: ["assistant", "credit"] },
-      status: "paid", remaining: { $gt: 0 }, expiresAt: { $gt: new Date() } }).sort({ expiresAt: 1 }).select("expiresAt").lean();
+      status: { $in: ["paid", "granted"] }, remaining: { $gt: 0 }, expiresAt: { $gt: new Date() } }).sort({ expiresAt: 1 }).select("expiresAt").lean();
     const nextExpiryAt = soonest?.expiresAt && (!balance.nextExpiryAt || soonest.expiresAt < balance.nextExpiryAt)
       ? soonest.expiresAt : balance.nextExpiryAt;
     return res.json({ status: "success", data: {
-      credits: Math.round((balance.credits + extra.assistant + extra.credit) * 10) / 10, nextExpiryAt,
+      credits: Math.round((balance.credits + extra.assistant + extra.credit) * 10) / 10, nextExpiryAt, companyPlan,
     } });
   } catch (error) { next(error); }
 });

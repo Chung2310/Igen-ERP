@@ -1,3 +1,5 @@
+import { resolveModuleAccess } from "../middleware/require-module";
+import { includesAdvancedFeatures } from "../service/erp-features";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ModuleSettings } from "../modules/student-management/models/module-settings.model";
@@ -81,5 +83,52 @@ test("legacy worker tenants resolve labor business type and preserve selected mo
     assert.deepEqual(updated.enabledModules, ["hr", "student"]);
   } finally {
     (ModuleSettings as any).findOne = originalFindOne;
+  }
+});
+
+function subscribedTenant(): TenantRecord {
+  const seats = { employees: 10, operators: 2, sales: 1, branches: 1 };
+  const term = {
+    planId: "plan", planName: "Cơ bản", assignedBy: "admin", priceVnd: 300000,
+    startsAt: new Date(Date.now() - 86400000), expiresAt: new Date(Date.now() + 86400000),
+    status: "active" as const, modules: ["hr"],
+    contract: {
+      revision: "v1", monitor: [], limits: { ...seats, storage: 5, chat: 100, creative: 30 },
+      pricing: { version: 11 as const, plan: "basic" as const, payment: "month" as const,
+        seats, industry: "none" as const, due: 300000, included: [] },
+    },
+  };
+  return { code: "ACME", name: "Acme", ownerEmail: "owner@example.com", createdAt: new Date(),
+    lifecycleStatus: "active", enabledModules: ["hr"],
+    serviceSubscription: { ...term, next: { ...term, startsAt: term.expiresAt, expiresAt: new Date(Date.now() + 2 * 86400000) } },
+  };
+}
+
+test("Superadmin can enable and disable modules without assigning an industry or changing purchased terms", async () => {
+  const tenant = subscribedTenant();
+  const original = structuredClone(tenant.serviceSubscription);
+  const service = new TenantManagementService(repository([tenant]));
+  const updated = await service.updateModules("ACME", { enabledModules: ["hr", "retail", "retail"] });
+  assert.deepEqual(updated.enabledModules, ["hr", "retail"]);
+  assert.equal(updated.businessType, undefined);
+  assert.equal(resolveModuleAccess({ companyCode: "ACME" }, "retail", updated.enabledModules), true);
+  assert.equal(includesAdvancedFeatures(updated.serviceSubscription), false);
+  assert.deepEqual(updated.serviceSubscription, original);
+  await service.updateModules("ACME", { enabledModules: ["hr"] });
+  const saved = await service.get("ACME");
+  assert.deepEqual(saved.enabledModules, ["hr"]);
+  assert.deepEqual(saved.serviceSubscription, original);
+});
+
+test("rejects inactive terms and invalid selections without enabling default modules", async () => {
+  for (const state of ["cancelled", "expired", "future", "empty", "invalid"] as const) {
+    const tenant = subscribedTenant();
+    if (state === "cancelled") tenant.serviceSubscription!.status = "cancelled";
+    if (state === "expired") tenant.serviceSubscription!.expiresAt = new Date(0);
+    if (state === "future") tenant.serviceSubscription!.startsAt = new Date(Date.now() + 3600000);
+    const service = new TenantManagementService(repository([tenant]));
+    const enabledModules = state === "empty" ? [] : state === "invalid" ? ["unknown"] : ["retail"];
+    await assert.rejects(service.updateModules("ACME", { enabledModules }), /Gói dịch vụ|phân hệ hợp lệ/);
+    assert.deepEqual((await service.get("ACME")).enabledModules, ["hr"]);
   }
 });
