@@ -74,6 +74,36 @@ export const expensiveApiRateLimiter = redisLimiter({
   skip: isStudioVideoReadRequest,
 });
 
+// The widget reads progress every three seconds while a turn runs.
+// Reserve a short, separate window so reads cannot exhaust the AI budget.
+export const assistantProgressRateLimiter = redisLimiter({
+  prefix: "http:assistant-progress",
+  windowMs: 60_000,
+  limit: 180,
+  message: "Bạn đang kiểm tra tiến độ quá thường xuyên. Vui lòng chờ một chút rồi thử lại.",
+});
+
+export const legalQuestionRateLimiter = redisLimiter({
+  prefix: "http:legal-question",
+  windowMs: 15 * 60_000,
+  limit: 240,
+  message: "Đã đạt hạn mức câu hỏi pháp luật. Vui lòng chờ trước khi thử lại.",
+});
+
+export const assistantSessionRateLimiter = redisLimiter({
+  prefix: "http:assistant-session",
+  windowMs: 60_000,
+  limit: 120,
+  message: "Bạn đang tải thông tin trò chuyện quá thường xuyên. Vui lòng chờ một chút rồi thử lại.",
+});
+
+export const meetingSyncRateLimiter = redisLimiter({
+  prefix: "http:meeting-sync",
+  windowMs: 60_000,
+  limit: 180,
+  message: "Đã đạt giới hạn đồng bộ bản ghi. Vui lòng chờ trước khi thử lại.",
+});
+
 /**
  * Backstop theo IP cho các endpoint xác thực (login, register, change-password): chỉ để chặn spray
  * ồ ạt từ MỘT IP. Đặt rộng (mặc định 300/15ph, chỉnh qua DDOS_AUTH_IP_LIMIT) để văn phòng nhiều

@@ -1,5 +1,5 @@
 import type { AssistantSettings, AssistantReply, AssistantWorkflow, AssistantWorkflowUpdate, AssistantFormSubmission, AssistantQuotationAcceptanceLinesInput, AssistantTableAttachment, AssistantTrainingContentForm } from "../shared/assistant-workflow";
-import { assistantSpeechVoiceProfiles, registerDynamicSpeechVoices, type AssistantSpeechVoice, type AssistantSpeechVoiceOption } from "../shared/assistant-speech-voices";
+import { ngocHuyenVoice, assistantSpeechVoiceProfiles, registerDynamicSpeechVoices, type AssistantSpeechVoice, type AssistantSpeechVoiceOption } from "../shared/assistant-speech-voices";
 import type { AssistantSpeechControls } from "../shared/assistant-speech";
 import type { AssistantChatAttachmentReference, AssistantChatMessage, AssistantGeneratedFile } from "../shared/assistant-document";
 import type { AssistantChartHistoryItem, AssistantChartResult, AssistantChartType } from "../shared/assistant-chart";
@@ -33,6 +33,10 @@ async function request<T>(path: string, init: RequestInit = {}, branchId?: strin
   return result.data;
 }
 export const assistantService = {
+  legalProgress: async (requestId: string, signal: AbortSignal, branchId?: string) => {
+    const turn = await request<AssistantReply>("/turns/" + encodeURIComponent(requestId) + "/status", { signal, cache: "no-store" }, branchId);
+    return turn.status === "processing" ? turn.legalStage : undefined;
+  },
   saveStudioGeneratedFile: async (file: Blob, fileName: string) => {
     const form = new FormData();
     form.append("file", file, fileName);
@@ -133,8 +137,9 @@ export const assistantService = {
     if (!response.ok || !result.success) throw new Error(assistantErrorMessage(result.message, "Không thể đọc tệp tài liệu."));
     return result.data as { fileName: string; text: string };
   },
-  transcribeStudioAudio: async (file: File): Promise<AssistantStudioTranscript> => {
+  transcribeStudioAudio: async (file: File, purpose?: "meeting"): Promise<AssistantStudioTranscript> => {
     const form = new FormData();
+    if (purpose) form.append("purpose", purpose);
     form.append("audio", file);
     const token = localStorage.getItem("accessToken");
     const response = await fetch("/api/v1/chatbot/assistant/studio/transcriptions", {
@@ -239,7 +244,9 @@ export const assistantService = {
     }
     return { provider: "openrouter", voices: [...assistantSpeechVoiceProfiles] };
   },
-  speech: async (text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls): Promise<Blob> => {
+  speakReply: (text: string, signal?: AbortSignal): Promise<Blob> =>
+    assistantService.speech(text, signal, ngocHuyenVoice.id, undefined, "vbee"),
+  speech: async (text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls, provider?: "vbee"): Promise<Blob> => {
     const token = localStorage.getItem("accessToken");
     let response: Response;
     try {
@@ -247,7 +254,7 @@ export const assistantService = {
         method: "POST",
         signal,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ text, ...(voice ? { voice } : {}), ...(controls ? { controls } : {}) }),
+        body: JSON.stringify({ text, provider, ...(voice ? { voice } : {}), ...(controls ? { controls } : {}) }),
       });
     } catch (error) {
       if (signal?.aborted) throw error;

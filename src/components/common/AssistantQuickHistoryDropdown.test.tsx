@@ -21,6 +21,8 @@ vi.mock("../../services/assistantSpeechHistory", () => ({
 vi.mock("./AssistantMoveToProjectMenu", () => ({ AssistantMoveToProjectMenu: () => null }));
 
 const baseProps = {
+  sources: { meeting: { current: null }, notebook: { current: null }, tools: { current: null } },
+  onOpenActivity: vi.fn(),
   branchId: "branch-1",
   onOpenConversation: vi.fn(),
   onOpenStudio: vi.fn(),
@@ -41,6 +43,18 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it.each(["meeting", "notebook", "tools"] as const)("opens a recent %s result directly", async category => {
+  const open = vi.fn();
+  const sources = { ...baseProps.sources, [category]: { current: async () => [{
+    id: "item", date: new Date().toISOString(), title: "Kết quả đã lưu", open,
+  }] } };
+  render(<AssistantQuickHistoryDropdown {...baseProps} sources={sources} />);
+  fireEvent.click(screen.getByRole("button", { name: "Xem nhanh lịch sử" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Kết quả đã lưu/ }));
+  await waitFor(() => expect(baseProps.onOpenActivity).toHaveBeenCalledWith(category));
+  expect(open).toHaveBeenCalledOnce();
+});
 
 it.each([false, true])("fetches chart and slide history only when the plan permits it (%s)", async allowed => {
   render(<AssistantQuickHistoryDropdown {...baseProps} canUseVisualTools={allowed} />);

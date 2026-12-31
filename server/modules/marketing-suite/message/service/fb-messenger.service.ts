@@ -1,3 +1,4 @@
+import { pageRequest } from "../../shared/service/facebook-token";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports, @typescript-eslint/no-unused-vars */
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import mongoose from "mongoose";
@@ -562,7 +563,7 @@ export const fbMessengerService = {
       try {
         const { chatOrderFlowRegistry } = await import("./chat-ordering/registry");
         const orderFlow = await chatOrderFlowRegistry.resolveForPage(resolvedPageId);
-        const orderFlowEnabled = orderFlow ? await orderFlow.isEnabled(resolvedPageId) : false;
+        const orderFlowEnabled = orderFlow?.key === "page-intake" || Boolean(await orderFlow?.isEnabled(resolvedPageId));
         const orderFlowActive = orderFlow ? await orderFlow.isActive(resolvedPageId, conversationId) : false;
         const receiptOrder = orderFlowActive ? null : await messengerOrderService.capturePaymentReceipt(
           resolvedPageId,
@@ -814,7 +815,7 @@ export const fbMessengerService = {
     if (beforeSend) await beforeSend();
     const graphStartedAt = Date.now();
     try {
-      const response = await facebookSendRequest(url, {
+      const response = await pageRequest(tokenContext?.source === "personal" ? "" : resolvedPageId, token, facebookSendRequest, beforeSend)(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -946,7 +947,7 @@ export const fbMessengerService = {
     if (!token) throw createFacebookIntegrationNotFoundError();
     const url = `https://graph.facebook.com/v25.0/me/messages?access_token=${token}`;
     if (beforeSend) await beforeSend();
-    const response = await facebookSendRequest(url, {
+    const response = await pageRequest(tokenContext?.source === "personal" ? "" : resolvedPageId, token, facebookSendRequest, beforeSend)(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1075,7 +1076,7 @@ export const fbMessengerService = {
     if (!token) throw createFacebookIntegrationNotFoundError();
     const url = `https://graph.facebook.com/v25.0/me/messages?access_token=${token}`;
     if (beforeSend) await beforeSend();
-    const response = await facebookSendRequest(url, {
+    const response = await pageRequest(tokenContext?.source === "personal" ? "" : resolvedPageId, token, facebookSendRequest, beforeSend)(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1153,7 +1154,7 @@ export const fbMessengerService = {
 
     try {
       const timeout = AbortSignal.timeout(FACEBOOK_SENDER_ACTION_TIMEOUT_MS);
-      const response = await fetch(url, {
+      const response = await pageRequest(resolvedPageId, token)(url, {
         method: "POST",
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { "Content-Type": "application/json" },

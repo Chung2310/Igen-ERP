@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import {
   changeCandidates,
   directoryTarget,
+  directoryPacing,
   directoryChanges,
   directoryStatus,
   startDirectory,
@@ -74,11 +75,14 @@ it("indexes published shared versions, follows changes and respects pending stat
   expect(await directoryTarget(q, "2026-12-29", {})).toMatchObject({ ids: [targetId], articles: ["Điều 1"] });
   expect(await directoryTarget(q, "2022-12-29", {})).toBeUndefined();
   expect(await directoryTarget(q, "2026-12-29", { jurisdiction: "local" })).toBeUndefined();
+  expect(await directoryChanges(targetId)).toMatchObject([{id:"200",action:"amends"}]);
+  expect(await directoryChanges(targetId,"")).toEqual([]);
   expect(await directoryChanges(targetId, "Điều 1")).toMatchObject([{ id: "200", action: "amends", targetClause: "2" }]);
   await mongoose.connection
     .db!.collection<{ _id: string; pending: boolean }>("legal_daily_queue")
     .insertOne({ _id: "200", pending: true });
   expect(await directoryChanges(targetId, "Điều 1")).toEqual([]);
+  expect(await directoryChanges(targetId)).toEqual([]);
   await pauseDirectory();
   expect((await directoryStatus())?.status).toBe("completed");
 });
@@ -145,4 +149,11 @@ it("prefers a directly relevant national source for an unscoped question", () =>
   const local = { ...row, score: 1.2, symbol: "01/2026/QĐ-UBND" };
   expect(rankNatural("đăng ký khai sinh", ["dang", "ky", "khai", "sinh"], [local, row], true)[0]).toBe(row);
   expect(rankNatural("đăng ký khai sinh", ["dang", "ky", "khai", "sinh"], [local, row], false)[0]).toBe(local);
+});
+
+it("reduces directory reads during import and lets interactive requests run after a slow batch", () => {
+  expect(directoryPacing(false, 1)).toEqual({parallel: 2, waitMs: 100});
+  expect(directoryPacing(true, 1)).toEqual({parallel: 1, waitMs: 500});
+  expect(directoryPacing(true, 800).waitMs).toBe(800);
+  expect(directoryPacing(false, 5000).waitMs).toBe(2000);
 });

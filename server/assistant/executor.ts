@@ -1753,6 +1753,7 @@ export async function callOperation(req: AuthenticatedRequest, op: AssistantOper
     if (target && typeof input[target.key] === "string" && input[target.key]) headers["x-branch-id"] = String(input[target.key]);
   }
   if (typeof req.headers["x-device-id"] === "string") headers["x-device-id"] = req.headers["x-device-id"];
+  if (op.id === "legal.document.answer" && requestId) headers["x-legal-request-id"] = requestId;
   for (const key of op.contextHeaders || []) {
     if (key !== "idempotency-key") throw new AssistantError("Workflow yêu cầu một tiêu đề ngữ cảnh chưa được hỗ trợ.");
     if (!requestId || !/^[A-Za-z0-9._:-]{1,200}$/.test(requestId)) throw new AssistantError("Thiếu mã yêu cầu hợp lệ để bảo vệ thao tác trùng.");
@@ -2241,7 +2242,7 @@ export async function callOperation(req: AuthenticatedRequest, op: AssistantOper
   }
   let response: globalThis.Response;
   try {
-    response = await fetch(url, { method: op.method, headers, redirect: "error", signal: AbortSignal.timeout(45_000), ...(op.method === "GET" || (op.method === "DELETE" && !op.fields.some(f => f.source === "body")) ? {} : { body: JSON.stringify(body) }) });
+    response = await fetch(url, { method: op.method, headers, redirect: "error", signal: AbortSignal.timeout(op.id === "legal.document.answer" ? 120_000 : 45_000), ...(op.method === "GET" || (op.method === "DELETE" && !op.fields.some(f => f.source === "body")) ? {} : { body: JSON.stringify(body) }) });
   } catch {
     if (op.method !== "GET" && !op.readOnly) throw new UncertainExecutionError("Chưa xác định được thao tác đã hoàn tất hay chưa. Hãy kiểm tra dữ liệu trước khi tạo yêu cầu mới; hệ thống sẽ không tự chạy lại.");
     throw new AssistantError("Không thể kết nối API nghiệp vụ. Vui lòng thử lại.", 503);

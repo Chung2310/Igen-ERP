@@ -9,6 +9,10 @@ export async function saveGeneratedBlobToDrive(blob: Blob, fileName: string, sou
 
 export async function downloadGeneratedBlob(blob: Blob, fileName: string, sourceModule: string): Promise<void> {
   await saveGeneratedBlobToDrive(blob, fileName, sourceModule);
+  downloadSavedBlob(blob, fileName);
+}
+
+export function downloadSavedBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

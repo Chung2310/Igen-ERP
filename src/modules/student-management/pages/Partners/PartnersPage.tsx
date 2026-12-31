@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Handshake, Wallet, CheckCircle, AlertCircle, Edit, Trash2, Eye, Landmark, Download, Upload } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useIsMobile } from '../../../../hooks/useMediaQuery';
-import { apiFetch } from '../../lib/api';
+import { useContext } from "react";
+import { PartnerScope, usePartnerLabels } from "./partnerScope";
 import { toast } from '../../../../pages/Toast';
 import {
   ErpPageHeader, ErpPrimaryButton, ErpSearchBar, ErpFilterTab, ErpFilterRail,
@@ -18,7 +19,7 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Partner } from '../../types';
 import * as XLSX from 'xlsx';
 import { downloadGeneratedWorkbook } from '../../../../services/generatedFileExport';
-import { useEntityLabel } from '../../hooks/useEntityLabel';
+
 import { getWorkerOperationalCopy } from '../../config/workerRecruitmentCopy';
 import { getPartnerActionVisibility } from './partnerAccess';
 import { useBranch } from '../../../../context/BranchContext';
@@ -30,7 +31,8 @@ interface PartnersPageProps {
 }
 
 export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPageProps) {
-  const entityLabel = useEntityLabel();
+  const { request: apiFetch, legal } = useContext(PartnerScope);
+  const entityLabel = usePartnerLabels();
   const operationalCopy = getWorkerOperationalCopy(entityLabel.preset);
   const actions = getPartnerActionVisibility(canManagePartners);
   const { activeBranchId } = useBranch();
@@ -166,7 +168,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Partners');
     try {
-      await downloadGeneratedWorkbook(wb, `danh_sach_doi_tac_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.xlsx`, "Đối tác học viên");
+      await downloadGeneratedWorkbook(wb, `danh_sach_doi_tac_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.xlsx`, legal ? "Đối tác pháp luật" : "Đối tác học viên");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Không lưu được file vào iGen Drive.");
     }
@@ -200,7 +202,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
   return (
     <div className="space-y-6 text-left">
       <ErpPageHeader
-        title="Quản lý Đối tác & Cộng tác viên"
+        title={legal ? "Đối tác pháp luật" : "Quản lý Đối tác & Cộng tác viên"}
         action={
           <div className="flex flex-wrap items-center gap-2">
             {actions.configureCommission && (
@@ -422,6 +424,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
                     <button
                       onClick={() => setDeletingPartner(partner)}
                       className="flex items-center justify-center p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-all border border-transparent hover:border-rose-100 cursor-pointer"
+                      aria-label="Xóa đối tác"
                       title="Xóa đối tác"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -501,6 +504,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
                         <button
                           onClick={() => setSelectedPartnerId(partner._id)}
                           className="p-1.5 rounded-lg text-slate-500 hover:text-[#00ADFC] hover:bg-[#E8F7FF] transition-all cursor-pointer"
+                          aria-label="Xem chi tiết & Lịch sử giới thiệu"
                           title="Xem chi tiết & Lịch sử giới thiệu"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -509,6 +513,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
                           <button
                             onClick={() => { setEditingPartner(partner); setShowAddModal(true); }}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-all cursor-pointer"
+                            aria-label="Chỉnh sửa thông tin đối tác"
                             title="Chỉnh sửa thông tin đối tác"
                           >
                             <Edit className="w-3.5 h-3.5" />
@@ -518,6 +523,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
                           <button
                             onClick={() => setPayingPartner(partner)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition-all cursor-pointer"
+                            aria-label="Chi trả tiền hoa hồng"
                             title="Chi trả tiền hoa hồng"
                           >
                             <Landmark className="w-3.5 h-3.5" />
@@ -527,6 +533,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
                           <button
                             onClick={() => setDeletingPartner(partner)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-all cursor-pointer"
+                            aria-label="Xóa đối tác"
                             title="Xóa đối tác"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -568,6 +575,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
           onClose={() => setSelectedPartnerId(null)}
           partnerId={selectedPartnerId}
           onMutation={fetchPartners}
+          canManage={canManagePartners}
           entityPreset={entityLabel.preset}
         />
       )}

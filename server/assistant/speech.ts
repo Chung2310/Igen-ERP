@@ -4,6 +4,7 @@ import {
   assistantSpeechVoiceProfiles,
   assistantSpeechVoices,
   defaultAssistantSpeechVoice,
+  ngocHuyenVoice,
   getAssistantSpeechVoiceProfile,
   getPortraitIndexForGender,
   isAssistantSpeechVoice,
@@ -25,7 +26,7 @@ const MAX_AUDIO_BYTES = 20_000_000;
 const VOICE_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const LEGACY_TO_VBEE_VOICE_MAP: Record<string, string> = {
-  sarah: "hn_female_ngochuyen_full_48k-fhg",
+  sarah: ngocHuyenVoice.id,
   george: "hn_male_manhdung_news_48k-fhg",
   adam: "sg_male_trungkien_vdts_48k-fhg",
   alice: "sg_female_lantrinh_vdts_48k-fhg",
@@ -302,16 +303,20 @@ async function synthesizeWithOpenRouter(
   throw new AssistantError("OpenRouter không tạo được giọng nói. Hãy thử lại sau.", 503);
 }
 
-export async function synthesizeVietnameseSpeech(text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls): Promise<Buffer> {
+export async function synthesizeVietnameseSpeech(text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls, provider?: "vbee"): Promise<Buffer> {
   const rawInput = text.trim();
   if (!rawInput) throw new AssistantError("Không có nội dung để đọc thành tiếng.");
-  const selectedVoice = voice || process.env.OPENROUTER_TTS_VOICE?.trim() || defaultAssistantSpeechVoice;
+  const selectedVoice = voice || (provider === "vbee" ? ngocHuyenVoice.id : process.env.OPENROUTER_TTS_VOICE?.trim() || defaultAssistantSpeechVoice);
   if (!isAssistantSpeechVoice(selectedVoice)) throw new AssistantError("Giọng đọc đã chọn không hợp lệ.");
 
   const vbeeAppId = process.env.VBEE_APP_ID?.trim();
   const vbeeToken = process.env.VBEE_API_TOKEN?.trim();
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
 
+  if (provider === "vbee") {
+    if (!vbeeAppId || !vbeeToken) throw new AssistantError("Chưa cấu hình dịch vụ giọng đọc Vbee.", 503);
+    return synthesizeWithVbee(rawInput, selectedVoice, vbeeAppId, vbeeToken, signal, controls);
+  }
   if (vbeeAppId && vbeeToken) {
     try {
       return await synthesizeWithVbee(rawInput, selectedVoice, vbeeAppId, vbeeToken, signal, controls);

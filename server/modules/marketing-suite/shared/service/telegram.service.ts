@@ -2386,13 +2386,13 @@ export const telegramService = {
           `🚀 <b>Đang gửi bài Facebook...</b>\nTiêu đề: <b>${truncateTelegramText(card.title || "Không có tiêu đề", 80)}</b>\nCard ID: <code>${card._id}</code>`
         );
 
-        await requireFacebookPage(card.companyCode, integration.username, integration.accessToken);
+        const verifiedToken = await requireFacebookPage(card.companyCode, integration.username, integration.accessToken);
         const result = await facebookPostService.publishToPage(
           card.bodyText || "",
           card.imageUrl || "",
           card.videoUrl || "",
           integration.username,
-          integration.accessToken,
+          verifiedToken,
           String(card._id),
           "immediate",
           undefined,

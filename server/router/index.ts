@@ -1,3 +1,4 @@
+import { legalPartnerRouter } from "../modules/legal-partner/router";
 import { erpLimitsRouter } from "./erp-limits.router";
 import quotationRouter from "../modules/quotation/router";
 import { healthcareRouter } from "../modules/healthcare/router";
@@ -30,7 +31,8 @@ import { notificationRouter } from "./notification.router";
 import { kanbanRouter } from "./kanban.router";
 import { requireAuth } from "../middleware/auth";
 import { requireModule } from "../middleware/require-module";
-import { expensiveApiRateLimiter, publicApiRateLimiter } from "../middleware/rate-limit";
+import { assistantProgressRateLimiter, assistantSessionRateLimiter, legalQuestionRateLimiter, expensiveApiRateLimiter, meetingSyncRateLimiter, publicApiRateLimiter } from "../middleware/rate-limit";
+import { chatbotRateClass } from "../middleware/rate-limit-assistant";
 import { superAdminRouter } from "./super-admin.router";
 import { faceManagementRouter } from "./face-management.router";
 import { payrollRouter } from "./payroll.router";
@@ -72,6 +74,7 @@ apiRouter.use("/quotation", requireAuth as any, requireModule("quotation"), quot
 apiRouter.use("/gym", requireAuth as any, requireModule("gym"), gymRouter);
 apiRouter.use("/healthcare", requireAuth as any, requireModule("healthcare"), healthcareRouter);
 apiRouter.use("/architect-assistant", requireAuth as any, requireModule("architect-assistant"), architectAssistantRouter);
+apiRouter.use("/legal-partners", legalPartnerRouter);
 apiRouter.use("/legal-reference", requireAuth as any, requireModule("legal-reference"), legalReferenceRouter);
 
 // Webhooks
@@ -150,7 +153,11 @@ apiRouter.use("/kanban", requireAuth as any, requireModule("hr"), kanbanRouter);
 apiRouter.use("/chat", requireAuth as any, requireModule("chat"), chatRouter);
 
 // Trợ lý ảo AI — chatbot ngữ cảnh dữ liệu doanh nghiệp
-apiRouter.use("/chatbot", expensiveApiRateLimiter, requireAuth as any, requireModule("chat"), chatbotRouter);
+const chatbotLimiters = { legal: legalQuestionRateLimiter, session: assistantSessionRateLimiter, progress: assistantProgressRateLimiter, meeting: meetingSyncRateLimiter, expensive: expensiveApiRateLimiter };
+apiRouter.use("/chatbot", (req, res, next) => {
+  const limiter = chatbotLimiters[chatbotRateClass(req)];
+  return limiter(req, res, next);
+}, requireAuth as any, requireModule("chat"), chatbotRouter);
 
 // Module Quản lý Học viên
 apiRouter.use("/", studentManagementRouter);

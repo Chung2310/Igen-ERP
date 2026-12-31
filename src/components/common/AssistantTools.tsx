@@ -1,8 +1,10 @@
-﻿import { useState } from "react";
+import { createPortal } from "react-dom";
+import { HistoryEmpty, HistoryRow, useSessionHistory, type RecentRef, type HistoryPanel } from "./AssistantHistoryList";
+import { useImperativeHandle, useState } from "react";
 import { cn } from "../../modules/student-management/lib/utils";
 import "./AssistantRainbowBorder.css";
 import { AssistantToolArtwork } from "./AssistantToolArtwork";
-import { AssistantExcelExplainer } from "./AssistantExcelExplainer";
+import { AssistantExcelExplainer, type ExcelHistoryEntry } from "./AssistantExcelExplainer";
 
 function SearchIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>;
@@ -43,7 +45,9 @@ export const assistantTools: AssistantTool[] = [
 const categories = ["Tất cả", "Kinh doanh", "Marketing", "Tài chính", "Nhân sự", "Văn phòng", "Chiến lược", "CNTT", "Y tế", "Giáo dục", "Hành chính công"];
 const focusClass = "focus-visible:outline-none focus-visible:border-primary";
 
-export function AssistantTools({ branchId = "" }: { branchId?: string }) {
+export function AssistantTools({ branchId = "", storageScope, historyPanel, recent }: { recent?: RecentRef; branchId?: string; storageScope?: string; historyPanel?: HistoryPanel }) {
+  const [history, setHistory] = useSessionHistory<ExcelHistoryEntry>(storageScope, "tools");
+  const [opened, setOpened] = useState<ExcelHistoryEntry>();
   const [category, setCategory] = useState("Tất cả");
   const [tab, setTab] = useState<"all" | "favorites">("all");
   const [query, setQuery] = useState("");
@@ -57,9 +61,26 @@ export function AssistantTools({ branchId = "" }: { branchId?: string }) {
   );
   const groupedTools = categories.slice(1).map(name => ({ name, tools: visibleTools.filter(tool => tool.category === name) })).filter(group => group.tools.length);
 
-  if (selectedId === "explain-excel") return <AssistantExcelExplainer branchId={branchId} onBack={() => setSelectedId(null)} />;
+  function selectExplanation(entry: ExcelHistoryEntry) {
+    setOpened(entry);
+    setSelectedId("explain-excel");
+  }
+  useImperativeHandle(recent, () => async () => history.map(entry => ({
+    id: entry.id, title: entry.formula, date: entry.date, open: () => selectExplanation(entry),
+  })));
+  const panel = historyPanel && createPortal(history.length ? <ul aria-label="Lịch sử công cụ" className="divide-y divide-outline-variant">
+    {history.map(entry => <HistoryRow key={entry.id} title={entry.formula} date={entry.date}
+      detail="Giải thích công thức Excel" onOpen={() => {
+        selectExplanation(entry);
+        historyPanel.open();
+      }} />)}
+  </ul> : <HistoryEmpty />, historyPanel.target);
+  if (selectedId === "explain-excel") return <>{panel}<AssistantExcelExplainer key={opened?.id ?? "new"} branchId={branchId}
+    initial={opened} onSave={entry => setHistory(items => [entry, ...items.filter(item => item.id !== entry.id)].slice(0, 30))}
+    onBack={() => { setOpened(undefined); setSelectedId(null); }} /></>;
 
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-container-lowest text-on-surface">
+    {panel}
     <header className="flex flex-col gap-4 border-b border-outline-variant px-4 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between lg:px-8">
       <div>
         <h3 className="text-balance text-lg font-semibold">Công cụ</h3>

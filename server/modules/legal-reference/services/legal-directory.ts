@@ -1,3 +1,5 @@
+import { reviewById } from "./legal-snapshot-reviews";
+import { approvedParts } from "./legal-approved";
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -49,6 +51,20 @@ const jobs = () => mongoose.connection.db!.collection<State>("legal_directory_jo
 const key = { _id: "shared-v1" };
 const titleKey = (title: string) => normalizeLegal(title).replace(/ (?:so )?\d+ \d{4} qh\d+$/, "");
 const active = (catalog: Catalog, id: string) => catalog.versions.get(id) ?? "seed-20260723";
+const symbolsByCatalog = new WeakMap<Catalog["rows"], Map<string, string[]>>();
+function linkedBySymbol(rows: Catalog["rows"]) {
+  let map = symbolsByCatalog.get(rows);
+  if (!map) {
+    map = new Map<string, string[]>();
+    for (const row of rows) {
+      const group = map.get(row.symbol) ?? [];
+      group.push(row.id);
+      map.set(row.symbol, group);
+    }
+    symbolsByCatalog.set(rows, map);
+  }
+  return map;
+}
 const lookup = new WeakMap<Catalog["rows"], Map<string, Row>>();
 function byId(rows: Catalog["rows"]) {
   let map = lookup.get(rows);
@@ -144,7 +160,7 @@ export async function buildEntry(row: Row, parts: Part[], catalog: Catalog) {
     headings.push({ article: p.article, title });
   }
   const ids = new Set(((await researchIndex()).links[row.id] ?? []).map(([id]) => id));
-  if (catalog.versions.has(row.id)) {
+  if (catalog.versions.has(row.id) || catalog.approved?.has(row.id)) {
     const citations = new Set(
       (
         row.title +
@@ -155,7 +171,8 @@ export async function buildEntry(row: Row, parts: Part[], catalog: Catalog) {
           .join(" ")
       ).match(/\b\d+\/\d{4}\/[\p{L}0-9-]+/gu) ?? [],
     );
-    for (const other of catalog.rows) if (citations.has(other.symbol)) ids.add(other.id);
+    const symbols = linkedBySymbol(catalog.rows);
+    for (const symbol of citations) for (const id of symbols.get(symbol) ?? []) ids.add(id);
   }
   ids.delete(row.id);
   const docs = byId(catalog.rows);
@@ -182,7 +199,8 @@ async function loadParts(row: Row, catalog: Catalog): Promise<Part[]> {
   const version = catalog.versions.get(id);
   const projection = { _id: 0, article: 1, clause: 1, point: 1, text: 1 };
   if (!version) {
-    if (id === "139264") return loadReviewed();
+    if (/^(legacy|partial):/.test(id)) return approvedParts(id);
+    if (reviewById.has(id)) return loadReviewed(id);
     const parts = await mongoose.connection
       .db!.collection<Part & { id: string; _id: string; status: string }>("legal_seed_20260723")
       .find(
@@ -234,6 +252,14 @@ async function indexRow(row: Row, catalog: Catalog) {
   return entry;
 }
 
+export async function updatePublishedIndex(id: string) {
+  const catalog = await sharedCatalog();
+  const row = byId(catalog.rows).get(id);
+  if (!row) return index().deleteOne({ _id: id });
+  await ensureIndexes();
+  return indexRow(row, catalog);
+}
+
 export async function updateDailyIndex(ids: string[]) {
   if (!ids.length) return;
   const catalog = await sharedCatalog();
@@ -259,6 +285,13 @@ export async function pauseDirectory() {
   );
 }
 
+export function directoryPacing(importing: boolean, elapsedMs: number) {
+  return {
+    parallel: importing ? 1 : 2,
+    waitMs: Math.min(2000, Math.max(importing ? 500 : 100, elapsedMs)),
+  };
+}
+
 async function runBuild(state: State) {
   const lock = { ...key, owner: state.owner };
   try {
@@ -267,8 +300,17 @@ async function runBuild(state: State) {
     const work = catalog.rows
       .filter((r) => r.id > state.after)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    for (let at = 0; at < work.length; at += 8) {
-      const batch = work.slice(at, at + 8);
+    let importing = false;
+    for (let at = 0; at < work.length;) {
+      // Read the import state periodically, not once per document. Bound
+      // concurrent reads and give interactive requests time between batches.
+      if (at % 16 === 0) {
+        importing = !!await mongoose.connection.db!.collection<{_id:string;status:string}>("legal_review_jobs")
+          .findOne({_id:"supplement",status:"running"}, {projection:{_id:1}});
+      }
+      const started = Date.now();
+      const batch = work.slice(at, at + directoryPacing(importing, 0).parallel);
+      at += batch.length;
       const results = await Promise.all(batch.map((row) => indexRow(row, catalog)));
       const saved = await jobs().updateOne(lock, {
         $set: { after: batch[batch.length - 1].id, updated: new Date(), until: new Date(Date.now() + 180000) },
@@ -281,7 +323,7 @@ async function runBuild(state: State) {
         },
       });
       if (!saved.matchedCount) return;
-      await delay(100);
+      await delay(directoryPacing(importing, Date.now() - started).waitMs);
     }
     await jobs().updateOne(lock, {
       $set: { status: "completed", updated: new Date() },
@@ -326,14 +368,14 @@ export async function startDirectory(manual = false) {
   return true;
 }
 
-export async function directoryChanges(id: string, article: string) {
-  if (!id || id.length > 64 || !/^Điều \d{1,5}[a-zđ]?$/iu.test(article)) return [];
+export async function directoryChanges(id: string, article?: string) {
+  if (!id || id.length > 64 || article !== undefined && !/^Điều \d{1,5}[a-zđ]?$/iu.test(article)) return [];
   const catalog = await sharedCatalog();
   const docs = byId(catalog.rows);
   if (!docs.has(id)) return [];
   const entries = await index()
     .find(
-      { changes: { $elemMatch: { targetId: id, targetArticle: article } } },
+      { changes: { $elemMatch: { targetId: id, ...(article !== undefined && {targetArticle:article}) } } },
       { projection: { changes: 1, version: 1 }, maxTimeMS: 800 },
     )
     .limit(80)
@@ -345,7 +387,7 @@ export async function directoryChanges(id: string, article: string) {
       const doc = docs.get(e._id);
       if (!doc || hidden.has(doc.id) || e.version !== active(catalog, doc.id)) return [];
       return e.changes
-        .filter((c) => c.targetId === id && c.targetArticle === article)
+        .filter((c) => c.targetId === id && (article === undefined || c.targetArticle === article))
         .map(({ action, article, clause, point, targetClause, targetPoint }) => ({
           id: doc.id,
           symbol: doc.symbol,

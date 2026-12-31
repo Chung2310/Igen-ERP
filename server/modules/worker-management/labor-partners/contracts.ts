@@ -9,6 +9,7 @@ export type RoundingMode = "floor" | "nearest" | "ceil";
 export type PolicyStatus = "draft" | "active" | "retired";
 export type ReferralStatus = "pending" | "active" | "ended" | "rejected";
 export type SettlementStatus = "draft" | "calculated" | "approved" | "partially_paid" | "paid" | "void";
+export const approvedSettlementStatuses = ["approved", "partially_paid", "paid"] as const;
 
 export class LaborPartnerError extends Error {
   constructor(

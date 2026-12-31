@@ -171,7 +171,9 @@ export const companyTelegramOrderService = {
 
   async notifyMessengerOrder(orderId: string): Promise<TelegramOrderNotificationResult> {
     const order = await MessengerOrderModel.findOne({ orderId });
-    if (!order || order.status !== "synced") return { status: "not_ready" };
+    if (!order || order.isSimulation || !["confirmed", "synced"].includes(order.status)) return { status: "not_ready" };
+    if (order.checkoutFlow === "cake_deposit"
+      && order.depositStatus !== (order.depositRequired ? "verified" : "not_required")) return { status: "not_ready" };
     if (order.telegramNotifiedAt) return { status: "already_sent" };
     const items = order.items.map((item) => {
       const price = item.lineTotal !== undefined ? ` - ${item.lineTotal.toLocaleString("vi-VN")} d` : "";

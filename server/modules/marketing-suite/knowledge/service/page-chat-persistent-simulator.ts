@@ -35,7 +35,7 @@ export async function runPersistentPageChatTurn(input: {
   if (activeConfiguration?.flowKey !== "bakery-default") {
     throw Object.assign(new Error("Chế độ lưu đơn thật hiện được bật cho flow tiệm bánh. Hãy chọn flow tiệm bánh đang hoạt động trên Page."), { statusCode: 409 });
   }
-  const flow = await chatOrderFlowRegistry.resolveForCompanyPage(companyCode, pageId);
+  const flow = await chatOrderFlowRegistry.checkoutForPage(companyCode, pageId);
   if (!flow || flow.key !== "bakery-default" || !await flow.isEnabled(pageId)) {
     throw Object.assign(new Error("Flow đặt bánh chưa sẵn sàng. Kiểm tra tài liệu giá và kết nối Page."), { statusCode: 409 });
   }

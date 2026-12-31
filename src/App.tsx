@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { Suspense, lazy } from "react";
 import Header from "./pages/Header";
+import { MeetingBar, MeetingProvider } from "./components/common/MeetingSession";
 import { ToastContainer } from "./pages/Toast";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ChatUnreadProvider, useChatUnread } from "./context/ChatUnreadContext";
@@ -46,6 +47,14 @@ const PublicDailySlotsApproval = lazy(() => import("./modules/marketing-suite/ca
 const PublicMonthlyApproval = lazy(() => import("./modules/marketing-suite/campaign/pages/PublicMonthlyApproval"));
 const RetailPosEntry = lazy(() => import("./modules/retail/pages/RetailPosEntry"));
 const ChatbotWidget = lazy(() => import("./components/common/ChatbotWidget").then(module => ({ default: module.ChatbotWidget })));
+
+function MeetingWorkspace() {
+  const { userProfile } = useAuth();
+  const account = userProfile?.companyCode && userProfile.uid ? `${userProfile.companyCode}:${userProfile.uid}` : undefined;
+  return <MeetingProvider key={account} account={account}>
+    <AppContent />
+  </MeetingProvider>;
+}
 
 function AppContent() {
   const { user, userProfile, loading, logout, hasPermission, initializationError, retryInitialization } = useAuth();
@@ -356,6 +365,7 @@ function AppContent() {
           }}
         />
 
+        <MeetingBar />
         <main
           className={`min-w-0 flex-1 bg-surface ${
             resolvedActiveTab === "TRỢ LÝ AI"
@@ -506,7 +516,7 @@ export default function App() {
         <ChatUnreadProvider>
           <BranchProvider>
             <UploadManagerProvider>
-              <AppContent />
+              <MeetingWorkspace />
             </UploadManagerProvider>
           </BranchProvider>
           <ToastContainer />

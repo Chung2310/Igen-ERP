@@ -45,3 +45,10 @@ test("emits an error toast with the correlation id", async () => {
 
   expect(events).toEqual([{ type: "error", message: "Không thể cập nhật (Mã đối soát: req-1)", duration: 5000 }]);
 });
+
+test("retains a gateway trace even when the response is HTML", async () => {
+  localStorage.setItem("igen_super_admin_device_id_v1", "550e8400-e29b-41d4-a716-446655440000");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>error</html>", { status: 520, headers: {"cf-ray":"trace-520"} })));
+  await expect(superAdminRequest("/api/v1/super-admin/legal-library/supplement", { suppressErrorToast:true }))
+    .rejects.toMatchObject({status:520,correlationId:"trace-520"});
+});

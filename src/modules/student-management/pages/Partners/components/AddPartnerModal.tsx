@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { toast } from '../../../../../pages/Toast';
 import { useAuth } from '../../../../../context/AuthContext';
 import { useAdminCenters } from '../../../hooks/useAdminCenters';
-import { apiFetch } from '../../../lib/api';
+import { useContext } from "react";
+import { PartnerScope } from "../partnerScope";
 import { ErpModal, ErpField, ErpInput } from '../../../components/Erp/ErpUI';
 import { PartnerFormDropdown } from './PartnerFormDropdown';
 import { formatVND } from '../../../lib/utils';
@@ -27,6 +28,8 @@ interface AddPartnerModalProps {
 }
 
 export function AddPartnerModal({ isOpen, onClose, onSuccess, partner, defaultCenterId, zIndex }: AddPartnerModalProps) {
+  const { request: apiFetch, legal } = useContext(PartnerScope);
+  const fieldModule = legal ? "legal-partners" : "partners";
   const { userProfile: user } = useAuth();
   const branchContext = useBranchOptional();
   const activeBranchId = branchContext?.activeBranchId;
@@ -37,14 +40,14 @@ export function AddPartnerModal({ isOpen, onClose, onSuccess, partner, defaultCe
     archiveField: archiveStdField,
     restoreField: restoreStdField,
     deleteField: deleteStdField
-  } = useStandardFields("partners");
+  } = useStandardFields(fieldModule);
 
   const manageable = canManageCustomFields(user?.permissions);
   const [stdEditorOpen, setStdEditorOpen] = useState(false);
   const [editingStdField, setEditingStdField] = useState<FieldDefinition | null>(null);
 
   const openEditStdField = (field: StandardFieldConfig) => {
-    setEditingStdField(getAdaptedFieldDefinition(field, "partners"));
+    setEditingStdField(getAdaptedFieldDefinition(field, fieldModule));
     setStdEditorOpen(true);
   };
 
@@ -178,7 +181,7 @@ export function AddPartnerModal({ isOpen, onClose, onSuccess, partner, defaultCe
     }
 
     if (user?.role === 'superadmin' && !partner && !formData.centerId) {
-      toast.error('Vui lòng chọn trung tâm quản lý cho đối tác này.');
+      toast.error('Vui lòng chọn doanh nghiệp quản lý cho đối tác này.');
       return;
     }
 
@@ -242,13 +245,13 @@ export function AddPartnerModal({ isOpen, onClose, onSuccess, partner, defaultCe
             </div>
 
             {user?.role === 'superadmin' && !partner && (
-              <ErpField label="Trung tâm quản lý *">
+              <ErpField label="Doanh nghiệp quản lý *">
                 <PartnerFormDropdown
-                  label="Trung tâm quản lý"
+                  label="Doanh nghiệp quản lý"
                   value={formData.centerId}
                   onChange={(centerId) => setFormData(prev => ({ ...prev, centerId }))}
                   options={[
-                    { value: '', label: 'Chọn trung tâm quản lý' },
+                    { value: '', label: 'Chọn doanh nghiệp quản lý' },
                     ...centers.map(center => ({ value: center.uid, label: `${center.displayName} (${center.email})` })),
                   ]}
                 />
@@ -372,7 +375,7 @@ export function AddPartnerModal({ isOpen, onClose, onSuccess, partner, defaultCe
 
         {/* Thông tin bổ sung */}
         <CustomFieldsSection
-          moduleKey="partners"
+          moduleKey={fieldModule}
           values={formData.customFields}
           onChange={(customFields) => setFormData((previous) => ({ ...previous, customFields }))}
           mode={partner ? 'edit' : 'create'}
@@ -435,7 +438,7 @@ export function AddPartnerModal({ isOpen, onClose, onSuccess, partner, defaultCe
 
     <CustomFieldEditorModal
       open={stdEditorOpen}
-      moduleKey="partners"
+      moduleKey={fieldModule}
       initialField={editingStdField}
       onClose={() => setStdEditorOpen(false)}
       onSubmit={handleStdFieldSubmit}

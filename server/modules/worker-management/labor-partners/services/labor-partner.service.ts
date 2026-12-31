@@ -4,7 +4,7 @@ import { WorkerReferralModel } from "../models/worker-referral.model";
 import { CommissionPolicyModel } from "../models/commission-policy.model";
 import { LaborPartnerSettlementModel } from "../models/settlement.model";
 import { LaborPartnerPayoutModel } from "../models/payout.model";
-import { LaborPartnerError, normalizeText, requiredObjectId, scopeQuery, type LaborPartnerScope } from "../contracts";
+import { approvedSettlementStatuses, LaborPartnerError, normalizeText, requiredObjectId, scopeQuery, type LaborPartnerScope } from "../contracts";
 import { normalizeWorkerPhone } from "../../services/worker.service";
 
 type PartnerInput = Record<string, unknown>;
@@ -92,11 +92,11 @@ export const LaborPartnerService = {
       (LaborPartnerSettlementModel as any).find({ partnerId, ...scopeQuery(scope) }).sort({ periodStart: -1, createdAt: -1 }).lean(),
       (LaborPartnerPayoutModel as any).find({ partnerId, ...scopeQuery(scope) }).sort({ paidAt: -1, createdAt: -1 }).lean(),
     ]);
-    const nonVoidSettlements = settlements.filter((item: any) => item.status !== "void");
+    const approved = settlements.filter((item: any) => approvedSettlementStatuses.includes(item.status));
     return { partner, referrals, settlements, payouts, totals: {
-      accruedAmount: nonVoidSettlements.reduce((sum: number, item: any) => sum + Number(item.totalAmount || 0), 0),
-      paidAmount: nonVoidSettlements.reduce((sum: number, item: any) => sum + Number(item.paidAmount || 0), 0),
-      balanceAmount: nonVoidSettlements.reduce((sum: number, item: any) => sum + Number(item.balanceAmount || 0), 0),
+      accruedAmount: approved.reduce((sum: number, item: any) => sum + Number(item.totalAmount || 0), 0),
+      paidAmount: approved.reduce((sum: number, item: any) => sum + Number(item.paidAmount || 0), 0),
+      balanceAmount: approved.reduce((sum: number, item: any) => sum + Number(item.balanceAmount || 0), 0),
     } };
   },
   async create(scope: LaborPartnerScope, input: PartnerInput) {

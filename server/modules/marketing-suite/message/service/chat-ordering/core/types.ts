@@ -23,6 +23,7 @@ export interface ChatOrderFlowInput extends ChatOrderScope {
   visualMode?: boolean;
   simulationMode?: boolean;
   intakeProfile?: {
+    legacyPage?: boolean;
     _id: string; version: number; goal: string; completionMessage: string;
     fields: import("../../../../../../../shared/marketing-suite/lead-intake").LeadIntakeField[];
     needGroups?: import("../../../../../../../shared/marketing-suite/lead-intake").LeadNeedGroup[];
@@ -44,6 +45,7 @@ export interface ChatOrderFlowReply {
   isMock: boolean;
   draftId: string;
   revision: number;
+  depositOrderId?: string;
   qrUrl?: string;
   qrImageAltText?: string;
   sampleImageUrl?: string;

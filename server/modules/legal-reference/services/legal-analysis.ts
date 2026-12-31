@@ -3,6 +3,7 @@ import { normalizeLegal } from "./legal-research";
 
 export type LegalAnalysis = {
   query: string;
+  context?: string;
   topics: string[];
   tasks: string[];
 };
@@ -83,7 +84,7 @@ export function guidance(plan?: LegalAnalysis) {
     ...plan.tasks,
     "Với câu hỏi cụ thể, ưu tiên 2 đến 4 câu ngắn. Chỉ nêu các điều kiện và ngoại lệ có thể thay đổi kết quả người dùng hỏi. Bỏ các thủ tục, tình huống phát sinh sau đó nếu không được hỏi. Nếu nguồn đặt nhiều giới hạn đồng thời, ghi rõ từng ngưỡng và đơn vị trong cùng câu có căn cứ. Mỗi nhận định một câu có dẫn nguồn riêng. Không nối nhận định khác sau mã trích dẫn bằng dấu chấm phẩy. Câu hỏi làm rõ đứng cuối, không thêm số liệu hay mã trích dẫn vào câu hỏi.",
     ...(plan.topics.length > 1 ? [
-      "Tóm tắt từng chủ đề trong hai đến ba câu, tổng cộng dưới 220 từ. Với câu hỏi tổng quan, ưu tiên điều kiện chính và điểm sửa đổi có căn cứ, bỏ chi tiết hồ sơ và thời hạn xử lý nếu không được hỏi. Không viết tiêu đề riêng. Khi nói về điều bị sửa, dẫn cả đoạn xác định số điều và đoạn chứa nội dung sửa đổi.",
+      "Tóm tắt từng ý người dùng hỏi trong hai đến ba câu, tổng cộng dưới 220 từ. Với câu hỏi tổng quan, ưu tiên điều kiện chính và điểm sửa đổi có căn cứ, bỏ chi tiết hồ sơ và thời hạn xử lý nếu không được hỏi. Không viết tiêu đề riêng. Khi nói về điều bị sửa, dẫn cả đoạn xác định số điều và đoạn chứa nội dung sửa đổi.",
     ] : []),
     "Tách lời kể của người hỏi khỏi nội dung pháp luật. Khi có đính chính, dùng thông tin mới cho cùng sự kiện. Không tự thêm dữ kiện. Khi so sánh với ngưỡng luật định, chỉ nhắc ngưỡng trong nguồn và cho biết dữ kiện đáp ứng hay chưa. Không lặp lại con số cá nhân, hãy dùng cụm 'thời gian bạn nêu' khi đối chiếu. Nếu nói về ngoại lệ hoặc dẫn chiếu điều khác thì đặt ở câu riêng kèm đúng nguồn có nội dung đó. Không tách Có hoặc Không thành câu riêng. Nếu chỉ thông báo nguồn chưa đủ dữ liệu, tách riêng lời nhắc này, không ghép với kết luận chưa được chứng minh.",
     "Chỉ dùng căn cứ đúng đối tượng, địa bàn, thời điểm và tình huống. Không suy ra quy tắc toàn quốc từ ví dụ của một địa phương. Nếu các nguồn xung đột chưa giải quyết được, nêu giới hạn.",
@@ -97,9 +98,10 @@ export const reviewInstructions = [
   "Chỉ chấp nhận khi đã trả lời trực tiếp từng ý hoặc chỉ rõ ý thiếu căn cứ. Kiểm tra cả các đoạn không được trích để phát hiện ngoại lệ hay sửa đổi bị bỏ sót. Dữ kiện người hỏi kể chỉ được lấy từ query. Đối chiếu từng dữ kiện với query kể cả phủ định. Chỉ dùng các nguồn được trích trong từng câu để chứng minh quy tắc pháp luật, không dùng số liệu cá nhân làm ngưỡng luật định.",
   "Một tiếng tương đương một giờ, nhưng phải phân biệt số giờ trong ngày với tổng theo tuần. Nếu câu nêu giới hạn của một đoạn trích và có mã nguồn, chỉ đánh giá supported khi chính đoạn đó xác nhận giới hạn được mô tả. Câu khẳng định pháp lý không có mã nguồn phải là unsupported.",
   "Không coi việc chỉ nhắc “có thể có ngoại lệ” là đủ khi nguồn nêu ngoại lệ quyết định kết quả. Chỉ đánh dấu thiếu ngoại lệ khi có điều khoản cụ thể trong evidence làm thay đổi câu trả lời cho tình huống đã hỏi. Đánh giá điều kiện nêu ở các câu liền nhau trong toàn bộ lập luận. Không bắt buộc liệt kê ngoại lệ không liên quan. Kiểm tra đúng đối tượng, địa bàn, mốc áp dụng, điều kiện bắt buộc hay thay thế, biên số lượng, phủ định và ngoại lệ. Không đồng nhất thiếu thông tin với không đủ điều kiện.",
+  "Khi người dùng hỏi chung, đánh dấu scope=false nếu bản nháp lấy quy định của nhóm đặc thù làm câu trả lời hoặc kể các trường hợp nghề nghiệp không liên quan. Với câu hỏi có nêu ngành nghề, chỉ dùng quy định đúng đối tượng.",
   "Từ chối nếu suy diễn từ dữ kiện chưa có, bỏ qua lời đính chính, áp dụng văn bản địa phương sai phạm vi, bỏ qua nguồn mâu thuẫn, hoặc kết luận chắc chắn khi chưa đủ căn cứ.",
   "Ngoài verdicts, thêm trường assessment trong cùng JSON với 5 khóa boolean direct, complete, facts, scope, exceptions lần lượt đánh giá trả lời trực tiếp, đủ các ý, đúng dữ kiện, đúng phạm vi và xét đủ ngoại lệ liên quan. Nếu một tiêu chí không liên quan thì đặt true.",
-  "Thêm trường missingFact kiểu boolean ở cấp ngoài cùng. Đặt true nếu cần hỏi thêm dữ kiện người dùng mới kết luận được. Với tổng quan, yêu cầu nêu điểm chính từng chủ đề và phân biệt các sửa đổi liên quan, không bắt buộc bao quát mọi chi tiết thủ tục. Đánh giá complete theo các ý được hỏi, không theo độ đầy đủ của dữ liệu người dùng. Khi missingFact=true, đặt complete=true nếu đã trả lời có điều kiện cho mọi ý có thể trả lời, nêu giới hạn rõ và kết thúc bằng câu hỏi đúng dữ kiện thiếu. Không đòi câu trả lời chắc chắn khi chưa đủ thông tin.",
+  "Thêm trường missingFact kiểu boolean ở cấp ngoài cùng. Đặt true nếu cần hỏi thêm dữ kiện người dùng mới kết luận được. Với tổng quan, yêu cầu nêu điểm chính có căn cứ cho từng ý khách hỏi, bỏ qua các chủ đề do hệ thống tự mở rộng nếu thiếu căn cứ và phân biệt các sửa đổi liên quan, không bắt buộc bao quát mọi chi tiết thủ tục. Đánh giá complete theo các ý được hỏi, không theo độ đầy đủ của dữ liệu người dùng. Khi missingFact=true, đặt complete=true nếu đã trả lời có điều kiện cho mọi ý có thể trả lời, nêu giới hạn rõ và kết thúc bằng câu hỏi đúng dữ kiện thiếu. Không đòi câu trả lời chắc chắn khi chưa đủ thông tin.",
 ].join(" ");
 
 // Only fixed guidance is allowed in a system prompt. Never echo the model's text.

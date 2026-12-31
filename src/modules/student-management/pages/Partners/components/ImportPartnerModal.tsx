@@ -5,7 +5,8 @@ import {
   CheckCircle2, Loader2, AlertTriangle, Play
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { apiFetch } from '../../../lib/api';
+import { useContext } from "react";
+import { PartnerScope } from "../partnerScope";
 import { toast } from '../../../../../pages/Toast';
 import { useAuth } from '../../../../../context/AuthContext';
 import { authService } from '../../../../../services/authService';
@@ -52,6 +53,7 @@ const formatExcelPhone = (phoneVal: unknown): string => {
 };
 
 export function ImportPartnerModal({ isOpen, onClose, onSuccess }: ImportPartnerModalProps) {
+  const { request: apiFetch } = useContext(PartnerScope);
   const { userProfile: user } = useAuth();
   
   const fileInputRef = useRef<HTMLInputElement>(null);

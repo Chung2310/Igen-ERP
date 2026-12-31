@@ -1,9 +1,11 @@
+import {bulkStatus,previewBatch,queueBulk,startBulk,template} from "../modules/legal-reference/services/legal-bulk";
+import { decideReview, reviewDetail, reviewList, ReviewError } from "../modules/legal-reference/services/legal-review";
 import { getRequestContext } from "../middleware/request-context";
 import { researchIndex } from "../modules/legal-reference/services/legal-research";
 import { startDirectory, pauseDirectory, directoryStatus } from "../modules/legal-reference/services/legal-directory";
 import { legalMetrics } from "../modules/legal-reference/services/legal-metrics";
 import { getVectorStatus } from "../modules/legal-reference/services/legal-semantic";
-import { InvalidSupplement, supplementPlan, uploadSupplement } from "../modules/legal-reference/services/legal-supplement";
+import { InvalidSupplement, queueSupplement, startSupplementWorker, supplementPlan, supplementStatus, uploadSupplement } from "../modules/legal-reference/services/legal-supplement";
 import { pauseSeed, seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
 import { dailyStatus, toggleDaily, runDaily } from "../modules/legal-reference/services/legal-daily";
 import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
@@ -132,6 +134,38 @@ superAdminRouter.get("/legal-library", async (_req, res) => {
     res.json({ monitor: { directory, metrics, vector }, seed: await seedStatus(), daily: await dailyStatus(), audit: await researchIndex().then(i => i.report).catch(() => undefined) });
   } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
 });
+function reviewFailure(res: import("express").Response, error: unknown) {
+  if (error instanceof ReviewError) return res.status(400).json({message:error.message});
+  if ((error as {code?:number})?.code === 11000)
+    return res.status(409).json({message:"Nguồn hoặc văn bản này đã được công bố."});
+  console.error("[LegalReview]", error instanceof Error ? error.name : "Error");
+  return res.status(503).json({message:"Không thể xử lý yêu cầu rà soát. Hãy tải lại danh sách."});
+}
+superAdminRouter.get("/legal-library/bulk",async(req,res)=>{
+ res.setHeader("Cache-Control","no-store");
+ try{return res.json(req.query.batch?await previewBatch(String(req.query.batch)):req.query.template==="1"?await template(String(req.query.after||""),req.query.matched==="1"):await bulkStatus())}
+ catch(error){return reviewFailure(res,error)}
+});
+superAdminRouter.post("/legal-library/bulk",async(req:any,res)=>{
+ try{const id=await queueBulk(req.body,req.user.id);startBulk();return res.status(202).json({id})}
+ catch(error){return reviewFailure(res,error)}
+});
+superAdminRouter.get("/legal-library/review", async (req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  try {
+    return res.json(await reviewList(String(req.query.status || "review"),String(req.query.symbol || ""),String(req.query.after || ""),String(req.query.group || "")));
+  } catch(error){ return reviewFailure(res,error); }
+});
+superAdminRouter.get("/legal-library/review/:id", async (req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  try { return res.json(await reviewDetail(String(req.params.id))); }
+  catch(error){return reviewFailure(res,error);}
+});
+superAdminRouter.post("/legal-library/review/:id", async (req:any,res)=>{
+  try { return res.json(await decideReview(String(req.params.id),req.body,req.user.id)); }
+  catch(error){return reviewFailure(res,error);}
+});
+
 function supplementFailure(req: import("express").Request, error: unknown, message: string) {
   const { requestId } = getRequestContext(req);
   const code = (error as {code?: unknown} | null)?.code;
@@ -147,6 +181,21 @@ superAdminRouter.get("/legal-library/supplement", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     return res.json(await supplementPlan());
   } catch (error) { return res.status(503).json(supplementFailure(req, error, "Không đọc được tiến độ nhập bổ sung.")); }
+});
+superAdminRouter.get("/legal-library/supplement/status", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  try { return res.json({ job: await supplementStatus() }); }
+  catch (error) { return res.status(503).json(supplementFailure(req, error, "Không đọc được tiến độ nhập ngầm.")); }
+});
+superAdminRouter.post("/legal-library/supplement/import", async (req, res) => {
+  try {
+    const job = await queueSupplement(req.body?.hashes);
+    if (job.status === "running") startSupplementWorker();
+    return res.status(202).json({ job });
+  } catch (error) {
+    if (error instanceof InvalidSupplement) return res.status(400).json({ message: error.message });
+    return res.status(503).json(supplementFailure(req, error, "Chưa xác nhận được việc nhập ngầm. Hãy tiếp tục với cùng tệp."));
+  }
 });
 superAdminRouter.put("/legal-library/supplement/:hash/:total/:index", raw({ type: "application/octet-stream", limit: "900kb", inflate: false }), async (req, res) => {
   try {

@@ -1,3 +1,4 @@
+import { pageRequest } from "../../shared/service/facebook-token";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Request, Response } from "express";
@@ -650,7 +651,7 @@ export const fbMessengerController = {
 
       // Query Facebook Graph API
       const url = `https://graph.facebook.com/v25.0/${postId}?fields=message,story,created_time,full_picture&access_token=${token}`;
-      const response = await (globalThis as any).fetch(url);
+      const response = await pageRequest(pageConfig.pageId || "", token)(url);
       
       if (!response.ok) {
         const errText = await response.text();

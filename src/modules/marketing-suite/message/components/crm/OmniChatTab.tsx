@@ -218,7 +218,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
       resizeObserver.disconnect();
       window.removeEventListener("resize", updateIndicator);
     };
-  }, [activeChannel, inboxCustomers]);
+  }, [activeChannel, inboxCustomers, isFbConnected, isZaloConnected, isTiktokConnected]);
 
   // Scroll active tab into view when activeChannel changes
   useEffect(() => {
@@ -789,9 +789,9 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
 
               {([
                 { key: "all", label: "Tất cả", icon: <Sliders className="h-3 w-3 shrink-0" /> },
-                { key: "facebook", label: "Facebook", icon: <SocialPlatformIcon platform="facebook" className="h-3.5 w-3.5" /> },
+                ...(isFbConnected ? [{ key: "facebook" as const, label: "Facebook", icon: <SocialPlatformIcon platform="facebook" className="h-3.5 w-3.5" /> }] : []),
                 ...(isZaloConnected ? [{ key: "zalo" as const, label: "Zalo", icon: <SocialPlatformIcon platform="zalo" className="h-3.5 w-3.5" /> }] : []),
-                { key: "tiktok", label: "TikTok", icon: <SocialPlatformIcon platform="tiktok" className="h-3.5 w-3.5" /> },
+                ...(isTiktokConnected ? [{ key: "tiktok" as const, label: "TikTok", icon: <SocialPlatformIcon platform="tiktok" className="h-3.5 w-3.5" /> }] : []),
               ] as const).map((tab) => {
                 const isTabActive = activeChannel === tab.key;
                 const count = tab.key === "all"
@@ -802,6 +802,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                     key={tab.key}
                     type="button"
                     data-tab-key={tab.key}
+                    aria-pressed={isTabActive}
                     onClick={() => setActiveChannel(tab.key)}
                     className={`relative z-10 shrink-0 flex items-center gap-1.5 py-2 px-2.5 transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                       isTabActive

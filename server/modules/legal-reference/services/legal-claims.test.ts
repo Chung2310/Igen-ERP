@@ -28,6 +28,7 @@ it("checks numbers against their own citations even when the combined evidence h
   expect(await checkLegalAnswer("5.000 đồng [2]. 10.000 đồng [1].", [one, two])).toEqual([]);
   expect(await checkLegalAnswer("5.000 đồng [1]. 10.000 đồng [2].", [one, two])).toEqual([one, two]);
   expect(segmentAnswer("Một. [1] Hai. [2]")).toHaveLength(2);
+  expect(segmentAnswer("Một.[1] Hai.[2][3] ba.[4]")).toEqual(["Một [1].","Hai [2][3].","ba [4]."]);
   expect(segmentAnswer("1. Một [1].\n2. Hai [2].")).toEqual(["Một [1].", "Hai [2]."]);
   expect(
     acceptsReview(JSON.stringify({ verdicts: [{ id: 1, status: "nonclaim" }] }), ["Cần kiểm tra cập nhật năm 2027."]),
@@ -315,4 +316,13 @@ it("never accepts a supported verdict on a legal claim without its own citation"
   const result = await reviewLegalAnswer("Nội dung [1]. Việc này không làm thay đổi trách nhiệm.", [one]);
   expect(result.used).toEqual([]);
   expect(result.retryHint).toContain("Câu 2. Thiếu dẫn nguồn");
+});
+
+it("normalizes PDF spacing for area while rejecting changed quantities and dimensions",async()=>{
+  vi.stubEnv("LEGAL_CLAIM_REVIEW","false");
+  const row={...one,text:"Diện tích dưới 500 m 2 và dưới 07 tầng."};
+  expect(await checkLegalAnswer("Dưới 500 m² và dưới 7 tầng [1].",[row])).toEqual([row]);
+  expect(await checkLegalAnswer("Dưới 501 m² [1].",[row])).toEqual([]);
+  expect(await checkLegalAnswer("Dưới 500 ha [1].",[row])).toEqual([]);
+  expect(await checkLegalAnswer("Dưới 500 m² [1].",[{...one,text:"Chiều dài 500 m 2 cm."}])).toEqual([]);
 });

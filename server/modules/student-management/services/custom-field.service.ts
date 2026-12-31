@@ -1,3 +1,4 @@
+import { LegalPartner } from "../../legal-partner/model";
 ﻿import type { DynamicFieldType, IFieldDefinition, ModuleKey } from "../interfaces/custom-field.interface";
 import { CustomFieldDefinition } from "../models/custom-field-definition.model";
 import { User } from "../models/user.model";
@@ -59,6 +60,7 @@ const defaultDependencies: CustomFieldServiceDependencies = {
     exams: Exam as unknown as EntityModel,
     resources: Resource as unknown as EntityModel,
     partners: Partner as unknown as EntityModel,
+    "legal-partners": LegalPartner as unknown as EntityModel,
   },
 };
 

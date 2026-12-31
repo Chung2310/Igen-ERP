@@ -1,3 +1,5 @@
+import { reviewById } from "./legal-snapshot-reviews";
+import { approvedParts } from "./legal-approved";
 import { createHash } from "node:crypto";
 import { publishedChain } from "./legal-history";
 import mongoose from "mongoose";
@@ -81,9 +83,13 @@ export async function readPublished(id: string, version?: number) {
       .sort({ chunkIndex: 1 })
       .limit(5001)
       .lean();
-  } else if (id === "139264") {
+  } else if (/^(legacy|partial):/.test(id)) {
     if (version !== undefined && version !== 1) return;
-    parts = await loadReviewed();
+    parts = await approvedParts(id);
+    if (!parts.length) return;
+  } else if (reviewById.has(id)) {
+    if (version !== undefined && version !== 1) return;
+    parts = await loadReviewed(id);
   } else {
     if (version !== undefined && version !== 1) return;
     const docs = await db

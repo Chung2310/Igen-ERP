@@ -429,6 +429,7 @@ export interface PartnerPayout {
 }
 
 export interface PartnerReferredStudent {
+  fee?: string;
   _id: string;
   fullName: string;
   phone: string;

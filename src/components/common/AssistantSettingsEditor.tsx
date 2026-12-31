@@ -3,7 +3,6 @@ import { Bot, Settings2, type LucideIcon } from "lucide-react";
 import type { AssistantSettings } from "../../shared/assistant-workflow";
 import { assistantService } from "../../services/assistantService";
 import { cn } from "../../modules/student-management/lib/utils";
-import AssistantSpeechVoicePicker from "./AssistantSpeechVoicePicker";
 import { ASSISTANT_CHAT_MODELS } from "../../shared/assistant-chat-models";
 
 const control = "min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2 text-base text-on-surface focus-visible:border-primary focus-visible:outline-none";
@@ -102,7 +101,7 @@ export function AssistantSettingsEditor({ settings, onSave, canPersonalize = fal
     const controller = new AbortController();
     previewControllerRef.current = controller;
     try {
-      const blob = await assistantService.speech("Xin chào, mình là trợ lý Igen. Rất vui được hỗ trợ bạn.", controller.signal, draft.speechVoice);
+      const blob = await assistantService.speakReply("Xin chào, mình là trợ lý Igen. Rất vui được hỗ trợ bạn.", controller.signal);
       if (controller.signal.aborted || runId !== previewRunRef.current) return;
       const url = URL.createObjectURL(blob);
       previewUrlRef.current = url;
@@ -173,17 +172,8 @@ export function AssistantSettingsEditor({ settings, onSave, canPersonalize = fal
             {canPersonalize && memorySettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
             {responseSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
             <div className="space-y-2 py-4 first:pt-0 last:pb-0">
-              <AssistantSpeechVoicePicker
-                value={draft.speechVoice}
-                describedBy="assistant-speech-voice-help"
-                onChange={voice => {
-                  stopPreview();
-                  setPreviewError("");
-                  setDraft(current => ({ ...current, speechVoice: voice }));
-                }}
-              />
-              <p id="assistant-speech-voice-help" className="text-pretty text-sm leading-6 text-on-surface-variant">Chọn giọng rồi lưu để dùng cho câu trả lời tiếp theo. Nghe thử cũng tạo âm thanh và có tính phí.</p>
-              <button type="button" onClick={() => void togglePreview()} aria-pressed={previewState !== "idle"} className={cn("min-h-11 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low", focusClass)}>{previewState === "idle" ? "Nghe thử giọng" : "Dừng nghe thử"}</button>
+              <p id="assistant-speech-voice-help" className="text-pretty text-sm leading-6 text-on-surface-variant">Trợ lý dùng giọng Ngọc Huyền. Nghe thử cũng tạo âm thanh và có tính phí.</p>
+              <button type="button" aria-describedby="assistant-speech-voice-help" onClick={() => void togglePreview()} aria-pressed={previewState !== "idle"} className={cn("min-h-11 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low", focusClass)}>{previewState === "idle" ? "Nghe thử giọng" : "Dừng nghe thử"}</button>
               {previewState !== "idle" && <p role="status" className="text-pretty text-sm text-on-surface-variant">{previewState === "loading" ? "Đang tạo đoạn nghe thử…" : "Đang phát đoạn nghe thử."}</p>}
               {previewError && <p role="alert" className="text-pretty text-sm text-error">{previewError}</p>}
             </div>

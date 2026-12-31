@@ -1,11 +1,25 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi } from "vitest";
+import { TenantManagementService } from "../super-admin/tenant-management.service";
+
+// This router suite supplies its authenticated admin in serve().
+vi.mock("../middleware/auth", () => ({
+  requireAuth: (req: express.Request & { user?: unknown }, res: express.Response, next: express.NextFunction) =>
+    req.user ? next() : res.sendStatus(401),
+  requirePermission: () => (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+}));
+vi.mock("../middleware/super-admin-auth", () => ({
+  requireRealSuperAdmin: (req: any, res: express.Response, next: express.NextFunction) =>
+    req.user?.role === "superadmin" ? next() : res.sendStatus(403),
+  requirePrivilegedSession: (req: any, res: express.Response, next: express.NextFunction) =>
+    req.user?.sessionId ? next() : res.sendStatus(401),
+}));
 import express from "express";
 import { createTenantRouter } from "./super-admin-tenant.router";
 
 const tenant = { code: "ACME", name: "Acme", ownerEmail: "owner@acme.test", lifecycleStatus: "active" as const, createdAt: new Date() };
 
-async function serve(options: { failModuleUpdate?: boolean; failEmit?: boolean } = {}) {
+async function serve(options: { failModuleUpdate?: boolean; failEmit?: boolean; moduleService?: TenantManagementService } = {}) {
   const calls: any[] = [];
   const cleared: string[] = [];
   const emitted: any[][] = [];
@@ -14,6 +28,7 @@ async function serve(options: { failModuleUpdate?: boolean; failEmit?: boolean }
     create: async (input: any) => ({ ...tenant, ...input, code: input.code.toUpperCase() }),
     update: async () => tenant, transitionLifecycle: async () => ({ ...tenant, lifecycleStatus: "suspended" }),
     updateModules: async (_code: string, update: { enabledModules?: string[]; businessType?: string }) => {
+      if (options.moduleService) return options.moduleService.updateModules(_code, update);
       if (options.failModuleUpdate) throw new Error("module update failed");
       return { ...tenant, ...update };
     },
@@ -84,4 +99,26 @@ test("keeps the saved update successful when realtime delivery is unavailable", 
     assert.equal(response.status, 200);
     assert.deepEqual(api.cleared, ["ACME"]);
   } finally { console.error = originalError; await api.close(); }
+});
+
+test("module PATCH for a subscribed tenant writes only operational modules and refreshes access", async () => {
+  const update = vi.fn(async (_code, fields) => ({ ...tenant, ...fields }));
+  const moduleService = new TenantManagementService({
+    get: async () => ({ ...tenant, enabledModules: ["hr"], serviceSubscription: {
+      planId: "basic", planName: "Cơ bản", priceVnd: 100000, modules: ["hr"], assignedBy: "owner",
+      startsAt: new Date(Date.now() - 60000), expiresAt: new Date(Date.now() + 86400000), status: "active",
+    } }),
+    update, list: vi.fn(), create: vi.fn(),
+  });
+  const api = await serve({ moduleService });
+  try {
+    const response = await fetch(api.url + "/tenants/ACME/modules", {
+      method: "PATCH", headers: { "content-type": "application/json", "idempotency-key": "active-plan" },
+      body: JSON.stringify({ enabledModules: ["hr", "retail"], reason: "Bổ sung bán lẻ", serviceSubscription: null }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(update.mock.calls, [["ACME", { enabledModules: ["hr", "retail"] }]]);
+    assert.deepEqual(api.cleared, ["ACME"]);
+    assert.deepEqual(api.emitted, [["ACME", "company_modules_updated", { companyCode: "ACME", enabledModules: ["hr", "retail"] }]]);
+  } finally { await api.close(); }
 });

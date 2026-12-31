@@ -9,7 +9,7 @@ const lookup = vi.hoisted(() => vi.fn());
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
 vi.mock("./legal-seed", () => ({ sharedCatalog: async () => ({ rows: [] }), seedMatches: lookup }));
-vi.mock("./legal-natural", () => ({ naturalTarget: () => ({ ids: ["sample"] }) }));
+vi.mock("./legal-natural", async importOriginal => ({ ...await importOriginal<typeof import("./legal-natural")>(), naturalTarget: () => ({ ids: ["sample"] }) }));
 vi.mock("../models/legal-reference.model", () => ({
   LegalChunkModel: { find: () => ({ limit: () => ({ maxTimeMS: () => ({ lean: async () => [] }) }) }) },
 }));
@@ -70,6 +70,7 @@ it.each(["Em có được không?", "Nhu vay co bi phat ko?"])("asks for the mis
 
 function review(statuses: string[], overrides = {}, missingFact = false) {
   return {text: JSON.stringify({
+    quality:{scores:{relevance:90,accuracy:100,coverage:90,clarity:90,usefulness:90},focused:true,plain:true,searches:[]},
     assessment: { direct:true, complete:true, facts:true, scope:true, exceptions:true, ...overrides },
     missingFact, verdicts: statuses.map((status,index)=>({id:index+1,status})),
   })};
@@ -264,4 +265,233 @@ it("keeps primary evidence if supplementary lookups fail", async () => {
   model.mockResolvedValueOnce({ text: "Tạm trú [1]." }).mockResolvedValueOnce(review(["supported"]));
   expect((await answer(query)).sources).toEqual([{ ...temp, citation: "[1]" }]);
   expect(model).toHaveBeenCalledTimes(2);
+});
+
+const overviewPlan = {text:JSON.stringify({topics:[{label:"Cư trú",search:"đăng ký tạm trú",alternative:"nơi ở"}]})};
+function qualityReview(plain:boolean,focused:boolean,searches:unknown[]) {
+  const raw=JSON.parse(review(["supported"]).text);
+  return {text:JSON.stringify({...raw,quality:{...raw.quality,plain,focused,searches}})};
+}
+
+it("researches a gap in a cited draft and verifies the rewrite against the new sources",async()=>{
+  const extra={...permanent,sourceUrl:"https://example.org/extra"};
+  lookup.mockResolvedValueOnce([temp]).mockResolvedValueOnce([temp,extra,{...temp,text:"Tương lai",effectiveDate:"2027-01-01"}]);
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Chỉ tạm trú [1]."})
+    .mockResolvedValueOnce(qualityReview(true,false,[{topic:0,phrase:"đăng ký thường trú"},{topic:0,phrase:"https://invalid.example"}]))
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]. Đăng ký thường trú [2]."})
+    .mockResolvedValueOnce(review(["supported","supported"]));
+  const result=await answer("Tổng hợp luật cư trú năm 2026");
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(lookup.mock.calls[1].slice(0,3)).toEqual(["đăng ký thường trú",new Date(asOf),filters]);
+  expect(model.mock.calls[3][0].messages[0].content).toContain("quality");
+  expect(model.mock.calls[5][0].messages[1].content).toContain("Đăng ký thường trú");
+  expect(model.mock.calls[5][0].messages[1].content).not.toContain("Tương lai");
+  expect(result.sources.map((s:{sourceUrl:string})=>s.sourceUrl)).toEqual([temp.sourceUrl,extra.sourceUrl]);
+  expect(result.answer).not.toContain("Chỉ tạm trú");
+  expect(result.answer).toContain("Đăng ký thường trú [2]");
+});
+
+it("rewrites a hard-to-read draft without another search and never releases a second failed draft",async()=>{
+  lookup.mockResolvedValue([temp]);
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Bản khó hiểu [1]."})
+    .mockResolvedValueOnce(qualityReview(false,true,[]))
+    .mockResolvedValueOnce({text:"Bản lạc đề [1]."})
+    .mockResolvedValueOnce(qualityReview(true,false,[{topic:0,phrase:"đăng ký thường trú"}]));
+  const result=await answer("Tổng hợp luật cư trú năm 2026");
+  expect(model.mock.calls[4][0].messages[0].content).toContain("Viết lại bằng lời thường");
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(lookup.mock.calls[1][0]).toBe("đăng ký thường trú");
+  expect(model).toHaveBeenCalledTimes(6);
+  expect(result.answer).not.toMatch(/Bản khó hiểu|Bản lạc đề/);
+});
+
+it("uses one new search when the gap is first identified in a rewrite",async()=>{
+  lookup.mockResolvedValueOnce([temp]).mockResolvedValueOnce([permanent]);
+  const gap=qualityReview(true,false,[{topic:0,phrase:"đăng ký thường trú"}]);
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Tạm trú [1]."})
+    .mockResolvedValueOnce(qualityReview(false,true,[]))
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce(gap)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Đăng ký thường trú [2]."})
+    .mockResolvedValueOnce(review(["supported"]));
+  const result=await answer("Tổng hợp luật cư trú năm 2026");
+  expect(result.answer).toContain("Đăng ký thường trú [2]");
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(model).toHaveBeenCalledTimes(9);
+});
+
+it("researches a yearly overview with original filters, two dates and reviewed sources",async()=>{
+  const phrase="đăng ký tạm trú";
+  lookup.mockResolvedValue([temp]);
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Tạm trú",search:phrase,alternative:"cư trú"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0,1],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce(review(["supported"]));
+  const result=await answer("Luật cư trú có gì mới 2026");
+  expect(lookup.mock.calls.map(args=>args.slice(0,3))).toEqual([asOf,"2025-12-31"].map(day=>[phrase,new Date(day),filters]));
+  expect(result.answer).toContain("Đăng ký tạm trú [1]");
+  expect(result.answer).toContain("31/12/2025");
+  expect(result.sources).toHaveLength(1);
+  expect(result.sources[0].researchDates).toEqual([asOf,"2025-12-31"]);
+  expect(model).toHaveBeenCalledTimes(4);
+});
+
+it("retains candidate documents without an unverified draft if generation times out",async()=>{
+  lookup.mockResolvedValue([temp]);
+  model.mockResolvedValueOnce({text:'{"topics":[{"label":"Cư trú","search":"đăng ký tạm trú","alternative":"đăng ký cư trú"}]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockRejectedValueOnce(new DOMException("time","TimeoutError"));
+  const result=await answer("Tổng hợp luật cư trú năm 2026");
+  expect(result.answer).toContain("Chưa xác minh");
+  expect(result.sources[0].title).toBe("Luật Cư trú");
+});
+
+it("offers dated excerpts but not an unverified draft for an overview",async()=>{
+  const text = "Nội dung thử nghiệm về việc đăng ký tạm trú trong phạm vi văn bản mẫu.";
+  lookup.mockResolvedValue([{...temp,text}]);
+  model.mockResolvedValueOnce({text:'{"topics":[{"label":"Cư trú","search":"đăng ký tạm trú","alternative":"đăng ký cư trú"}]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValue({text:"Nhận định không có căn cứ [99]."});
+  const result=await answer("Tổng hợp luật cư trú năm 2026");
+  expect(result.answer).toContain(text);
+  expect(result.answer).toContain("01/12/2026");
+  expect(result.answer).not.toContain("[99]");
+  expect(result.sources).toHaveLength(1);
+});
+
+it("rechecks a supported but low-scoring overview before displaying it",async()=>{
+  const low=JSON.parse(qualityReview(true,true,[]).text);
+  low.quality.scores={relevance:100,accuracy:100,coverage:100,clarity:50,usefulness:49};
+  lookup.mockResolvedValue([temp]);
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Bản thiếu thực tế [1]."})
+    .mockResolvedValueOnce({text:JSON.stringify(low)})
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce(qualityReview(true,true,[]));
+  const result=await answer("Tổng hợp luật cư trú năm 2026");
+  expect(model).toHaveBeenCalledTimes(6);
+  expect(result.answer).toContain("Đăng ký tạm trú [1]");
+  expect(result.answer).not.toContain("Bản thiếu thực tế");
+});
+
+it("searches the chosen topic directly and keeps the original year without another broad plan",async()=>{
+  lookup.mockResolvedValue([temp]);
+  model.mockResolvedValueOnce({text:"Theo đoạn trích, đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."}).mockResolvedValueOnce(review(["supported"]));
+  const data=await answer("Câu hỏi trước: Luật cư trú mới nhất 2025\nChủ đề đã chọn: đăng ký tạm trú");
+  expect(lookup.mock.calls[0].slice(0,2)).toEqual(["đăng ký tạm trú",new Date("2025-12-31")]);
+  expect(data.customerAnswer).toBe("Đăng ký tạm trú [1].");
+  expect(model.mock.calls.at(-1)?.[0]).toMatchObject({maxTokens:2600,lengthRetryMaxTokens:4200});
+  expect(model).toHaveBeenCalledTimes(3);
+});
+
+it("asks AI for new angles when a direct topic has no local hits and verifies recovered evidence",async()=>{
+  const phrase="thời giờ làm việc bình thường";
+  lookup.mockImplementation(async (s:string)=>s===phrase ? [{...temp,text:phrase,title:"Bộ luật Lao động",article:"Điều 105"}] : []);
+  model.mockResolvedValueOnce({text:JSON.stringify({ideas:[{topic:0,phrase}],answer:"Không được dùng kết luận này"})})
+    .mockResolvedValueOnce({text:"Thời giờ làm việc bình thường [1]."})
+    .mockResolvedValueOnce(review(["supported"]));
+  const result=await answer("luật cho người lao động về giờ làm việc");
+  expect(result.customerAnswer).toBe("Thời giờ làm việc bình thường [1].");
+  expect(lookup.mock.calls.some(c=>c[0]===phrase)).toBe(true);
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("checks");
+});
+
+it("rechecks a natural question even when it was not a literal choice",async()=>{
+  lookup.mockResolvedValue([{...temp,symbol:"45/2019/QH14",article:"Điều 105",title:"Bộ luật Lao động",text:"Thời giờ làm việc bình thường"}]);
+  model.mockResolvedValueOnce({text:"Theo các đoạn trích này, quy tắc chung [1]."})
+    .mockResolvedValueOnce({text:"Thời giờ làm việc bình thường [1]."})
+    .mockResolvedValueOnce(review(["supported"]));
+  const data=await answer("luật cho người lao động về giờ làm việc");
+  expect(data.customerAnswer).toBe("Thời giờ làm việc bình thường [1].");
+  expect(model).toHaveBeenCalledTimes(3);
+});
+
+it.each(["draft","review"])("recovers an interrupted direct %s without returning unchecked prose",async step=>{
+  lookup.mockResolvedValue([{...temp,symbol:"45/2019/QH14",article:"Điều 105",title:"Bộ luật Lao động",text:"Thời giờ làm việc bình thường"}]);
+  const timeout=new DOMException("timeout","TimeoutError");
+  const draft={text:"Thời giờ làm việc bình thường [1]."};
+  if(step==="draft") model.mockRejectedValueOnce(timeout).mockResolvedValueOnce(draft);
+  else model.mockResolvedValueOnce(draft).mockRejectedValueOnce(timeout);
+  model.mockResolvedValueOnce(review(["supported"]));
+  const data=await answer("luật cho người lao động về giờ làm việc");
+  expect(data.customerAnswer).toBe(draft.text);
+  expect(model).toHaveBeenCalledTimes(3);
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("checks");
+});
+
+it("rechecks a narrower answer on a supported subject when the overview fails",async()=>{
+  lookup.mockResolvedValue([temp]);
+  const ok=JSON.parse(qualityReview(true,true,[]).text);
+  ok.quality.changeVerified=false;
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Bản nháp tổng quan [1]."})
+    .mockResolvedValueOnce(qualityReview(false,false,[]))
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce({text:JSON.stringify(ok)});
+  const data=await answer("Luật cư trú mới nhất 2026");
+  expect(data.customerAnswer).toContain("một phần về cư trú");
+  expect(data.customerAnswer).toContain("Đăng ký tạm trú");
+  expect(data.customerAnswer).not.toContain("Bản nháp");
+  expect(data.customerAnswer).toContain("điểm nào mới trong năm 2026");
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("Chỉ giải thích một phần");
+});
+
+it("does not repeat the topic picker when the selected subject has no evidence",async()=>{
+  lookup.mockResolvedValue([]);
+  const data=await answer("Câu hỏi trước: luật lao động mới nhất 2026\nChủ đề đã chọn: hợp đồng lao động");
+  expect(data.customerAnswer).toContain("hợp đồng lao động");
+  expect(data.customerAnswer).not.toMatch(/mới nhất|tìm hiểu kỹ hơn/);
+});
+
+it.each(["Chủ đề đã chọn","Câu hỏi tiếp"])("retains the activity when narrowing via %s",async label=>{
+  lookup.mockResolvedValue([{...temp,text:"Kiểm tra hồ sơ miễn giấy phép xây nhà"}]);
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Miễn giấy phép",search:"miễn giấy phép xây nhà",alternative:"nhà miễn phép"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Kiểm tra hồ sơ miễn giấy phép xây nhà [1]."})
+    .mockResolvedValueOnce(qualityReview(true,true,[]));
+  const data=await answer("Câu hỏi trước: các quy định về việc xây nhà\n"+label+": trường hợp miễn giấy phép");
+  const prompt=JSON.parse(String(model.mock.calls[0][0].messages[1].content));
+  expect(prompt.query).toMatch(/trường hợp miễn giấy phép khi xây nhà/);
+  expect(lookup.mock.calls[0][0]).toBe("miễn giấy phép xây nhà");
+  expect(data.customerAnswer).toContain("Kiểm tra hồ sơ");
+});
+
+it("regenerates a timed out activity answer and verifies the new text",async()=>{
+  lookup.mockResolvedValue([{...temp,text:"Kiểm tra hồ sơ đăng ký"}]);
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Đăng ký",search:"đăng ký kinh doanh",alternative:"hồ sơ kinh doanh"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockRejectedValueOnce(new DOMException("timeout","TimeoutError"))
+    .mockResolvedValueOnce({text:"Kiểm tra hồ sơ đăng ký [1]."})
+    .mockResolvedValueOnce(qualityReview(true,true,[]));
+  const result=await answer("các quy định về việc mở quán cà phê");
+  expect(result.customerAnswer).toContain("Kiểm tra hồ sơ đăng ký");
+  expect(result.customerAnswer).toContain("Việc cần kiểm tra trước tiên");
+  expect(JSON.parse(String(model.mock.calls.at(-1)?.[0].messages[1].content)).query).toContain("mở quán cà phê");
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("checks");
+});
+
+it("answers a broad activity without requiring the customer to supply a personal case",async()=>{
+  const activity="các quy định về việc xây nhà";
+  const house={...temp,title:"Văn bản mẫu",text:"Kiểm tra hồ sơ trước khi xây nhà"};
+  lookup.mockResolvedValue([house]);
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Hồ sơ",search:"hồ sơ xây nhà",alternative:"xin phép xây dựng"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Kiểm tra hồ sơ trước khi xây nhà [1]."})
+    .mockResolvedValueOnce(qualityReview(true,true,[]));
+  const result=await answer(activity);
+  expect(result.customerAnswer).toContain("Kiểm tra hồ sơ");
+  expect(result.customerAnswer).not.toContain("Bạn đang gặp tình huống gì");
+  expect(JSON.parse(String(model.mock.calls[0][0].messages[1].content)).activity).toBe("xay nha");
+  expect(lookup.mock.calls[0][0]).toBe("hồ sơ xây nhà");
 });

@@ -202,3 +202,15 @@ it("offers Facebook login for an expired Page and removes the warning after reco
   view.rerender(<FacebookReconnectNotice items={[{ ...page, facebookPublishHealth: "valid" }]} onLogin={onLogin} />);
   expect(screen.queryByRole("button", { name: "Đăng nhập lại Facebook" })).toBeNull();
 });
+
+it("shows Facebook recovery warnings without exposing credentials", async () => {
+  vi.mocked(socialIntegrationService.getIntegrations).mockResolvedValue([
+    { _id: "a", platform: "Facebook", username: "123", displayName: "Page A", createdBy: "admin", isConnected: true, facebookReconnectRequired: true },
+    { _id: "b", platform: "Facebook", username: "456", displayName: "Page B", createdBy: "admin", isConnected: true, facebookUserExpiresAt: new Date(Date.now() + 2 * 86400000).toISOString() },
+  ]);
+  render(<CompanyIntegrationsTab userProfile={{ companyCode: "ERP", role: "admin" }} />);
+  fireEvent.click(await screen.findByRole("radio", { name: "Facebook" }));
+  expect(await screen.findByText(/Cần đăng nhập lại Facebook/)).toBeTruthy();
+  expect(screen.getByText(/trong vòng 3 ngày/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Đăng nhập lại Facebook" })).toBeTruthy();
+});

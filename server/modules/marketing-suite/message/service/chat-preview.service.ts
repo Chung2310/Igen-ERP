@@ -7,7 +7,7 @@ import { selectCurrentOrderContext } from "./messenger-order-context";
 import type { ChatSourceMessage } from "./chat-reply-context.service.ts";
 
 type Channel = "facebook" | "zalo" | "tiktok";
-type PreviewConfig = { model?: string; trainingKnowledge?: string; imageReplyEnabled?: boolean; [key: string]: unknown };
+type PreviewConfig = { advancedInstructions?: string; customerServiceScript?: string; model?: string; trainingKnowledge?: string; imageReplyEnabled?: boolean; [key: string]: unknown };
 type OwnerResolver = (channel: Channel, platformId: string) => Promise<{
   companyCode: string;
   aiConfig: PreviewConfig | null;

@@ -2528,7 +2528,7 @@ export async function assistantTurnStatus(req: AuthenticatedRequest, requestId: 
 
   return Date.now() - new Date(turn.updatedAt).getTime() > ASSISTANT_TURN_RECOVERY_WINDOW_MS
     ? uncertainReply()
-    : processingReply();
+    : { ...processingReply(), ...(turn.legalStage ? { legalStage: turn.legalStage as AssistantReply["legalStage"] } : {}) };
 }
 
 export interface TurnExecutionControl { background?: boolean; cancelled?: () => Promise<boolean>; signal?: AbortSignal; readV2?: import("./read-v2-contract").ClientReadTurnV2; }
@@ -2889,7 +2889,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     if (op.id === "legal.document.answer") {
       const result = await dispatch(checked.values);
       pending = null;
-      return legalAnswerReply(result);
+      return legalAnswerReply(result, input.text || String(checked.values.query ?? ""));
     }
     if (op.module === "quotation") {
       const result = await dispatch(checked.values);
@@ -4785,6 +4785,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   });
   observeCompletedGoalStep();
   if (completion && [
+    // The legal endpoint already synthesizes and checks its citations. Its
+    // answer and sources are not report rows for a second ERP analysis.
+    "legal.document.answer",
     "inventory.serial.stock-ranking",
     "inventory.export.capability",
     "inventory.catalog.analysis", "inventory.price.analysis", "inventory.stock.analysis",

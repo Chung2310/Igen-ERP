@@ -2,7 +2,7 @@ import { expandLegal, subjectScope } from "./legal-research";
 import type { LegalTarget } from "./legal-seed";
 
 type Document = {
-  id: string; symbol?: string; title: string; effectiveDate: string; jurisdiction: string;
+  id: string; symbol?: string; title: string; issueDate?: string; effectiveDate: string; expiryDate?: string | null; jurisdiction: string;
   issuingAuthority: string; field: string; status: string;
 };
 type Filters = { jurisdiction?: string; field?: string; authority?: string };
@@ -22,37 +22,47 @@ function titleOf(row: Document) {
 }
 
 export function eligible(row: Document, day: string, filters: Filters) {
-  return Boolean(row.effectiveDate) && row.effectiveDate <= day && ["effective", "partially_effective"].includes(row.status)
+  return Boolean(row.effectiveDate) && row.effectiveDate <= day && (!row.expiryDate || row.expiryDate >= day) && ["effective", "partially_effective"].includes(row.status)
     && (!filters.jurisdiction || row.jurisdiction === filters.jurisdiction)
     && (!filters.field || fold(row.field).includes(fold(filters.field)))
     && (!filters.authority || fold(row.issuingAuthority).includes(fold(filters.authority)));
 }
 
-// Article numbers belong to a specific edition. Retrieve the whole article
-// because individual points often omit the subject of the heading.
-export function codeTopic(query: string) {
+// A bare subject can be phrased as a request about workers in general.
+// Keep any unrecognized qualifier for sector-specific retrieval.
+function generalWorkSchedule(text: string) {
+  const topic = /\b(?:(?:thoi gio|thoi gian|so gio|gio) lam viec|gio lam|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/;
+  if (!topic.test(text)) return false;
+  return !text.replace(topic, " ")
+    .replace(/\b(?:nguoi lao dong|nhan vien|cong nhan|doanh nghiep|cong ty|lao dong|phap luat|bo luat|quy dinh|gioi han|thong thuong|binh thuong|toi da|hien hanh|moi nhat|viet nam|bao nhieu|nhu the nao|the nao|ra sao|moi ngay|moi tuan|mot ngay|mot tuan|hien nay|ap dung|tim hieu|chi tiet|giai thich)\b/g," ")
+    .replace(/\b(?:luat|xin|hoi|cho|toi|minh|em|muon|biet|ve|theo|trong|cua|voi|doi|duoc|la|gi|chung|cac|va|hay|ngay|tuan|nam|gio|tieng|tai|20\d\d)\b/g," ").trim();
+}
+
+// Vocabulary expansion only. Document and article numbers come from data.
+export function topicHints(query: string) {
   const text = fold(query);
   if (/\bgiao dich dan su\b/.test(text) && !/\b(?:nha o|dat dai|quyen su dung dat|hau qua|thoi hieu|vo hieu)\b/.test(text)) {
     const form = /\b(?:loi noi|bang mieng|hinh thuc)\b/.test(text);
     if (form || /\b(?:hieu luc|dieu kien|hop le)\b/.test(text)) {
-      return { symbol: "91/2015/QH13", articles: [form ? "Điều 119" : "Điều 117"] };
+      return [form ? "hinh thuc giao dich dan su" : "dieu kien co hieu luc cua giao dich dan su"];
     }
   }
   if (/\b(?:quan doi|cong an|cong chuc|vien chuc|giao vien|chua thanh nien|thanh toan|tro cap|xu phat)\b/.test(text)) return;
-  const symbol = "45/2019/QH14";
   if (/\b(?:ket hon|dam cuoi|nghi cuoi|lay vo|lay chong)\b/.test(text) && /\b(?:nghi|huong luong)\b/.test(text.replace(/\bde nghi (?=tra cuu|tim|cho biet|giai dap)/g, " "))) {
-    return { symbol, articles: ["Điều 115"] };
+    return ["nghi viec rieng"];
   }
   if (/\b(?:phep nam|nghi thuong nien|nghi hang nam|nghi phep)\b/.test(text)) {
-    return { symbol, articles: ["Điều 113", "Điều 114"] };
+    return ["nghi hang nam","ngay nghi hang nam"];
   }
+  const specificSchedule = /\b(?:thoi vu|gia cong|ham lo|duoi long dat|lai xe|thuyen vien|hang khong|dac thu|ca dem|lam them|tang ca|nghi giua|ban dem|duoi \d+ tuoi)\b/.test(text);
+  if (specificSchedule) return;
   const shift = /\b(?:di lam|lam viec|lam|di ca|lam ca) (?:gan |hon )?(?:\d+|tam|chin|muoi|muoi hai) (?:tieng|gio)\b/.test(text)
     && /\b(?:moi ngay|mot ngay|ngay nao cung|moi ca|ngay lam|moi tuan)\b/.test(text)
     && !/\b(?:hoc|bai tap|chay xe|lai xe|tuoi|nghi|ca dem|lam them|tang ca|lam viec nha|thu viec|tien luong|tinh luong|thue|nghe nghiep)\b/.test(text);
-  if (shift || (/\b(?:thoi (?:gian|gio) lam viec|gio lam viec|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/.test(text)
+  if (generalWorkSchedule(text) || shift || (/\b(?:thoi (?:gian|gio) lam viec|gio lam viec|lam viec (?:toi da )?(?:may|bao nhieu) gio)\b/.test(text)
       && /\b(?:binh thuong|toi da|mot ngay|mot tuan|moi ngay|moi tuan)\b/.test(text)
       && !/\b(?:lam them|tang ca|nghi giua|ban dem)\b/.test(text))) {
-    return { symbol, articles: ["Điều 105"] };
+    return ["thoi gio lam viec binh thuong","thoi gian lam viec binh thuong"];
   }
 }
 
@@ -74,6 +84,21 @@ function namesFor(rows: Document[]) {
   }
   lawNames.set(rows,names);
   return names;
+}
+
+// This is a subject and an application year, not a citation to a law issued
+// in that year. Look up the full title independently of the model's phrases.
+export function overviewLawName(query: string) {
+  const text = fold(query)
+    .replace(/^(?:tong hop|tong quan|cap nhat|tra cuu|cho toi hoi) /, "")
+    .replace(/ (?:moi nhat |hien hanh |cap nhat )?(?:nam )?(?:19|20)\d{2}(?: moi nhat)?$/, "")
+    .replace(/ (?:moi nhat|hien hanh|co gi moi)$/, "");
+  return text.match(/^(?:bo )?luat (?:ve )?([a-z ]+)$/)?.[1];
+}
+
+export function overviewLaws(name: string, rows: Document[], day: string, filters: Filters) {
+  const exact = namesFor(rows).get(name) ?? [];
+  return exact.filter(row => row.jurisdiction === "central" && eligible(row,day,filters));
 }
 
 function namedLaw(text: string, rows: Document[], day: string, filters: Filters): LegalTarget | undefined {
@@ -111,12 +136,6 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
       eligible(r,day,filters) && (!year || r.symbol?.includes("/"+year+"/"))).map(r=>r.id);
     return ids.length > 1 ? {ids:[],ambiguous:true} : {ids,listArticle:true};
   }
-  const topic = codeTopic(query);
-  if (topic) {
-    const row = rows.find(row => row.symbol?.toUpperCase() === topic.symbol
-      && row.jurisdiction === "central" && eligible(row, day, filters));
-    return { ids: row ? [row.id] : [], articles: topic.articles };
-  }
   const text = fold(query);
   if (/\b(?:luong toi thieu|luong vung)\b/.test(text) && !/\b(?:xu phat|vi pham|bao hiem|dia ban)\b/.test(text)) {
     // The shared catalog is sorted by descending effective date.
@@ -125,16 +144,12 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     return { ids: row ? [row.id] : [], phrase: "luong toi thieu" };
   }
 
-  // "Xây nhà" does not occur in the official title "Luật Xây dựng".
-  const home = /\b(?:xay (?:dung )?(?:moi )?nha|lam nha|cat nha)\b/.test(text)
-    && !/\b(?:nha (?:may|xuong|kho|nuoc|hang|chung cu|tro|hat)|xu phat|muc phat|thue|le phi|hop dong|tranh chap|bao hiem)\b/.test(text);
-  if (home && /\b(?:luat (?:nao|gi)|van ban (?:phap luat )?nao|luat xay dung|xin phep|giay phep|can phep|mien phep|khoi cong)\b/.test(text)) {
-    const row = rows.find(r => r.symbol === "135/2025/QH15" && r.jurisdiction === "central" && eligible(r, day, filters));
-    return { ids: row ? [row.id] : [], articles: ["Điều 1", "Điều 43", "Điều 48", "Điều 94"], homeOverview: true };
-  }
-
   const law = namedLaw(text, rows, day, filters);
   if (law) return law;
+  if (/\b(?:luat nao|van ban nao|luat gi)\b/.test(text)) {
+    const subject=catalogSubject(query,rows,day,filters);
+    if(subject) return subject.ids.length>1 ? {ids:[],ambiguous:true} : {ids:subject.ids,listArticle:true,subjectOverview:true};
+  }
   const words = expandLegal(text).replace(/\b(?:bo luat|ve viec(?! lam)|sau nam|truoc nam)\b/g, "").replace(/\bbao nhieu\b/g, "").split(" ");
   const terms = [...new Set(words.filter(word => word.length > 1 && !stop.has(word) && /[a-z]/.test(word)))];
   if (!terms.length) return { ids: [] };
@@ -186,4 +201,34 @@ export function naturalRelevance(target: LegalTarget, body: string, title: strin
   if (count < Math.max(Math.min(2, terms.length), Math.ceil(terms.length / 2))) return -1;
   const bodyMatches = terms.filter(word => content.includes(" " + word + " ")).length;
   return bodyMatches ? bodyMatches / terms.length : -1;
+}
+
+// Resolve legal vocabulary to headings in the current catalog, never to a
+// particular edition. Article ids are only candidates for a live read.
+export function matchTopicHeadings(phrases:string[], entries:readonly (readonly [string,string,string])[], allowed:Set<string>):LegalTarget | undefined {
+  const hits=new Map<string,Set<string>>();
+  for(const [id,article,heading] of entries){
+    if(!allowed.has(id) || !article) continue;
+    const label=fold(heading).replace(/^dieu \d+[a-z]? /,"");
+    if(!phrases.some(term=>label===term || label.startsWith(term+" "))) continue;
+    const articles=hits.get(id) ?? new Set<string>();
+    articles.add(article);
+    hits.set(id,articles);
+  }
+  if(hits.size!==1) return;
+  const [[id,articles]]=hits;
+  return {ids:[id],articles:[...articles],listArticle:true};
+}
+
+// Identify an activity's governing act from the words of published titles.
+// Do not guess between equally specific titles or overlapping editions.
+export function catalogSubject(query:string, rows:Document[], day:string, filters:Filters) {
+  const words=" "+expandLegal(query)+" ";
+  const keys=[...namesFor(rows).keys()].filter(k=>k.includes(" ") && words.includes(" "+k+" "));
+  const specific=keys.filter(k=>!keys.some(other=>k!==other && (" "+other+" ").includes(" "+k+" ")));
+  const eligibleKeys=specific.filter(key=>overviewLaws(key,rows,day,filters).length);
+  const keysToRank=eligibleKeys.length ? eligibleKeys : specific;
+  if(!keysToRank.length) return;
+  const [name]=keysToRank.sort((a,b)=>words.indexOf(" "+a+" ")-words.indexOf(" "+b+" "));
+  return {name,ids:overviewLaws(name,rows,day,filters).map(row=>row.id)};
 }

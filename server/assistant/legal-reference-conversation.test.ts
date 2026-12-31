@@ -55,7 +55,7 @@ beforeEach(() => {
   state.session = null;
   state.turns = [];
   fetcher = vi.fn(async () => new Response(JSON.stringify({
-    answer: "Nội dung được quy định tại Điều 1 [1].",
+    customerAnswer: "Bạn có thể kiểm tra hợp đồng [1].", answer: "Nội dung được quy định tại Điều 1 [1].",
     sources: [{ citation: "[1]", symbol: "VB-01", title: "Văn bản kiểm thử", article: "Điều 1", issuingAuthority: "Cơ quan ban hành", sourceUrl: "https://vbpl.vn/document", _id: "secret", versionNumber: 2 }],
   }), { headers: { "Content-Type": "application/json" } }));
   vi.stubGlobal("fetch", fetcher);
@@ -63,7 +63,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 it.each(["qa", "work"] as const)("answers legal questions through dispatch in %s and keeps a source table", async mode => {
-  const reply = await turn("Theo luật lao động, nghỉ phép được quy định thế nào?", mode);
+  const reply = await turn("Theo luật lao động, nghỉ phép được quy định thế nào? Kèm trích dẫn", mode);
   expect(reply.status, JSON.stringify(reply)).toBe("completed");
   expect(reply.reply).toContain("Điều 1 [1]");
   expect(reply.reply).not.toContain("secret");
@@ -73,6 +73,7 @@ it.each(["qa", "work"] as const)("answers legal questions through dispatch in %s
   expect(reply.reply).not.toMatch(/Bạn có muốn bổ sung(?: [^?\n]+)? không\?/);
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(String(fetcher.mock.calls[0][0])).toContain("/legal-reference/answer");
+  expect(new Headers(fetcher.mock.calls[0][1].headers).get("x-legal-request-id")).toBe(state.turns[0].requestId);
   expect(state.turns[0].steps).toEqual([expect.objectContaining({ actionId: "legal.document.answer", status: "completed" })]);
   expect(state.interpret).not.toHaveBeenCalled();
 });
@@ -127,7 +128,7 @@ it("validates calendar dates before calling the API", async () => {
 });
 
 it("keeps numbered explanations outside the source table and rejects unsafe links", () => {
-  const reply = legalAnswerReply({ answer: "1. Nội dung [1]\n2. Nội dung khác [1]", sources: [{ citation: "[1]", symbol: "VB-01", sourceUrl: "javascript:alert(1)" }] });
+  const reply = legalAnswerReply({ answer: "1. Nội dung [1]\n2. Nội dung khác [1]", sources: [{ citation: "[1]", symbol: "VB-01", sourceUrl: "javascript:alert(1)" }] }, "Xem nguồn");
   const table = parseAssistantResultTable(reply.reply);
   expect(table?.rows).toHaveLength(1);
   expect(table?.rows[0].values["Văn bản"]).toBe("VB-01");
@@ -143,12 +144,16 @@ it("retains an explicit application date in the next explanation", () => {
   expect(values?.asOf).toBe("2025-07-01");
 });
 
-it("routes short questions in explicit legal mode through the legal repository", async () => {
-  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(), mode: "qa", legalMode: true, text: "Nghỉ cưới mấy hôm?" });
+it.each(["Nghỉ cưới mấy hôm?", "luật lao động mới nhất 2026", "Tổng hợp luật lao động", "So sánh luật lao động 2025 và 2026", "Nghỉ phép được bao nhiêu ngày?"])("routes explicit legal query %s through the legal repository", async text => {
+  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(), mode: "qa", legalMode: true, text });
   expect(reply.status).toBe("completed");
   expect(String(fetcher.mock.calls[0][0])).toContain("/legal-reference/answer");
-  expect(JSON.parse(fetcher.mock.calls[0][1].body).query).toBe("Nghỉ cưới mấy hôm?");
-  expect(reply.reply).toContain("VB-01");
+  expect(JSON.parse(fetcher.mock.calls[0][1].body).query).toBe(text);
+  expect(reply.link).toBe("/van-ban-phap-luat");
+  expect(reply.reply).toBe("Bạn có thể kiểm tra hợp đồng.");
+  expect(parseAssistantResultTable(reply.reply)).toBeFalsy();
+  expect(reply.reply).not.toContain("Không có kết quả phù hợp.");
+  expect(reply.reply).not.toContain("VB-01");
   expect(state.provider).not.toHaveBeenCalled();
 });
 
@@ -193,7 +198,7 @@ it("keeps informal answers to a clarification without carrying them into a new t
 
 it("labels the lookup date separately from the effective date in the answer", () => {
   const result = legalAnswerReply({ answer: "Có hiệu lực từ 01/01/2026 [1].", asOf: "2026-12-28T00:00:00.000Z",
-    sources: [{ citation: "[1]", symbol: "293/2025/NĐ-CP" }] });
+    sources: [{ citation: "[1]", symbol: "293/2025/NĐ-CP" }] }, "Xem nguồn");
   expect(result.reply).toContain("01/01/2026 [1]");
   expect(result.reply).toContain("Ngày tra cứu: 07:00, 28/12/2026");
   expect(result.reply).not.toContain("Ngày áp dụng:");
@@ -203,4 +208,51 @@ it("keeps the original citation when clarifying issue date without setting asOf"
   const history = [{ role: "user", content: "Điều 1 của 4189/QĐ-UBND quy định gì?" }];
   expect(legalQuestionValues("Ngày ban hành 05/09/2009", history, "/van-ban-phap-luat"))
     .toEqual({ query: "Câu hỏi trước: " + history[0].content + "\nCâu hỏi tiếp: Ngày ban hành 05/09/2009" });
+});
+
+it("connects a short clarification to an everyday situation", async () => {
+  fetcher.mockResolvedValueOnce(new Response(JSON.stringify({
+    answer: "Bạn bị cho nghỉ việc, bị yêu cầu rời chỗ ở hay gặp tình huống khác?", sources: [],
+  }), { headers: { "Content-Type": "application/json" } }));
+  const first = await turn("Tôi bị đuổi");
+  expect(first.reply).toContain("chỗ ở");
+  await turn("Ở công ty, hôm qua");
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).query).toContain("Tôi bị đuổi\n");
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).query).toContain("Ở công ty, hôm qua");
+});
+
+it("recognizes everyday disputes but leaves ERP commands alone", () => {
+  expect(legalQuestionValues("Cong ty no luong toi 2 thang")).toBeTruthy();
+  expect(legalQuestionValues("Chủ trọ không trả tiền cọc")).toBeTruthy();
+  expect(legalQuestionValues("Tạo báo cáo nợ lương")).toBeNull();
+});
+
+it("preserves the legal repository's explanation when no approved sources are available", async () => {
+  const answer = "Kho chưa có điều khoản đã được xác nhận cho mốc tra cứu.";
+  fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ answer, sources: [] }), {
+    headers: { "Content-Type": "application/json" },
+  }));
+  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(),
+    mode: "qa", legalMode: true, text: "luật lao động mới nhất 2026" });
+  expect(reply.reply).toBe(answer);
+  expect(state.provider).not.toHaveBeenCalled();
+});
+
+it("recovers the topic and original context when customers ask to see supporting sources",()=>{
+  const history=[
+    {role:"user",content:"Luật lao động mới nhất 2026"},
+    {role:"assistant",content:"Bạn muốn tìm hiểu kỹ hơn về hợp đồng hay tiền lương?"},
+  ];
+  const link="/van-ban-phap-luat";
+  const choice=legalQuestionValues("Hợp đồng",history,link,false,true);
+  expect(choice?.query).toContain("Luật lao động");
+  expect(choice?.query).toContain("Hợp đồng");
+  expect(legalQuestionValues("Cho tôi xem nguồn",[...history,{role:"user",content:"Hợp đồng"},{role:"assistant",content:"Trả lời"}],link,false,true)).toEqual(choice);
+});
+
+it.each(["hợp đồng lao động","Tôi chọn hợp đồng lao động."])("narrows the previous overview when the user selects %s",selection=>{
+  const history=[{role:"user",content:"luật lao động mới nhất 2026"},
+    {role:"assistant",content:"Mình chưa xác nhận được những thay đổi mới nhất liên quan đến câu hỏi của bạn.\n\nBạn muốn tìm hiểu kỹ hơn về ký hợp đồng lao động, tính lương làm thêm hay nghỉ việc và trợ cấp?"}];
+  expect(legalQuestionValues(selection,history,"/van-ban-phap-luat",false,true)?.query)
+    .toBe("Câu hỏi trước: luật lao động mới nhất 2026\nChủ đề đã chọn: hợp đồng lao động");
 });

@@ -121,6 +121,12 @@ describe("Header attendance with face checking disabled", () => {
     expect(screen.queryByRole("button", { name: /Giao diện (sáng|tối)/ })).toBeNull();
   });
 
+  it("shows company AI requests separately from purchased credits", async () => {
+    mockAiCreditBalance.mockResolvedValueOnce({ credits: 25, companyPlan: { remaining: 900 } });
+    render(<Header currentTab="NHÂN SỰ" onSearchSelect={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /25 Credit AI và 900 lượt AI/ })).toBeTruthy();
+  });
+
   it("opens AI credits and the assistant from their header icons while hiding upgrade plans", async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
