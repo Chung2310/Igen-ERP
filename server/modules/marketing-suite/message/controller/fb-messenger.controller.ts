@@ -9,7 +9,7 @@ import { AIReplyLogModel } from "../model/ai-reply-log.model.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { uploadMessengerAttachmentToCloudinary } from "../service/messenger-attachment-upload";
 
-async function getFacebookPageConfig(userId: string, requestedPageId?: string): Promise<{
+export async function getFacebookPageConfig(userId: string, requestedPageId?: string): Promise<{
   isConnected: boolean;
   pageId?: string;
   tokenContext?: FacebookTokenContext;
