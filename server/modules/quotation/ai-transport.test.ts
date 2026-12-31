@@ -12,9 +12,10 @@ vi.mock("../../service/ai-usage.service", () => ({
     try { return await action(); } finally { ledger.usageContext = parent; }
   },
   billAiCall: async (...args: Parameters<typeof ledger.bill>) => {
-    if ((ledger.usageContext?.billingDepth ?? 0) > 0) return await args[2]?.();
+    if (!ledger.usageContext) throw Object.assign(new Error("Thiếu phạm vi doanh nghiệp cho tác vụ AI."), { statusCode: 403 });
+    if ((ledger.usageContext.billingDepth ?? 0) > 0) return await args[2]?.();
     const parent = ledger.usageContext;
-    ledger.usageContext = { ...parent, billingDepth: (parent?.billingDepth ?? 0) + 1 };
+    ledger.usageContext = { ...parent, billingDepth: (parent.billingDepth ?? 0) + 1 };
     try { return await ledger.bill(...args); } finally { ledger.usageContext = parent; }
   },
 }));

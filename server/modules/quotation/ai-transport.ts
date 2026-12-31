@@ -38,12 +38,17 @@ export async function runQuotationAi<T>(kind: string, work: () => Promise<T>): P
     throw Object.assign(new Error("Hợp đồng cần gói Nâng cao hoặc Toàn diện."), { statusCode: 403 });
   }
   await aiSubscriptionService.available(context.companyCode, 1, context.actorId);
-  return quotationContexts.run({ ...context, aiKind: kind }, () => billAiCall(
-    `quotation.${kind}`,
-    config.openRouterDocumentModel,
-    work,
-    { creditCost: quotationOperationCredits(kind) },
-  ));
+  const billingDepth = getAiUsageContext()?.billingDepth;
+  return quotationContexts.run({ ...context, aiKind: kind }, () =>
+    withAiUsage({ companyCode: context.companyCode, userId: context.actorId, billingDepth }, () =>
+      billAiCall(
+        `quotation.${kind}`,
+        config.openRouterDocumentModel,
+        work,
+        { creditCost: quotationOperationCredits(kind) },
+      ),
+    ),
+  );
 }
 
 /** Meter provider operations, not downloads or retries of ledger writes. Unit fixtures may inject fetch without a request scope. */
