@@ -1,10 +1,10 @@
-import { maxRecordingSeconds, recordingLimitLabel, recordingSizeLabel, meetingAudioLimit, recordingStopReason, recordingStopBytes, recordingWarningBytes, recordingWarningSeconds } from "../../shared/meeting-audio-limits";
+import { recordingSizeLabel, meetingAudioLimit, recordingStopReason, recordingStopBytes, recordingWarningBytes } from "../../shared/meeting-audio-limits";
 import { createMeetingMinutes } from "../../shared/meeting-minutes";
 import { stripMeetingPromotion, unclearMeetingSpeech } from "../../shared/meeting-transcript";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
 import { MeetingRelay, pendingMeeting, type LiveMeeting, type MeetingResult } from "../../services/meetingRecording";
 import { meetingAudioBackup } from "../../services/meetingAudioBackup";
-import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Mic, Pause, Play, Square, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import { tabToPath } from "../../seo/seo-config";
@@ -74,11 +74,32 @@ function useSession(account?: string) {
   const [summarizing, setSummarizing] = useState(false);
   const [error, setError] = useState("");
   const [pendingUploads, setPendingUploads] = useState(0);
+  const [visibleControls, setVisibleControls] = useState(0);
+  const recordingControlsRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    let visible = false;
+    let disposed = false;
+    const update = (next: boolean) => {
+      if (disposed || next === visible) return;
+      visible = next;
+      setVisibleControls(count => count + (next ? 1 : -1));
+    };
+    // The assistant keeps inactive views mounted, including the recorder.
+    const observer = typeof IntersectionObserver === "undefined" ? null :
+      new IntersectionObserver(([entry]) => update(entry.intersectionRatio >= 0.9), { threshold: 0.9 });
+    if (observer) observer.observe(node);
+    else update(!node.closest("[hidden]"));
+    return () => {
+      observer?.disconnect();
+      update(false);
+      disposed = true;
+    };
+  }, []);
   const [selected, setSelected] = useState<Meeting | null>(null);
   const [processing, setProcessing] = useState<{ id: string; entry?: Meeting } | null>(null);
   const [notice, setNotice] = useState(false);
   const [bytes, setBytes] = useState(0);
-  const stopReason = recordingStopReason(seconds, bytes);
+  const stopReason = recordingStopReason(bytes);
   const [failedAudio, setFailedAudio] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -160,6 +181,27 @@ function useSession(account?: string) {
       current.device.stream.getTracks().forEach(track => track.stop());
     };
   }, [account]);
+
+  useEffect(() => {
+    if (active || !notice) return;
+    const dismiss = () => {
+      setNotice(false);
+      setError("");
+      setBytes(0);
+    };
+    const timer = window.setTimeout(dismiss, 6000);
+    window.addEventListener("popstate", dismiss);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", dismiss);
+    };
+  }, [active, notice, error]);
+
+  useEffect(() => {
+    if (recording || remote || !stopReason) return;
+    const timer = window.setTimeout(() => setBytes(0), 6000);
+    return () => window.clearTimeout(timer);
+  }, [recording, remote, stopReason]);
 
   useEffect(() => {
     if (!active || remote || (relay.current && (recording || busy) && !failedAudio)) return;
@@ -270,10 +312,10 @@ function useSession(account?: string) {
     if (current.device.state === "paused") { relay.current?.broadcast({ paused: true, bytes: current.bytes }); return; }
     if (current.device.state !== "recording") return;
     const elapsed = current.elapsed + performance.now() - current.started;
-    const seconds = Math.min(maxRecordingSeconds, Math.floor(elapsed / 1000));
+    const seconds = Math.floor(elapsed / 1000);
     setSeconds(seconds);
     relay.current?.broadcast({ seconds, bytes: current.bytes, paused: false, ...draft.current });
-    if (seconds >= maxRecordingSeconds || current.bytes >= recordingStopBytes) {
+    if (current.bytes >= recordingStopBytes) {
       finish();
     } else if (relay.current && elapsed - current.segmentStart >= 30 * 60_000) {
       // Each part must have its own container header and fit the STT service's
@@ -429,7 +471,9 @@ function useSession(account?: string) {
   return {
     account, serverBacked: Boolean(account), active, scope, recording, remote, starting, paused, seconds, bytes, stopReason, busy, summarizing, error, notice, selected, failedAudio, pendingUploads,
     start, finish, togglePause, transcribe, summarize, reset, setNotice, setError, setSelected, processing,
+    dismissNotice() { setNotice(false); setError(""); setBytes(0); setFailedAudio(null); },
     continueInBackground,
+    recordingControlsRef, hasVisibleControls: visibleControls > 0,
     title, notes,
     setTitle(value: string) { draft.current.title = value; setTitle(value); if (remote) relay.current?.command("edit", { title: value }); else relay.current?.broadcast({ title: value }); },
     setNotes(value: string) { draft.current.notes = value; setNotes(value); if (remote) relay.current?.command("edit", { notes: value }); else relay.current?.broadcast({ notes: value }); },
@@ -468,29 +512,32 @@ export function MeetingBar() {
   const session = useMeetingSession();
   if (!session || (!session.active && !session.notice)) return null;
   const { recording, seconds, bytes, paused, stopReason, starting, busy, summarizing, error } = session;
-  const warning = bytes >= recordingWarningBytes || seconds >= recordingWarningSeconds;
+  const warning = bytes >= recordingWarningBytes;
   const processing = busy || summarizing;
   if (processing && !recording && !session.remote && !stopReason) return null;
   const message = starting ? "Đang chờ quyền micro" : processing ? "" : error || "Biên bản cuộc họp đã sẵn sàng.";
   const button = cn("inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low", focus);
   const pauseLabel = paused ? "Tiếp tục ghi âm" : "Tạm dừng ghi âm";
   const assistantPath = tabToPath("TRỢ LÝ AI");
-  return <section aria-label="Điều khiển cuộc họp" className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm text-on-surface">
+  return <section aria-label="Điều khiển cuộc họp" className={cn(
+    "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm text-on-surface",
+    !session.active && !error ? "justify-end" : "justify-center",
+  )}>
     {recording || session.remote ? <>
       <span className="inline-flex items-center gap-2">
         <Mic aria-hidden="true" className={cn("size-4", paused ? "text-on-surface-variant" : "text-error")} />
         <span role="status">{paused ? "Đã tạm dừng" : "Đang ghi âm"}</span>
         <span role="timer" className="font-medium tabular-nums">{clock(seconds)}</span>
       </span>
-      <div className="flex items-center gap-2">
+      {!session.hasVisibleControls && <div className="flex items-center gap-2">
         <button type="button" className={button} aria-label={pauseLabel} title={pauseLabel} onClick={session.togglePause}>
           {paused ? <Play className="size-4" aria-hidden="true" /> : <Pause className="size-4" aria-hidden="true" />}
         </button>
         <button type="button" className={button} aria-label="Hoàn tất ghi âm" title="Hoàn tất ghi âm" onClick={() => session.finish()}>
           <Square className="size-4 fill-current text-error" aria-hidden="true" />
         </button>
-      </div>
-      {warning && <p role="alert" className="text-pretty text-center font-medium text-error">Sắp đến giới hạn ghi âm. Hệ thống sẽ tự dừng và tóm tắt khi ghi đủ {recordingLimitLabel} hoặc khi bản ghi gần đạt {recordingSizeLabel}.</p>}
+      </div>}
+      {warning && <p role="alert" className="text-pretty text-center font-medium text-error">Sắp đến giới hạn dung lượng ghi âm. Hệ thống sẽ tự dừng và tóm tắt khi bản ghi đạt {recordingSizeLabel}.</p>}
       {session.pendingUploads > 0 && <p role="status" className="text-pretty text-center text-on-surface-variant">
         Còn <span className="tabular-nums">{session.pendingUploads}</span> đoạn âm thanh chờ đồng bộ. Hệ thống sẽ tự thử lại.
       </p>}
@@ -502,7 +549,7 @@ export function MeetingBar() {
       {session.failedAudio && <button type="button" onClick={session.retry} className={cn("min-h-9 rounded-lg px-3 font-medium no-underline hover:bg-surface-container-low", focus)}>Thử lại</button>}
       {session.selected && !session.active && !session.scope.includes(":quotation:") && window.location.pathname !== assistantPath &&
         <a href={assistantPath} onClick={followMeetingLink} className={cn("inline-flex min-h-9 items-center rounded-lg px-3 font-medium no-underline hover:bg-surface-container-low", focus)}>Xem biên bản</a>}
-      {!session.active && <button type="button" aria-label="Đóng thông báo cuộc họp" className={button} onClick={() => session.setNotice(false)}><X className="size-4" aria-hidden="true" /></button>}
+      {(!session.active || session.failedAudio) && <button type="button" aria-label="Đóng thông báo cuộc họp" className={button} onClick={session.dismissNotice}><X className="size-4" aria-hidden="true" /></button>}
     </>}
   </section>;
 }
