@@ -302,7 +302,7 @@ it("continues past 200, respects rate limits and resumes publication without dup
   );
   const record = {
     ...doc,
-    id: "legacy:2197",
+    id: "legacy:15749",
     symbol: "99984/2020/QH14",
     textHash: "d".repeat(64),
   };
@@ -317,6 +317,7 @@ it("continues past 200, respects rate limits and resumes publication without dup
     Array.from({ length: 200 }, (_, i) => ({
       ...row,
       _id: "legacy:100000000" + i,
+      symbol: "1/TB-VPCP",
       identity: "prior" + i,
       sourceCheck: {
         at: new Date(),
@@ -336,11 +337,11 @@ it("continues past 200, respects rate limits and resumes publication without dup
   await queueBulk({ mode: "resume", parent }, "one");
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce(reply(record, "18194", "CHL"))
+    .mockResolvedValueOnce(reply(record, "19055", "CHL"))
     .mockResolvedValueOnce(
       new Response("", { status: 429, headers: { "retry-after": "180" } }),
     )
-    .mockResolvedValueOnce(reply(record, "18194", "CHL"));
+    .mockResolvedValueOnce(reply(record, "19055", "CHL"));
   vi.stubGlobal("fetch", fetchMock);
   try {
     await runBulk();
@@ -369,7 +370,7 @@ it("continues past 200, respects rate limits and resumes publication without dup
       next: 201,
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock.mock.calls[0][0]).toContain("/doc/18194");
+    expect(fetchMock.mock.calls[0][0]).toContain("/doc/19055");
     expect(await approvedParts(record.id)).toHaveLength(2);
     const batch = (await records.findOne({ _id: record.id }))!.batch;
     expect(result.available).toContainEqual({
@@ -387,3 +388,123 @@ it("continues past 200, respects rate limits and resumes publication without dup
     vi.unstubAllGlobals();
   }
 }, 60000);
+
+it("revisits a prior portal result on explicit resume without resetting the cursor or double counting", async () => {
+  const records = reviewRecords();
+  await records.updateMany(
+    { status: "review" },
+    { $set: { group: "blocked" } },
+  );
+  const rec = {
+    ...doc,
+    id: "legacy:10807",
+    symbol: "357/1999/QĐ-TCBĐ",
+    textHash: "a".repeat(64),
+  };
+  const bytes = gzipSync(JSON.stringify(rec) + "\n");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  await uploadSupplement(hash, 0, 1, bytes);
+  await queueSupplement([hash]);
+  await runSupplement();
+  const parent = "old-suspended";
+  await records.updateOne(
+    { _id: rec.id },
+    {
+      $set: {
+        group: "check",
+        revision: 1,
+        sourceCheck: {
+          at: new Date(),
+          batch: parent,
+          outcome: "source",
+          reason: "portal",
+          url: "https://vanban.chinhphu.vn/?pageid=27160&docid=123",
+        },
+      },
+    },
+  );
+  await mongoose.connection
+    .db!.collection<{ _id: string; [key: string]: unknown }>(
+      "legal_review_batches",
+    )
+    .insertOne({
+      _id: parent,
+      mode: "continuous",
+      created: new Date(),
+      status: "paused",
+      next: 1,
+      total: 1,
+      offset: 1,
+      items: [],
+      cursor: rec.id,
+      end: rec.id,
+      matched: 1,
+      skipped: 0,
+      actor: "one",
+      note: "test",
+      failures: [],
+    });
+  const f = vi.fn().mockResolvedValueOnce(reply(rec, "86894", "HHL"));
+  vi.stubGlobal("fetch", f);
+  try {
+    await queueBulk({ mode: "resume", parent }, "one");
+    await runBulk();
+    expect((await bulkStatus()).recent[0]).toMatchObject({
+      next: 1,
+      total: 1,
+      status: "done",
+      matched: 1,
+      published: 0,
+    });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect((await records.findOne({ _id: rec.id }))?.sourceCheck).toMatchObject(
+      { officialId: "86894", outcome: "inactive" },
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 30000);
+
+it("uses only the official portal when a year-qualified symbol has no ZIP mapping", async () => {
+  const symbol = "99985/2020/QH14";
+  const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    if (url !== "https://vanban.chinhphu.vn/") throw Error("unexpected host");
+    return new Response('<input name="example$txtSearchKeyword" />');
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const records = reviewRecords();
+    await records.updateMany(
+      { status: "review" },
+      { $set: { group: "blocked" } },
+    );
+    await records.insertOne({
+      _id: "legacy:985",
+      symbol,
+      group: "check",
+      status: "review",
+      page: "test",
+      line: 1,
+      title: doc.title,
+      issueDate: doc.issueDate,
+      issuingAuthority: doc.issuingAuthority,
+      textHash: doc.textHash,
+      identity: "no-hint",
+    });
+    await queueBulk(
+      { mode: "continuous", confirmed: true, autoPublish: true },
+      "one",
+    );
+    await runBulk();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      "https://vanban.chinhphu.vn/",
+      "https://vanban.chinhphu.vn/",
+    ]);
+    expect(await records.findOne({ symbol })).toMatchObject({
+      status: "review",
+      sourceCheck: { outcome: "unmatched" },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 30000);

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { validPublicId } from "./legal-vbpl-lookup";
 import { createHash } from "node:crypto";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
@@ -34,7 +35,9 @@ function requireValue(ok: unknown, message: string): asserts ok {
 }
 function validId(id: string) {
   requireValue(
-    typeof id === "string" && /^(?:legacy|partial):\d{1,18}$/.test(id),
+    typeof id === "string" &&
+      (/^legacy:\d{1,18}$/.test(id) ||
+        (id.startsWith("partial:") && validPublicId.test(id.slice(8)))),
     "Mã văn bản không hợp lệ.",
   );
 }
