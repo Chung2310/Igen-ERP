@@ -183,7 +183,7 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   const raw = normalizeLegal(query);
   const lookup = raw.replace(/^(?:de nghi |xin |cho toi |cho minh |cho em )?(?:hoi ve|tim hieu ve|tra cuu (?:quy dinh )?ve|can cu phap ly ve|quy dinh nao dieu chinh(?: van de)?|dieu luat nao quy dinh ve) /, "")
     .replace(/ (?:duoc quy dinh (?:nhu the nao|ra sao|o dieu nao)|thi xem dieu nao|thi xem o dau)$/, "");
-  if (lawTitles && lookup !== raw && lookup.split(" ").length >= 3) {
+  if (lawTitles && lookup.split(" ").length >= 3) {
     const names = (vectors ??= buildTopics(data)).headings;
     const hits = data.topics.filter(([id],i) => allowed.has(id) && (names[i] === lookup ||
       (names[i].length >= 100 && names[i].startsWith(lookup + " "))));
@@ -246,9 +246,15 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   const exactHeadings = new Set<number>();
   const scope = subjectScope(query);
   const phrases = cues.length ? terms.filter(t => t.includes(" ")).map(t => " " + t + " ") : [];
+  const literalQuery=" "+raw+" ";
   const ranked = [...scores]
     .filter(([i, score]) => {
       const title = " " + headings[i] + " ";
+      // Reward an uninterrupted heading regardless of the way the request
+      // is phrased. Keep normal scope, qualifier and coverage checks in force.
+      const literalHeading = wordCounts[i]>=2 && literalQuery.includes(title) && headings[i].split(" ").length>=4 &&
+        wordCounts[i]>=significant.length*0.5 &&
+        !/\b(?:ngoai le|tru khi|khong|mien|cam|thoi han|bao lau|o dau|bao nhieu|nuoc ngoai|tre em|ngoai tru|hoac|va|\d+)\b/.test(literalQuery.replace(title," "));
       const cue = cues.length ? cues.filter(c => title.includes(" " + c + " ")) : cues;
       const scoped = !!scope;
       const focused = cue.length > 0 && ((scoped && score >= total * 0.1) ||
@@ -280,7 +286,7 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
       const objective = short && wordCounts[i] === 2 ? 3 : 1;
       const evidence = focused && leading ? Math.max(coverage, 0.55) : coverage;
       priority.set(i, score * evidence * emphasis * action * objective * (domainWeights.get(index.topics[i][0]) ?? 1)
-        * (intent ? 3 : exact ? 1.6 : completeHeading ? 3 : prefix ? 1.35 : 1) / Math.sqrt(5 + length));
+        * (literalHeading ? 5 : intent ? 3 : exact ? 1.6 : completeHeading ? 3 : prefix ? 1.35 : 1) / Math.sqrt(5 + length));
       return true;
     })
     .sort(([a], [b]) => priority.get(b)! - priority.get(a)!);

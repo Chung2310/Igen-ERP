@@ -1,5 +1,5 @@
 import { expandLegal, subjectScope } from "./legal-research";
-import { inferDomains, domainOverlap } from "./legal-domains";
+import { inferDomains, domainOverlap, matchesField } from "./legal-domains";
 import type { LegalTarget } from "./legal-seed";
 
 type Document = {
@@ -25,7 +25,7 @@ function titleOf(row: Document) {
 export function eligible(row: Document, day: string, filters: Filters) {
   return Boolean(row.effectiveDate) && row.effectiveDate <= day && (!row.expiryDate || row.expiryDate >= day) && ["effective", "partially_effective"].includes(row.status)
     && (!filters.jurisdiction || row.jurisdiction === filters.jurisdiction)
-    && (!filters.field || fold(row.field || "").includes(fold(filters.field)))
+    && matchesField(row,filters.field)
     && (!filters.authority || fold(row.issuingAuthority).includes(fold(filters.authority)));
 }
 

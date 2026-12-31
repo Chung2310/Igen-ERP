@@ -64,3 +64,15 @@ export function searchDomains(doc:Doc) {
 export function domainOverlap(wanted:string[],doc:Doc) {
   return wanted.length && searchDomains(doc).some(label=>wanted.includes(label)) ? 0.3 : 0;
 }
+
+const unaccent=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").replace(/đ/g,"d");
+export function matchesField(doc:Doc,field?:string) {
+  if(!field) return true;
+  const query=field.trim().normalize("NFC").toLowerCase();
+  const plain=query===unaccent(query);
+  const matches=(label:string)=>{
+    const value=label.normalize("NFC").toLowerCase();
+    return value.includes(query) || (plain && unaccent(value).includes(query));
+  };
+  return matches(doc.field || "") || searchDomains(doc).some(matches);
+}

@@ -23,4 +23,6 @@ node --import tsx tools/legal-title-coverage.mjs
 node --import tsx tools/legal-retrieval-check.mjs
 ```
 
-Có thể truyền đường dẫn JSON đầu ra cho lệnh thứ hai để lưu danh sách gợi ý và từng câu kiểm thử. Bài kiểm tra dùng hai mẫu câu cho 1.200 tiêu đề điều, giữ nguyên cụm từ chủ đề. Đây là phép đo định tuyến trên chỉ mục, không đánh giá câu trả lời sinh bởi AI, độ đầy đủ của sửa đổi hay độ chính xác của nhãn suy luận.
+Có thể truyền đường dẫn JSON đầu ra cho lệnh thứ hai để lưu danh sách gợi ý và từng câu kiểm thử. Bài kiểm tra dùng sáu cách hỏi trên cùng 1.200 tiêu đề điều, giữ nguyên cụm từ chủ đề. Hai mẫu ban đầu có quy tắc nhận diện riêng. Bốn mẫu bổ sung được báo cáo riêng, gồm ba cách diễn đạt khác và một truy vấn chỉ có tên chủ đề. Mỗi nhóm so sánh kết quả đứng đầu với mốc develop 8381e755 và ghi thêm kết quả trong ba vị trí đầu. Đây là phép đo định tuyến trên chỉ mục, không đánh giá câu trả lời sinh bởi AI, độ đầy đủ của sửa đổi hay độ chính xác của nhãn suy luận.
+
+Danh mục, tra cứu và Hỏi đáp dùng chung bộ lọc lĩnh vực theo nhãn gốc hoặc gợi ý. Khi người dùng nhập có dấu, hệ thống giữ dấu để phân biệt các từ như “thuế” và “thuê”. Hai mã của cùng một văn bản được gộp khi xác định đích sửa đổi. Phạm vi điều được duyệt vẫn kiểm tra riêng theo từng bản ghi. Cần lập lại chỉ mục điều sau triển khai để bổ sung những liên kết mà lần lập trước đã bỏ sót.
