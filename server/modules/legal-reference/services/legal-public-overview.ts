@@ -6,7 +6,7 @@ import { date } from "./legal-review";
 import { ministryDirectory } from "./legal-seed";
 
 const publicArticle=(url:string)=>/^https:\/\/(?:xaydungchinhsach\.chinhphu|baochinhphu)\.vn\/[a-z0-9-]{8,220}\.htm$/.test(url);
-type Article={title:string;sourceUrl:string;published:string;text:string};
+type Article={lead?:string;title:string;sourceUrl:string;published:string;text:string};
 
 // Rank complete, contiguous passages across a long publication. Do not join
 // unrelated paragraphs into a new quotation or infer a change from a date alone.
@@ -92,26 +92,40 @@ async function readArticle(url:string,day:string,topic:string,focus?:string):Pro
   const body=articleBody(html);
   if(!heading || !body) return;
   const title=await extractLegalText(Buffer.from(heading),"title.html");
+  const summary=html.match(/<h2[^>]*data-role="sapo"[^>]*>([\s\S]*?)<\/h2>/i)?.[1];
+  const lead=summary ? await extractLegalText(Buffer.from(summary),"lead.html").catch(()=>undefined) : undefined;
   const content=await extractLegalText(Buffer.from(body),"article.html");
   if(!(" "+normalizeLegal(title+" "+content)+" ").includes(" luat "+topic+" ")) return;
-  return {title,sourceUrl:url,published,text:relevantPassages(content,day,focus)};
+  return {title,lead,sourceUrl:url,published,text:relevantPassages(content,day,focus)};
 }
 
 // A reviewed pointer must exist in this specific publication. Never infer a
 // clause from a nearby number or from a different article on the same page.
-export function verifiedBasis(page:Pick<Article,"title"|"text">,raw:unknown) {
-  const symbol=/\b\d{1,5}\/(?:19|20)\d{2}\/[A-ZĐ][A-ZĐ0-9-]{1,30}\b/u;
-  const heading=page.title.match(symbol)?.[0];
+export function verifiedBasis(page:Pick<Article,"title"|"text"|"lead">,raw:unknown) {
+  const symbol=/(?<![\d.])\d{1,5}(?:\.\d{1,5})*\/(?:19|20)\d{2}\/[A-ZĐ][A-ZĐ0-9-]{1,30}\b/u;
+  const uniqueSymbol=(value:string)=>{
+    const found=[...new Set(value.match(new RegExp(symbol.source,"gu")) ?? [])];
+    return found.length===1 ? found[0] : undefined;
+  };
+  const lead=page.lead ?? "";
+  const heading=uniqueSymbol(page.title) ?? (/(?:^|\s)theo (?:nghị quyết|nghị định|thông tư|luật|quyết định) (?:số )?\d/iu.test(lead)
+    ? uniqueSymbol(lead) : undefined);
   if(!raw || typeof raw!=="object") return heading;
   const {document,provision}=raw as Record<string,unknown>;
-  const content=(page.title+"\n"+page.text).normalize("NFC").replace(/\s+/g," ");
+  const content=(page.title+"\n"+lead+"\n"+page.text).normalize("NFC").replace(/\s+/g," ");
   const matches:string[]=content.match(new RegExp(symbol.source,"gu")) ?? [];
   const doc=typeof document==="string" && matches.includes(document) ? document : undefined;
   if(!doc) return heading;
   if(typeof provision!=="string" || !/^(?:điểm [a-zđ] )?(?:khoản \d{1,3}[a-z]? )?Điều \d{1,4}[a-z]?$/iu.test(provision))
     return doc;
   const ref=new RegExp("(?:^|\\s|[,(])"+provision+"(?=\\s|[.,;:)]|$)","iu");
-  return ref.test(content) ? provision+" · "+doc : doc;
+  const match=ref.exec(content);
+  if(!match) return doc;
+  // A publication may cite an amended provision and a separate amending act.
+  const after=content.slice(match.index+match[0].length);
+  const attached=after.match(/^\s+(?:của\s+)?(?:Bộ luật|Luật|Nghị định|Nghị quyết|Thông tư|Quyết định)\s+(?:[\p{L} ]{1,60}\s+)?(\d[\d.]*\/\d{4}\/[A-ZĐ0-9-]+)/iu)?.[1];
+  if(attached ? attached!==doc : new Set(matches).size!==1) return doc;
+  return provision+" · "+doc;
 }
 
 // Web search only sees a public law name. Never use generated snippets or model URLs as evidence.
@@ -166,10 +180,17 @@ export async function publicLawOverview(topic:string,day:string,focus?:string) {
     if(!kept.length) return;
     const cited=[...new Set(kept.map(i=>i.page))];
     const sources=cited.map((id,index)=>({title:pages[id].title,sourceUrl:pages[id].sourceUrl,citation:"["+(index+1)+"]"}));
-    const pointSources=kept.map(item=>({
-      label:verifiedBasis(pages[item.page],review.basis?.[items.indexOf(item)]),
-      citation:sources[cited.indexOf(item.page)].citation,
-    }));
+    const pointSources=kept.map(item=>{
+      const page=pages[item.page];
+      let label=verifiedBasis(page,review.basis?.[items.indexOf(item)]);
+      if(label) {
+        const doc=label.split(" · ").at(-1)!;
+        const prefix=[page.title,page.lead,page.text].join(" ").split(doc)[0];
+        const kind=prefix.match(/(Nghị quyết|Nghị định|Thông tư|Quyết định)\s+(?:số\s+)?$/iu)?.[1];
+        if(kind) label=label.replace(doc,kind+" "+doc);
+      }
+      return {label,citation:sources[cited.indexOf(item.page)].citation};
+    });
     const changeVerified=kept.some(changed);
     const answer=kept.map(item=>{
       const citation=sources[cited.indexOf(item.page)].citation;

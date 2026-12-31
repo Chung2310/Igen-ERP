@@ -1,12 +1,13 @@
 import { openrouterChat } from "../../../service/openrouter.service";
 import { ERP_LLM_MODEL } from "../../../../shared/llm-model";
 import { normalizeLegal } from "./legal-research";
+import { parseReference } from "./legal-target";
 import { complexSituation } from "./legal-narrative";
 import type { LegalStage } from "../../../../src/shared/legal-stage";
 
 type Mode = "issued" | "effective" | "asOf";
 type Topic = { label: string; search: string; alternative: string };
-type Plan = { topics: Topic[]; dates: string[]; mode: Mode; intents: string[] };
+type Plan = { caseDraft?:unknown; topics: Topic[]; dates: string[]; mode: Mode; intents: string[] };
 type Row = {
   sourceUrl: string; status?:string; field?: string; title: string; symbol: string; article?: string; clause?: string; point?: string;
   text: string; effectiveDate?: string; issueDate?: string; versionNumber: number;
@@ -85,16 +86,48 @@ async function ask(instruction: string, data: unknown, stage: "planning" | "asse
   }
 }
 
+function usableTopic(item:Partial<Topic> | null, situation:boolean):Topic | undefined {
+  if(!clean(item?.label)) return;
+  const search=clean(item.search) ? item.search : undefined;
+  const alternative=clean(item.alternative) ? item.alternative : undefined;
+  if(search && alternative) return {label:item.label,search,alternative};
+  // One valid case query is enough. A missing alternative must not
+  // suppress the other issues or duplicate the lookup.
+  const only=search || alternative;
+  if(situation && only) return {label:item.label,search:only,alternative:only};
+}
+
 type CaseFacts = Partial<Record<"parties"|"events"|"claims"|"questions",string[]>>;
 
-async function planTopics(query: string, intents: string[], options:string[], reviewedSubjects:string[], facts:CaseFacts) {
-  const situation=intents.includes("tình huống phức tạp");
-  const raw = situation ? await ask([
+async function analyzeCase(query:string, classify=false) {
+  return ask([
+    classify ? 'Phân loại theo nghĩa của cả câu, không căn cứ vào từ khóa. Nếu chỉ tra quy định chung, định nghĩa hoặc không có sự việc cụ thể, trả {"case":false}. Nếu người dùng kể sự việc thực tế hoặc giả định cần áp dụng luật, kể cả lời kể ngắn, không có đại từ hay dấu hỏi, thêm "case":true vào JSON dưới đây.' : "",
     "Phân tích một vụ việc, không phải tổng quan. Phân biệt từng bên, thứ tự sự kiện, giấy tờ, hành vi, câu nói của người khác và điều khách thực sự muốn biết. Nhận định thuật lại là giả thuyết phải kiểm chứng.",
-    "Trước khi chọn truy vấn, lập bản tóm tắt có cấu trúc. Chép nguyên cụm từ trong lời người hỏi vào parties (các bên), events (sự kiện theo thời gian), claims (lời khuyên hoặc nhận định cần kiểm chứng), questions (từng yêu cầu). Không thêm suy luận vào dữ kiện. Giữ phủ định và mốc thời gian. Bỏ trống mục chưa có.",
+    "Trước khi chọn truy vấn, lập bản tóm tắt có cấu trúc. Chép nguyên cụm từ trong lời người hỏi vào parties (các bên), events (sự kiện theo thời gian), claims (lời khuyên hoặc nhận định cần kiểm chứng), questions (từng yêu cầu). Không thêm suy luận vào dữ kiện. Giữ phủ định và mốc thời gian. Câu hỏi tiếp bổ sung dữ kiện cho vụ việc ban đầu. Ưu tiên thông tin đính chính gần nhất, hiểu lỗi gõ theo ngữ cảnh, không đổi sang giải thích định nghĩa và không hỏi lại dữ kiện đã có. Bỏ trống mục chưa có.",
     "Từ đó lập 1 đến 5 hướng tra độc lập, bao quát căn cứ phát sinh hoặc mất quyền, tác động của thời gian, khả năng yêu cầu bảo vệ và cách thực hiện nếu liên quan. Phân biệt thời hiệu yêu cầu với thời gian thực hiện hành vi. Không tự gán quan hệ, tư cách hoặc loại giấy tờ.",
-    'Trả JSON {"parties":[],"events":[],"claims":[],"questions":[],"topics":[{"label":"ý cần kiểm chứng","search":"cụm tra pháp lý","alternative":"thuật ngữ khác"}],"missingFact":"cụm danh từ chỉ một dữ kiện chưa rõ"}. Mỗi cụm dưới 70 ký tự, chỉ chữ và khoảng trắng, không tên riêng, mã, số, địa chỉ hay kết luận. Mỗi truy vấn phải đủ nghĩa khi tra riêng và nêu đúng lĩnh vực. missingFact không hỏi thông tin định danh. Nếu đã đủ dữ kiện thì để trống.',
-  ].join(" "),{query}) : await ask('Phân tách mọi ý hỏi, kể cả các lĩnh vực liên quan trực tiếp. Phân loại các ý định bổ sung trong danh sách thủ tục, rủi ro, nhiều lĩnh vực, so sánh, cập nhật. Với câu hỏi rộng đề xuất 2 hoặc 3 lựa chọn ngắn bằng từ thông dụng cho khách, như các việc cần làm hoặc quyền lợi, không dùng tên văn bản hay số hiệu. Trả JSON {"options":["chủ đề thực tế"],"intents":["thủ tục"],"topics":[{"label":"chủ đề","search":"cụm từ pháp lý","alternative":"cách tra khác"}]}. Tối đa 5 chủ đề. Mỗi label và option chỉ 3 đến 6 từ. Mỗi search và alternative là một cụm chuyên biệt từ 4 đến 8 từ, dưới 70 ký tự. Không gộp nhiều ý trong một cụm. Dùng tiếng Việt, chỉ chữ và khoảng trắng, giữ lĩnh vực ở mỗi cụm. Không tên riêng, số hiệu hoặc ngày. Khi câu hỏi rộng, hệ thống đã tự tìm văn bản gốc và hướng dẫn. Hãy dành ba truy vấn đầu cho ba việc cụ thể thường gặp, mỗi việc phải có từ khóa chuyên biệt để tìm điều khoản áp dụng, tuyệt đối không thêm cụm thay đổi mới hoặc chuyển tiếp vào ba truy vấn này. Dùng tên các việc đó cho options. Tránh cụm chung như quy định hiện hành, vấn đề thực tế hoặc quyền và nghĩa vụ. Chỉ khi khách hỏi điểm mới hoặc yêu cầu so sánh, tìm thêm các thay đổi ảnh hưởng đến những việc đó. Nếu có activity, tối đa ba nhóm việc, không mở rộng sang lĩnh vực khác. Khi có câu hỏi tiếp, tập trung vào ý hỏi cuối. Khi có activity, chỉ tìm quy định cho hoạt động đó theo thứ tự việc cần làm, điều kiện bắt buộc, trường hợp miễn và thủ tục. Không giả định thêm quy mô, nghề, địa bàn. Khi chưa biết hoàn cảnh vẫn tìm quy tắc chung. Giữ đúng phạm vi câu hỏi. Nếu có reviewedSubjects, ưu tiên hai chủ đề thực tế có thể giải thích từ các đoạn đã rà soát, tìm thêm văn bản khác cho các chủ đề này. Không coi các đoạn đó là thay đổi mới.', {query,intents,reviewedSubjects,activity:overviewSubject(query),initialQuestion:activityQuestion(query)});
+    'Trả JSON {"parties":[],"events":[],"claims":[],"questions":[],"topics":[{"label":"ý cần kiểm chứng","search":"cụm tra pháp lý","alternative":"thuật ngữ khác"}],"missingFact":"cụm danh từ chỉ một dữ kiện chưa rõ"}. Mỗi label 3 đến 6 từ, search và alternative 4 đến 8 từ khóa, không thêm cụm theo pháp luật Việt Nam. Mỗi cụm dưới 70 ký tự, chỉ chữ và khoảng trắng, không tên riêng, mã, số, địa chỉ hay kết luận. Mỗi truy vấn phải đủ nghĩa khi tra riêng và nêu đúng lĩnh vực. missingFact không hỏi thông tin định danh. Nếu đã đủ dữ kiện thì để trống.',
+  ].join(" "),{query});
+}
+
+// For chat questions not covered by direct references or overview routing,
+// classify and plan in one call. Never promote a model-invented incident.
+export async function inferCaseRequest(query:string,asOf:Date,report:Report) {
+  const ref=parseReference(query);
+  if(ref.sourceUrl || ref.multipleLinks || ref.code || ref.title || ref.issueDate ||
+     ref.symbols.length || ref.articles?.length || /\b(?:dieu|khoan) \d+\b/.test(normalizeLegal(query))) return;
+  report("planning");
+  const raw=await analyzeCase(query,true);
+  if(!raw || typeof raw!=="object" || !("case" in raw) || raw.case!==true ||
+     !("events" in raw) || !Array.isArray(raw.events) ||
+     !raw.events.some(event=>typeof event==="string" && event.trim().length>=3 && query.includes(event)) ||
+     !("topics" in raw) || !Array.isArray(raw.topics) ||
+     !raw.topics.slice(0,5).some(t=>usableTopic(t,true))) return;
+  return {dates:[asOf.toISOString().slice(0,10)],mode:"asOf" as const,intents:["tình huống phức tạp"],caseDraft:raw};
+}
+
+async function planTopics(query: string, intents: string[], options:string[], reviewedSubjects:string[], facts:CaseFacts, caseDraft?:unknown) {
+  const situation=intents.includes("tình huống phức tạp");
+  const raw = situation ? (caseDraft ?? await analyzeCase(query)) : await ask('Phân tách mọi ý hỏi, kể cả các lĩnh vực liên quan trực tiếp. Phân loại các ý định bổ sung trong danh sách thủ tục, rủi ro, nhiều lĩnh vực, so sánh, cập nhật. Với câu hỏi rộng đề xuất 2 hoặc 3 lựa chọn ngắn bằng từ thông dụng cho khách, như các việc cần làm hoặc quyền lợi, không dùng tên văn bản hay số hiệu. Trả JSON {"options":["chủ đề thực tế"],"intents":["thủ tục"],"topics":[{"label":"chủ đề","search":"cụm từ pháp lý","alternative":"cách tra khác"}]}. Tối đa 5 chủ đề. Mỗi label và option chỉ 3 đến 6 từ. Mỗi search và alternative là một cụm chuyên biệt từ 4 đến 8 từ, dưới 70 ký tự. Không gộp nhiều ý trong một cụm. Dùng tiếng Việt, chỉ chữ và khoảng trắng, giữ lĩnh vực ở mỗi cụm. Không tên riêng, số hiệu hoặc ngày. Khi câu hỏi rộng, hệ thống đã tự tìm văn bản gốc và hướng dẫn. Hãy dành ba truy vấn đầu cho ba việc cụ thể thường gặp, mỗi việc phải có từ khóa chuyên biệt để tìm điều khoản áp dụng, tuyệt đối không thêm cụm thay đổi mới hoặc chuyển tiếp vào ba truy vấn này. Dùng tên các việc đó cho options. Tránh cụm chung như quy định hiện hành, vấn đề thực tế hoặc quyền và nghĩa vụ. Chỉ khi khách hỏi điểm mới hoặc yêu cầu so sánh, tìm thêm các thay đổi ảnh hưởng đến những việc đó. Nếu có activity, tối đa ba nhóm việc, không mở rộng sang lĩnh vực khác. Khi có câu hỏi tiếp, tập trung vào ý hỏi cuối. Khi có activity, chỉ tìm quy định cho hoạt động đó theo thứ tự việc cần làm, điều kiện bắt buộc, trường hợp miễn và thủ tục. Không giả định thêm quy mô, nghề, địa bàn. Khi chưa biết hoàn cảnh vẫn tìm quy tắc chung. Giữ đúng phạm vi câu hỏi. Nếu có reviewedSubjects, ưu tiên hai chủ đề thực tế có thể giải thích từ các đoạn đã rà soát, tìm thêm văn bản khác cho các chủ đề này. Không coi các đoạn đó là thay đổi mới.', {query,intents,reviewedSubjects,activity:overviewSubject(query),initialQuestion:activityQuestion(query)});
   if(situation && raw && typeof raw==="object") {
     for(const key of ["parties","events","claims","questions"] as const) {
       const values=(raw as Record<string,unknown>)[key];
@@ -115,8 +148,8 @@ async function planTopics(query: string, intents: string[], options:string[], re
   }
   if (raw && typeof raw === "object" && "topics" in raw && Array.isArray(raw.topics)) {
     for (const item of raw.topics.slice(0,5)) {
-      if (!clean(item?.label) || !clean(item.search) || !clean(item.alternative)) continue;
-      if (!topics.some(t => normalizeLegal(t.search) === normalizeLegal(item.search))) topics.push({label:item.label,search:item.search,alternative:item.alternative});
+      const topic=usableTopic(item,situation);
+      if (topic && !topics.some(t=>normalizeLegal(t.search)===normalizeLegal(topic.search))) topics.push(topic);
     }
   }
   if (topics.length) return activityQuestion(query) ? topics.slice(0,2) : topics;
@@ -216,7 +249,7 @@ async function assess<T extends Row>(query:string, mode:Mode, groups:Group<T>[],
 const evidenceKey = (row:Row) => JSON.stringify([row.sourceUrl,row.symbol,row.versionNumber,row.article,row.clause,row.point,row.text]);
 
 export async function research<T extends Row>(
-  query:string, request: Pick<Plan,"dates"|"mode"|"intents">,
+  query:string, request: Omit<Plan,"topics">,
   lookup:(phrase:string, day:string, mode:Mode)=>Promise<T[] | null>,
   report:Report,
   namedLaw?: { name: string; lookup: (day: string) => Promise<T[]>; related?: (day:string)=>Promise<T[]>; official?: (day:string)=>Promise<T[]> },
@@ -236,7 +269,7 @@ export async function research<T extends Row>(
     (!row.issueDate || row.issueDate<=primaryDay) && (!row.effectiveDate || row.effectiveDate<=primaryDay))
     .slice(0,4).map(row=>row.text.slice(0,140)) : [];
   const caseFacts:CaseFacts={};
-  const topics = await planTopics(query,intents,options,reviewedSubjects,caseFacts);
+  const topics = await planTopics(query,intents,options,reviewedSubjects,caseFacts,request.caseDraft);
   const direct = namedLaw && { label: 'Văn bản gốc', search: namedLaw.name, alternative: namedLaw.name };
   const related = namedLaw?.related && { label:"Sửa đổi và hướng dẫn", search:namedLaw.name, alternative:namedLaw.name };
   const searches = [...(direct ? [direct] : []), ...(related ? [related] : []), ...topics];
