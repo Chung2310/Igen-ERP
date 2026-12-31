@@ -1,8 +1,10 @@
+import { UserModel } from "../../model/user.model";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { LegalPartner } from "./model";
-import { recordLegalReferral, syncLegalDebts } from "./finance";
+import { legalPartnerService } from "./router";
+import { recordManualCommission, recordLegalReferral, syncLegalDebts } from "./finance";
 import { financeTransaction } from "../finance/services/finance-posting.service";
 import { financeTreasuryService as treasury } from "../finance/services/finance-treasury.service";
 import { financialReportingService as reports } from "../finance/services/financial-reporting.service";
@@ -33,8 +35,10 @@ it("accrues once and settles only on treasury approval, including retry and roll
   expect((await reports.debts({ ...scope, branchId: "other" })).items).toHaveLength(0);
   await expect(reports.payDebt(scope, debt.id, { amount: 1, version: debt.version, key: "manual" }, "a")).rejects.toThrow();
   const account = await treasury.createAccount(scope, { name: "Tiền mặt", kind: "cash", openingOn: day, openingBalance: 500000 }, "a");
+  const creator = new mongoose.Types.ObjectId();
+  await UserModel.collection.insertOne({ _id: creator, companyCode: scope.companyCode, displayName: "Nguyễn Mai" } as any);
   const voucher = (key: string, amount: number) => treasury.createVoucher(scope, { accountId: account.id,
-    key, kind: "payment", debtId: debt.id, amount, description: "Hoa hồng", occurredOn: "2026-02-02" }, "a");
+    key, kind: "payment", debtId: debt.id, amount, description: "Hoa hồng", occurredOn: "2026-02-02" }, String(creator));
   const decide = (id: string, action = "approve") => treasury.decide(scope, id, { action, version: 0, reason: "Thử nghiệm" }, "b");
   const bad = await voucher("high", 600000);
   await expect(decide(bad.id)).rejects.toThrow(/không đủ/);
@@ -50,5 +54,31 @@ it("accrues once and settles only on treasury approval, including retry and roll
   expect(await financeTransaction(scope, s => syncLegalDebts(scope, s))).toBe(0);
   const report = await financeReport(scope, { from: day, to: "2026-02-10" });
   expect(report.summary).toMatchObject({ expense: 4000000, cashOut: 200000, payable: 3800000 });
+  expect(report.cash).toHaveLength(1);
+  expect(report.cash[0]).toMatchObject({ counterparty: "An", method: "cash", createdByName: "Nguyễn Mai", postedInTreasury: true });
+  expect(report.cash[0]).not.toHaveProperty("creatorId");
   expect(report.debts.payables[0].paidAmount).toBe(200000);
 }, 60000);
+
+it("posts manual commissions once without referrals and preserves them across rate changes", async () => {
+  const scope = { companyCode: "LAW", branchId: new mongoose.Types.ObjectId().toString() };
+  const partner = await LegalPartner.create({ branchId: scope.branchId, ownerId: "owner", name: "Mai", phone: "0000000021" });
+  const id = String(partner._id);
+  const entry = { key: "first", note: "Thưởng", amount: 1500000, date: "2026-01-01", createdBy: "owner" };
+  await recordManualCommission(scope, id, entry);
+  await recordManualCommission(scope, id, entry);
+  await expect(recordManualCommission(scope, id, { ...entry, amount: 1 })).rejects.toThrow();
+  await expect(recordManualCommission(scope, id, { ...entry, key: "bad", date: "2099-01-01" })).rejects.toThrow();
+  await expect(recordManualCommission({ ...scope, branchId: "other" }, id, entry)).rejects.toThrow();
+  const detail = () => legalPartnerService.getPartnerById("owner", id, scope.branchId);
+  expect(await detail()).toMatchObject({ totalCommission: 1500000, totalPaid: 0, unpaidBalance: 1500000, referredStudentsCount: 0 });
+  expect((await FinanceDebtModel.findOne(scope).orFail()).balance).toBe(1500000);
+  await expect(legalPartnerService.deletePartner("owner", id, scope.branchId)).rejects.toThrow(/hoa hồng/);
+  await recordLegalReferral(scope, id, { fullName: "An", fee: 49000000, registrationDate: entry.date });
+  expect(await detail()).toMatchObject({ commissionValue: 5, totalCommission: 3950000 });
+  await recordLegalReferral(scope, id, { fullName: "Anh", fee: 1000000, registrationDate: "2026-02-01" });
+  expect(await detail()).toMatchObject({ commissionValue: 8, totalCommission: 5500000 });
+  expect((await reports.profit(scope, { period: "2026-01" })).commissions[0].amount).toBe(5420000);
+  await LegalPartner.updateOne({ _id: id }, { isActive: false });
+  await expect(recordManualCommission(scope, id, { ...entry, key: "inactive" })).rejects.toThrow();
+});

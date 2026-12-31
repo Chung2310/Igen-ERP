@@ -1,3 +1,4 @@
+import type { ManualCommission } from "../student-management/interfaces/partner.interface";
 import type { ClientSession } from "mongoose";
 import { BranchModel } from "../../model/branch.model";
 import type { FinanceBranchScope } from "../finance/contracts";
@@ -31,10 +32,11 @@ export async function syncLegalDebts(scope: FinanceBranchScope, session: ClientS
   let changed = 0;
   for (const p of partners) {
     const id = String(p._id);
-    const items = groups.get(id);
-    if (!items?.length) continue;
+    const items = groups.get(id) || [];
+    const manual = p.manualCommissions || [];
+    if (!items.length && !manual.length) continue;
     const old = previous.find(d => d.legalPartnerId === id);
-    const { commissionRate, totalCommission: amount } = calculatePartnerCommission(items, levels.filter(l => l.ownerId === p.ownerId));
+    const { commissionRate, totalCommission: amount } = calculatePartnerCommission(items, levels.filter(l => l.ownerId === p.ownerId), manual);
     const paid = (p.payoutHistory || []).reduce((sum, v) => sum + v.amount, 0);
     const balance = amount - paid;
     if (!Number.isSafeInteger(amount) || balance < 0) throw invalid("Hoa hồng mới thấp hơn số đã trả hoặc vượt giới hạn.", 409);
@@ -45,6 +47,9 @@ export async function syncLegalDebts(scope: FinanceBranchScope, session: ClientS
       const fee = Number(item.fee);
       if (!Number.isSafeInteger(fee) || fee < 0) throw invalid("Giá trị dịch vụ không hợp lệ.");
       byDate.set(day, (byDate.get(day) || 0) + Math.round(fee * commissionRate / 100));
+    }
+    for (const item of manual) {
+      byDate.set(item.date, (byDate.get(item.date) || 0) + item.amount);
     }
     const legalAccruals = [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, amount]) => ({ date, amount }));
     const prior = new Map((old?.legalAccruals || []).map(r => [r.date, r.amount] as const));
@@ -69,6 +74,25 @@ export async function changeLegalLevels<T>(branchId: string | undefined, operati
     const result = await operation(session);
     if (result) await syncLegalDebts(scope, session);
     return result;
+  });
+}
+
+export async function recordManualCommission(scope: FinanceBranchScope, partnerId: string, entry: ManualCommission) {
+  if (!Number.isSafeInteger(entry.amount) || entry.amount < 1) throw invalid("Số tiền hoa hồng không hợp lệ.");
+  if (validDay(entry.date) > financeToday()) throw invalid("Ngày ghi nhận không được trong tương lai.");
+  return financeTransaction(scope, async session => {
+    const filter = { _id: partnerId, branchId: scope.branchId, isActive: true };
+    const partner = await LegalPartner.findOne(filter).session(session);
+    if (!partner) throw invalid("Đối tác không còn hoạt động trong chi nhánh.", 409);
+    const prior = partner.manualCommissions?.find(item => item.key === entry.key);
+    if (prior) {
+      if (prior.amount !== entry.amount || prior.date !== entry.date || prior.note !== entry.note || prior.createdBy !== entry.createdBy) {
+        throw invalid("Yêu cầu đã được dùng cho khoản hoa hồng khác.", 409);
+      }
+      return;
+    }
+    await LegalPartner.updateOne(filter, { $push: { manualCommissions: entry }, $inc: { __v: 1 } }, { session, runValidators: true });
+    await syncLegalDebts(scope, session, partnerId);
   });
 }
 

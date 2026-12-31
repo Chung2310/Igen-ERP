@@ -1,3 +1,4 @@
+import { LegalCommissionPanel } from "../../../../legal-partner/LegalCommissionPanel";
 import React, { useState, useEffect, useCallback } from 'react';
 import { useContext } from "react";
 import { PartnerScope } from "../partnerScope";
@@ -160,6 +161,10 @@ export function PartnerDetailModal({ isOpen, onClose, partnerId, onMutation, can
 
           {/* Tabs Content */}
           <div className="space-y-4 pt-2">
+            {legal && activeTab === 'info' && (
+              <LegalCommissionPanel key={partnerId} partnerId={partnerId} entries={partner.manualCommissions}
+                canCreate={canManage && partner.isActive} onSaved={handlePayoutSuccess} />
+            )}
             {activeTab === 'info' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-4">

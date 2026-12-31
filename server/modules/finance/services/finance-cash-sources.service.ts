@@ -11,32 +11,39 @@ import { financeToday } from "./financial-calculations";
 import { verifiedRepairRefunds } from "../../repair/services/repair-refunds";
 export type CashSource = { key: string; sourceType: string; sourceId: string; description: string; occurredOn: string; amount: number; method: string };
 export async function financeCashSources(scope: FinanceBranchScope): Promise<CashSource[]> {
+  const sources = await managementCashSources(scope);
+  return sources.map(({ creatorId, counterparty, ...source }) => source);
+}
+
+type ManagementSource = CashSource & { creatorId?: string; counterparty?: string };
+
+export async function managementCashSources(scope: FinanceBranchScope): Promise<ManagementSource[]> {
   const [orders, buybacks, debts, receivablePayments, payroll, commissions, receipts] = await Promise.all([
     RetailOrderModel.find({ ...scope, confirmedAt: { $exists: true } }).select("orderCode payments refunds").lean(),
     RetailAfterSaleModel.find({ ...scope, type: "buyback" }).select("code totalAmount paymentMethod createdAt").lean(),
-    FinanceDebtModel.find({ ...scope, "payments.0": { $exists: true } }).select("reference direction payments").lean(),
+    FinanceDebtModel.find({ ...scope, "payments.0": { $exists: true } }).select("reference direction payments partyName").lean(),
     ReceivableEntryModel.find({ ...scope, type: { $in: ["payment", "refund", "reversal"] }, paymentMethod: { $ne: "retail" } }).lean(),
     PayrollPaymentModel.find({ ...scope, status: "confirmed", paymentDate: { $exists: true } }).lean(),
     RetailCommissionPayoutModel.find(scope).lean(),
     GoodsReceiptModel.find({ ...scope, status: "confirmed", "financeTerms.paidAmount": { $gt: 0 } }).lean(),
   ]);
-  const result: CashSource[] = [];
-  const push = (key: string, sourceType: string, sourceId: unknown, description: string, at: unknown, amount: number, method = "") => { if (at && Number.isSafeInteger(amount) && amount !== 0) result.push({ key, sourceType, sourceId: String(sourceId), description: description || `Giao dịch ${sourceType}`, occurredOn: financeToday(new Date(String(at))), amount, method }); };
+  const result: ManagementSource[] = [];
+  const push = (key: string, sourceType: string, sourceId: unknown, description: string, at: unknown, amount: number, method = "", creatorId?: string, counterparty?: string) => { if (at && Number.isSafeInteger(amount) && amount !== 0) result.push({ key, sourceType, sourceId: String(sourceId), description: description || `Giao dịch ${sourceType}`, occurredOn: financeToday(new Date(String(at))), amount, method, creatorId, counterparty }); };
   for (const order of orders) {
     (order.payments || []).forEach((p, i) => push(`retail:${order._id}:payment:${i}`, "retail", order._id, `Thu đơn ${order.orderCode}`, p.paidAt, p.amount, p.method));
     (order.refunds || []).forEach((p, i) => push(`retail:${order._id}:refund:${i}`, "retail", order._id, `Hoàn đơn ${order.orderCode}`, p.refundedAt, -p.amount, p.method));
   }
   for (const row of buybacks) push(`buyback:${row._id}`, "buyback", row._id, row.code, row.createdAt, -row.totalAmount, row.paymentMethod);
-  for (const row of debts) for (const p of row.payments) push(`debt:${row._id}:${p.key}`, "debt", row._id, row.reference, p.at, row.direction === "receivable" ? p.amount : -p.amount);
+  for (const row of debts) for (const p of row.payments) push(`debt:${row._id}:${p.key}`, "debt", row._id, row.reference, p.at, row.direction === "receivable" ? p.amount : -p.amount, "", p.actorId, row.partyName);
   // A reversal of a charge/adjustment is not a cash flow; only cash-entry reversals qualify.
   const originalEntries = await ReceivableEntryModel.find({ ...scope, _id: { $in: receivablePayments.filter(p => p.type === "reversal" && p.reversalOfEntryId).map(p => p.reversalOfEntryId) } }).select("type paymentMethod").lean();
   for (const p of receivablePayments) {
     if (p.type === "reversal") { const original = originalEntries.find(e => String(e._id) === p.reversalOfEntryId); if (!original || !["payment", "refund"].includes(original.type) || original.paymentMethod === "retail") continue; }
     push(`receivable:${p._id}`, "receivable", p.receivableId, p.reference || "Thu/hoàn công nợ", p.createdAt, -p.amount, p.paymentMethod);
   }
-  for (const p of payroll) push(`payroll:${p._id}`, "payroll", p._id, p.note || "Thanh toán lương", p.paymentDate, -p.amount);
-  for (const p of commissions) push(`commission:${p._id}`, "commission", p._id, `Chi hoa hồng ${p.reference}`, `${p.businessDate}T12:00:00+07:00`, -p.amount, p.account);
-  for (const receipt of receipts as any[]) push(`receipt-paid:${receipt._id}`, "goods-receipt", receipt._id, `Đã trả khi nhập ${receipt.receiptCode}`, receipt.confirmedAt, -receipt.financeTerms.paidAmount, receipt.financeTerms.paymentMethod);
+  for (const p of payroll) push(`payroll:${p._id}`, "payroll", p._id, p.note || "Thanh toán lương", p.paymentDate, -p.amount, "", p.createdBy, p.lines?.length ? p.lines.length + " nhân viên" : undefined);
+  for (const p of commissions) push(`commission:${p._id}`, "commission", p._id, `Chi hoa hồng ${p.reference}`, `${p.businessDate}T12:00:00+07:00`, -p.amount, p.account, p.createdBy);
+  for (const receipt of receipts as any[]) push(`receipt-paid:${receipt._id}`, "goods-receipt", receipt._id, `Đã trả khi nhập ${receipt.receiptCode}`, receipt.confirmedAt, -receipt.financeTerms.paidAmount, receipt.financeTerms.paymentMethod, receipt.confirmedBy, receipt.supplierName);
   for (const row of await verifiedRepairRefunds(scope)) push(`repair-refund:${row._id}:${row.refund.key}`, "repair-refund", row._id, `Hoàn sửa chữa ${row.ticketCode}`, row.refund.at, -row.refund.amount);
   return result;
 }

@@ -9,7 +9,16 @@ export interface IPayout {
   note?: string;
 }
 
+export interface ManualCommission {
+  key: string;
+  amount: number;
+  date: string;
+  note: string;
+  createdBy: string;
+}
+
 export interface IPartner extends Document {
+  manualCommissions?: ManualCommission[];
   customFields?: CustomFieldValues;
   name: string;
   phone: string;

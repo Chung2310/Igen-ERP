@@ -458,6 +458,7 @@ export interface Partner {
   totalPaid: number;
   unpaidBalance: number;
   referredStudents: PartnerReferredStudent[];
+  manualCommissions?: { amount: number; date: string; note: string }[];
   payoutHistory: PartnerPayout[];
   levelName?: string;
   totalReferredTuition?: number;

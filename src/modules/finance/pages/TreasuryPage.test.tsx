@@ -44,3 +44,22 @@ it("closes branch-specific entry dialogs when switching branch", async () => {
   branch.activeBranchId = "B2"; view.rerender(<TreasuryPage permissions={["*"]} />); expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(financialReportRequest).toHaveBeenCalledWith("/treasury", { companyCode: "ACME", branchId: "B2", days: "30" }, "GET", undefined, expect.any(AbortSignal)));
 });
+
+it("distinguishes incoming and outgoing vouchers and filters by status and account", async () => {
+  vi.mocked(financialReportRequest).mockResolvedValueOnce({ ...data, vouchers: [
+    ...data.vouchers, { ...data.vouchers[0], _id: "v2", kind: "receipt", status: "posted", description: "Phí dịch vụ" },
+  ] });
+  render(<TreasuryPage permissions={["finance-wallet:manage"]} />);
+  const menu = await screen.findByTitle("1 phiếu chờ duyệt");
+  await userEvent.click(menu);
+  expect(menu.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("−100 ₫")).toBeTruthy();
+  expect(screen.getByText("+100 ₫")).toBeTruthy();
+  await userEvent.selectOptions(screen.getByLabelText("Trạng thái phiếu"), "pending");
+  expect(screen.queryByText("Phí dịch vụ")).toBeNull();
+  const search = screen.getByRole("searchbox", { name: "Tìm phiếu" });
+  await userEvent.type(search, "quỹ chính");
+  expect(screen.getByText("Thuê nhà")).toBeTruthy();
+  await userEvent.type(search, "x");
+  expect(screen.queryByRole("button", { name: "Duyệt" })).toBeNull();
+});
