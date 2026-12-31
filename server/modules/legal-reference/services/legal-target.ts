@@ -1,4 +1,5 @@
 import type { LegalTarget } from "./legal-seed";
+import { matchesField } from "./legal-domains";
 
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
 export const normalizeSymbol = (s: string) => fold(s).trim().replace(/^[\x27\x60’]+/, "")
@@ -54,7 +55,7 @@ export function parseReference(query: string): Reference {
 }
 
 type CatalogRow = { id: string; symbol: string; title: string; issueDate?: string; sourceUrl?: string; issuingAuthority: string; jurisdiction: string };
-type ReferenceFilters = { authority?: string; jurisdiction?: string };
+type ReferenceFilters = { authority?: string; jurisdiction?: string; field?:string };
 
 // Catalog rows are immutable between refreshes. Cache normalization only,
 // leaving authority, article and scope choices specific to each question.
@@ -133,6 +134,7 @@ export function resolveReference(ref: Reference, rows: CatalogRow[], query = "",
   }
   function matchesFilters(row: CatalogRow) {
     return (!filters.jurisdiction || row.jurisdiction === filters.jurisdiction)
+      && matchesField(row,filters.field)
       && (!filters.authority || agency(row.issuingAuthority).includes(agency(filters.authority)));
   }
   if (!ref.symbols.length) {

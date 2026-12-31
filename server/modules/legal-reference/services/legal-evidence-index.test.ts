@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { articleReview, buildRelations, relations } from "./legal-relations";
-import { inferDomains, searchDomains } from "./legal-domains";
+import { inferDomains, matchesField, searchDomains } from "./legal-domains";
 import { fuseHeadings } from "./legal-semantic";
 import { headingTarget } from "./legal-research";
 import { rankNatural } from "./legal-ranking";
@@ -8,6 +8,10 @@ import { rankNatural } from "./legal-ranking";
 it("keeps ambiguous rentals apart from taxes and preserves official fields",()=>{
   const row={title:"Điều kiện đăng ký thường trú tại chỗ ở thuê",field:"Chưa phân loại"};
   expect(searchDomains(row)).toEqual(["Cư trú"]);
+  expect(matchesField(row,"cu tru")).toBe(true);
+  expect(matchesField(row,"Thuế")).toBe(false);
+  expect(matchesField({title:"",field:"Cho thuê nhà"},"Thuế")).toBe(false);
+  expect(matchesField({title:"",field:"Quản lý thuế"},"Thuế")).toBe(true);
   expect(row.field).toBe("Chưa phân loại");
   expect(inferDomains("Quy định về thuế thu nhập và tiền lương")).toEqual(expect.arrayContaining(["Thuế","Lao động"]));
   expect(inferDomains("Xây dựng văn bản quy phạm pháp luật")).not.toContain("Xây dựng");

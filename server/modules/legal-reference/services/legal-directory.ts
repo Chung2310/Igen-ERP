@@ -92,7 +92,15 @@ function keysOf(text: string) {
 // a citation. These are review candidates, not independent validity verdicts.
 export function changeCandidates(parts: Part[], linked: { id: string; title: string; symbol: string }[]) {
   const result: Change[] = [];
-  const names = linked.map((r) => ({ id: r.id, name: titleKey(r.title), symbol: normalizeLegal(r.symbol) }));
+  // One law may have two independently approved sets of passages. Group
+  // aliases for identification only, keeping both titles and symbols.
+  const laws = new Map<string,{name:string;symbol:string}[]>();
+  for (const row of linked) {
+    const id=snapshotId(row.id);
+    const names=laws.get(id) ?? [];
+    names.push({name:titleKey(row.title),symbol:normalizeLegal(row.symbol)});
+    laws.set(id,names);
+  }
   let header = "",
     subject = "",
     parent = "",
@@ -116,13 +124,13 @@ export function changeCandidates(parts: Part[], linked: { id: string; title: str
     const text = normalizeLegal(instruction).replace(/^dieu \d+[a-z]? /, "");
     const action = /^(sua doi(?: bo sung)?|bo sung|bai bo|thay the) /.exec(text)?.[1];
     if (!action) continue;
-    const candidates = names.filter(
-      (n) =>
+    const candidates = [...laws].filter(([,names])=>names.some(
+      n =>
         (n.name.length >= 7 && text.endsWith(" cua " + n.name)) ||
         (n.symbol.length >= 7 && (" " + text + " ").includes(" " + n.symbol + " ")),
-    );
+    ));
     if (!group || candidates.length || /\bcua (?:bo luat|luat|nghi dinh|nghi quyet|thong tu|quyet dinh)\b/.test(text))
-      subject = candidates.length === 1 ? candidates[0].id : "";
+      subject = candidates.length === 1 ? candidates[0][0] : "";
     if (!subject) continue;
     const article = instruction
       .replace(/^Điều\s+\d+[a-zđ]?[.:]?\s*/iu, "")
@@ -381,9 +389,12 @@ export async function directoryChanges(id: string, article?: string) {
   const catalog = await sharedCatalog();
   const docs = byId(catalog.rows);
   if (!docs.has(id)) return [];
+  // Read both forms so previously indexed partial-only entries still work.
+  const canonical=snapshotId(id);
+  const targets=[canonical,"partial:"+canonical];
   const entries = await index()
     .find(
-      { changes: { $elemMatch: { targetId: id, ...(article !== undefined && {targetArticle:article}) } } },
+      { changes: { $elemMatch: { targetId: { $in: targets }, ...(article !== undefined && {targetArticle:article}) } } },
       { projection: { changes: 1, version: 1 }, maxTimeMS: 800 },
     )
     .limit(80)
@@ -395,7 +406,7 @@ export async function directoryChanges(id: string, article?: string) {
       const doc = docs.get(e._id);
       if (!doc || hidden.has(doc.id) || e.version !== active(catalog, doc.id)) return [];
       return e.changes
-        .filter((c) => c.targetId === id && (article === undefined || c.targetArticle === article))
+        .filter((c) => targets.includes(c.targetId) && (article === undefined || c.targetArticle === article))
         .map(({ action, article, clause, point, targetClause, targetPoint }) => ({
           id: doc.id,
           symbol: doc.symbol,

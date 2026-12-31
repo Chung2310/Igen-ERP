@@ -35,16 +35,28 @@ for(const [,,text] of topics) {
 const population=topics.filter(([id,,text])=>titles.has(id) && counts.get(normalizeLegal(text))===1 &&
   text.length<97 && normalizeLegal(text).split(" ").length>=4 && !/[0-9;:\n]/.test(text));
 const results=[];
+const prompts={
+  professional:t=>"Căn cứ pháp lý về "+t+"?",
+  casual:t=>"Cho mình hỏi về "+t+" thì xem điều nào?",
+  informal:t=>"Mình muốn biết "+t+" pháp luật nói gì?",
+  current:t=>t+" hiện nay thế nào ạ",
+  request:t=>"Anh chị cho em xin thông tin "+t+" với",
+  bare:t=>t,
+};
 for (let i=0;i<Math.min(population.length,1200);i++) {
   const [id,article,topic]=population[Math.floor(i*population.length/Math.min(population.length,1200))];
-  for(const [style,query] of [["professional","Căn cứ pháp lý về "+topic+"?"],["casual","Cho mình hỏi về "+topic+" thì xem điều nào?"]]) {
+  for(const [style,ask] of Object.entries(prompts)) {
+    const query=ask(topic);
     const hit=await headingTarget(query,allowed,undefined,titles);
     results.push({style,query,id,article,hit,ok:hit?.ids?.[0]===id && hit.articles?.[0]===article});
   }
 }
-for(const style of ["professional","casual"]) {
+// Measured on develop 8381e755 with the same sample and semantic service off.
+const baseline={professional:1200,casual:1200,informal:1171,current:1178,request:1134,bare:1131};
+for(const style of Object.keys(prompts)) {
   const subset=results.filter(r=>r.style===style);
-  console.log(style,subset.filter(r=>r.ok).length,"/",subset.length);
-  if(subset.length<1000 || subset.some(r=>!r.ok)) process.exitCode=1;
+  const correct=subset.filter(r=>r.ok).length;
+  console.log(style,correct,"/",subset.length,"change",correct-baseline[style],"top 3",subset.filter(r=>r.hit?.ids[0]===r.id && r.hit.articles?.includes(r.article)).length);
+  if(subset.length!==1200 || correct<baseline[style]) process.exitCode=1;
 }
 if(process.argv[2]) writeFileSync(process.argv[2],JSON.stringify({report,labels,results}));

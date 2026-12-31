@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 import { findLegalMatches, legalAnswerContext, legalAnswerSources, legalSourceContext } from "../router";
 import { matchTopicHeadings, topicHints, naturalTarget, naturalRelevance } from "./legal-natural";
 import { sharedCatalog } from "./legal-seed";
+import { matchesField, inferDomains } from "./legal-domains";
 
 vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
 vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
@@ -50,6 +51,32 @@ it("uses the published catalog without scanning the chunk collection", async () 
   expect(rows.some(row => row.symbol === "45/2019/QH14")).toBe(false);
 });
 
+it("uses inferred fields for catalog references and live passages without relaxing other filters",async()=>{
+  const q="Điều 117 của 91/2015/QH13";
+  for(const field of ["Dân sự","dan su"]) {
+    expect(await findLegalMatches(q,date,{field})).toMatchObject([{referenceId:"95942",article:"Điều 117"}]);
+  }
+  expect(await findLegalMatches(q,date,{field:"Cư trú"})).toEqual([]);
+  expect(await findLegalMatches(q,date,{field:"Dân sự",jurisdiction:"local"})).toEqual([]);
+});
+it("can retrieve a document tagged only from its body through the same catalog filter",async()=>{
+  const {rows}=await sharedCatalog();
+  const row=rows.find(r=>r.id==="132488")!;
+  expect(row.field).toBe("Chưa phân loại");
+  expect(inferDomains(row.title)).toEqual([]);
+  expect(matchesField(row,"Nông nghiệp")).toBe(true);
+  const chunks=mongoose.connection.db!.collection<{_id:string;id:string}>("legal_seed_20260723");
+  const key=row.id+":0";
+  const chunk={...row,_id:key,article:"Điều 1",text:"Nội dung kiểm thử",vector:Buffer.alloc(384)};
+  await chunks.insertOne(chunk);
+  try {
+    const q="Điều 1 của văn bản tại "+row.sourceUrl;
+    expect(await findLegalMatches(q,date,{field:"Nông nghiệp"})).toMatchObject([{referenceId:row.id}]);
+    expect(await findLegalMatches(q,date,{field:"Bảo hiểm"})).toEqual([]);
+  } finally {
+    await chunks.deleteOne({_id:key});
+  }
+});
 it("matches an exact source and article without a text index", async () => {
   for (const q of ["Điều 117 Bộ luật Dân sự 2015", "Điều 117 của 91/2015/QH13"]) {
     const results = await findLegalMatches(q, date, {});

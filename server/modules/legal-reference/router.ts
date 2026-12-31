@@ -14,7 +14,7 @@ import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-
 import type { LegalTarget } from "./services/legal-seed";
 import { rankNatural } from "./services/legal-ranking";
 import { relations, snapshotId } from "./services/legal-relations";
-import { searchDomains } from "./services/legal-domains";
+import { matchesField } from "./services/legal-domains";
 import { directoryChanges, directoryTarget } from "./services/legal-directory";
 import { measureLegal } from "./services/legal-metrics";
 import { verifiedAuthority } from "./services/legal-authority";
@@ -28,7 +28,7 @@ import { articleExcerpts, exceptionClause, readingGuide, durationClarification, 
 import { expandLegal, researchIndex, asksForList, headingTarget, subjectScope, normalizeLegal } from "./services/legal-research";
 import { overviewLawName, overviewLaws, eligible, matchTopicHeadings, catalogSubject, topicHints, naturalTarget, naturalRelevance } from "./services/legal-natural";
 import { parseReference, resolveReference } from "./services/legal-target";
-import { blockedSourceIds, seedMatches, sharedCatalog } from "./services/legal-seed";
+import { blockedSourceIds, catalogFieldIds, seedMatches, sharedCatalog } from "./services/legal-seed";
 import { ERP_LLM_MODEL, LEGAL_PRIMARY_CHAT } from "../../../shared/llm-model";
 import { Router, type Response } from "express";
 import { requirePermission, type AuthenticatedRequest } from "../../middleware/auth";
@@ -71,7 +71,7 @@ legalReferenceRouter.get("/documents", readPermission as never, async (request, 
     const field = filter("field"), authority = filter("authority");
     const matches = rows.filter(row =>
       (!jurisdiction || row.jurisdiction === jurisdiction) && (!status || row.status === status) &&
-      (!field || (row.field || "").toLowerCase().includes(field) || searchDomains(row).some(label=>label.toLowerCase().includes(field))) && (!authority || row.issuingAuthority.toLowerCase().includes(authority)) &&
+      matchesField(row,field) && (!authority || row.issuingAuthority.toLowerCase().includes(authority)) &&
       (!q || [row.symbol, row.title, row.issuingAuthority].some(value => value.toLowerCase().includes(q) || (normalizeLegal(q) && normalizeLegal(value).includes(normalizeLegal(q))))));
     const offset = Math.max(0, Math.floor(Number(request.query.offset) || 0));
     return response.json({ documents: matches.slice(offset, offset + 50), total: matches.length });
@@ -240,10 +240,14 @@ async function lookupLegalMatches(queryText: string, asOf: Date, filters: LegalS
 async function retrieve(queryText: string, asOf: Date, filters: LegalSearchFilters, target: LegalTarget, paired = false, articleOrder?: string[]) {
   // Never substitute a keyword hit from another law for a missing citation.
   if (target.ids && !target.ids.length) return [];
+  // For a text search restrict candidates before the chunk limit. Pinned
+  // documents already have a bounded ID list and are checked again below.
+  const ids=target.ids ?? (filters.field ? [...await catalogFieldIds(filters.field)] : undefined);
+  if(ids && !ids.length) return [];
   const chunkQuery = LegalChunkModel.find({
     companyCode: /^@APIBOX:/,
-    ...(target.ids ? { publicApiBoxId: { $in: target.ids } }
-      : { publicApiBoxId: { $exists: true }, $text: { $search: target.anchor } }),
+    publicApiBoxId: ids ? { $in: ids } : { $exists: true },
+    ...(!target.ids && { $text: { $search: target.anchor } }),
     ...(target.articles && { article: { $in: target.articles } }),
   });
   const [chunks, seed] = await Promise.all([
@@ -299,7 +303,6 @@ async function retrieve(queryText: string, asOf: Date, filters: LegalSearchFilte
     companyCode: /^@APIBOX:/, sourceSystem: "apibox",
   };
   // Apply jurisdiction and issuer filters after correcting previously imported records.
-  if (filters.field) docQuery.field = { $regex: escapeRegexLiteral(filters.field.slice(0, 80)), $options: "i" };
   const issuer = filters.authority ? new RegExp(escapeRegexLiteral(filters.authority.slice(0, 100)), "i") : undefined;
   const records = await LegalDocumentModel.find(docQuery).select("_id companyCode sourceSystem sourceDocumentId symbol title issuingAuthority jurisdiction sourceUrl field status effectiveDate currentVersionId").lean();
   const documents = records.filter((doc) => {
@@ -309,6 +312,7 @@ async function retrieve(queryText: string, asOf: Date, filters: LegalSearchFilte
       doc.jurisdiction = verified.jurisdiction;
     }
     return (!filters.jurisdiction || filters.jurisdiction === doc.jurisdiction)
+      && matchesField(doc,filters.field)
       && (!issuer || issuer.test(doc.issuingAuthority));
   });
   const blocked = await blockedSourceIds(documents.flatMap((doc) => doc.sourceDocumentId ? [doc.sourceDocumentId] : []));
