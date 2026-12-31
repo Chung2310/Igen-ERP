@@ -44,7 +44,14 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const choseTopic = lastLink === "/van-ban-phap-luat" && clarification?.role === "assistant" &&
     offered && choice.length >= 3 && choice.length < 100 && /^[a-z ]+$/.test(choice) &&
     normalize(offered).split(/, | hay /).some(label=>(" "+label+" ").includes(" "+choice+" "));
-  if (choseTopic) {
+  const previousQuestion=messages.at(-2);
+  const narrowsOverview=explicitLegalMode && lastLink==="/van-ban-phap-luat" &&
+    clarification?.role==="assistant" && previousQuestion?.role==="user" &&
+    /^(?:bo )?luat [a-z ]+ moi nhat(?: nam)?(?: \d{4})?[?.]?$/.test(normalize(previousQuestion.content).trim()) &&
+    /^[a-z ]{4,80}$/.test(choice) && !/^(?:luat|bo luat|nghi dinh|thong tu|toi|minh|em|cho|hay|cam on|huy|bo qua|xin chao)\b/.test(choice) &&
+    !knowledgeQuestion.test(choice) &&
+    choice.split(" ").filter(word=>word.length>1 && (" "+normalize(previousQuestion.content+" "+clarification.content).replace(/[^a-z]+/g," ")+" ").includes(" "+word+" ")).length>=2;
+  if (choseTopic || narrowsOverview) {
     const previous = [...messages].reverse().find(message=>message.role==="user" && !sourceFollowUp(message.content));
     if (previous) {
       const selected = question.trim().replace(/[.!?]+$/,"").replace(/^(?:tôi|mình|em|toi|minh) (?:chọn|chon|muốn hỏi về|muon hoi ve|muốn biết về|muon biet ve) /iu,"");
@@ -52,13 +59,13 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
     }
   }
   // A narrative after our invitation supplies facts for the selected topic.
-  const invited = clarification?.role === "assistant" && /(?:Bạn có thể kể ngắn gọn tình huống bạn đang gặp không|Bạn định thực hiện việc này trong hoàn cảnh nào|Bạn cho mình biết thêm về [^?\n]+)\?$/.test(clarification.content.trim());
+  const invited = clarification?.role === "assistant" && /(?:Bạn đang gặp tình huống gì và muốn biết mình có thể làm gì tiếp theo|Bạn có thể kể ngắn gọn tình huống bạn đang gặp không|Bạn định thực hiện việc này trong hoàn cảnh nào|Bạn cho mình biết thêm về [^?\n]+)\?$/.test(clarification.content.trim());
   if (explicitLegalMode && lastLink === "/van-ban-phap-luat" && invited &&
       !/^(?:cau hoi khac|doi chu de|bo qua|huy|luat |bo luat |nghi dinh |thong tu )/.test(text) &&
       (/^(?:toi|minh|em|gia dinh|nha toi|cong ty toi|ben toi|chung toi|du kien|dang|chuan bi|o|tai|\d+)\b/.test(text) || !isLegalQuestion(text) && !text.includes("?")) && !/\b(?:hoi ve|chuyen sang|hoi chuyen khac)\b/.test(text)) {
     const history = [...messages].reverse().filter(m=>m.role==="user").slice(0,4);
     const topic = clarification.content.match(/(?:chắc chắn về|chưa thể kết luận về|điều kiện về) ([\p{L}\p{M} ]{3,100})\. Bạn/u)?.[1];
-    const start = topic ? history.findIndex(m=>normalize(m.content).includes(normalize(topic))) : history.findIndex(m=>/^[\p{L}\p{M} ]{3,100}$/u.test(m.content) &&
+    const start = !topic && history[0] && /^[\p{L}\p{M} ]{3,100}$/u.test(history[0].content) ? 0 : topic ? history.findIndex(m=>normalize(m.content).includes(normalize(topic))) : history.findIndex(m=>/^[\p{L}\p{M} ]{3,100}$/u.test(m.content) &&
       messages[messages.indexOf(m)-1]?.content.includes("Bạn muốn tìm hiểu kỹ hơn về"));
     if (start >= 0 && history[start]) {
       const subject=topic ?? history[start].content;
