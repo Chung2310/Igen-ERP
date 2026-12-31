@@ -1,4 +1,5 @@
 import { reviewById } from "./legal-snapshot-reviews";
+import { relations, snapshotId } from "./legal-relations";
 import { approvedParts } from "./legal-approved";
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
@@ -160,6 +161,13 @@ export async function buildEntry(row: Row, parts: Part[], catalog: Catalog) {
     headings.push({ article: p.article, title });
   }
   const ids = new Set(((await researchIndex()).links[row.id] ?? []).map(([id]) => id));
+  const graph=await relations();
+  for(const [target] of graph.links[snapshotId(row.id)] ?? []) {
+    if (graph.related.get(target)?.has(snapshotId(row.id))) {
+      ids.add(target);
+      if (catalog.approved?.has("partial:"+target)) ids.add("partial:"+target);
+    }
+  }
   if (catalog.versions.has(row.id) || catalog.approved?.has(row.id)) {
     const citations = new Set(
       (

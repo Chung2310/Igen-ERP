@@ -1,4 +1,6 @@
 import mongoose from "mongoose";
+import { articleReview } from "./legal-relations";
+import { searchDomains } from "./legal-domains";
 import { validPublicId } from "./legal-vbpl-lookup";
 import { createHash } from "node:crypto";
 import { gunzip } from "node:zlib";
@@ -185,9 +187,13 @@ export async function original(row: ReviewRecord): Promise<Snippet[]> {
 
 export async function reviewDetail(id: string) {
   const row = await record(id);
+  const chunks = await original(row);
   return {
     ...summary(row),
-    chunks: await original(row),
+    chunks,
+    suggestedDomains: searchDomains(row),
+    ...(row.partial && {articleReview:await articleReview(id,
+      chunks.flatMap(p=>p.article ? [p.article] : []),row.status==="published" ? row.articles ?? [] : [])}),
     articles: row.articles,
     sourceUrl: row.sourceUrl,
     field: row.field,
