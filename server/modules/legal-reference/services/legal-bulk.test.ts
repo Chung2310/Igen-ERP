@@ -464,3 +464,47 @@ it("revisits a prior portal result on explicit resume without resetting the curs
     vi.unstubAllGlobals();
   }
 }, 30000);
+
+it("uses only the official portal when a year-qualified symbol has no ZIP mapping", async () => {
+  const symbol = "99985/2020/QH14";
+  const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    if (url !== "https://vanban.chinhphu.vn/") throw Error("unexpected host");
+    return new Response('<input name="example$txtSearchKeyword" />');
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const records = reviewRecords();
+    await records.updateMany(
+      { status: "review" },
+      { $set: { group: "blocked" } },
+    );
+    await records.insertOne({
+      _id: "legacy:985",
+      symbol,
+      group: "check",
+      status: "review",
+      page: "test",
+      line: 1,
+      title: doc.title,
+      issueDate: doc.issueDate,
+      issuingAuthority: doc.issuingAuthority,
+      textHash: doc.textHash,
+      identity: "no-hint",
+    });
+    await queueBulk(
+      { mode: "continuous", confirmed: true, autoPublish: true },
+      "one",
+    );
+    await runBulk();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      "https://vanban.chinhphu.vn/",
+      "https://vanban.chinhphu.vn/",
+    ]);
+    expect(await records.findOne({ symbol })).toMatchObject({
+      status: "review",
+      sourceCheck: { outcome: "unmatched" },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 30000);

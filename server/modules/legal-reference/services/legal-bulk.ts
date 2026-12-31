@@ -1,10 +1,4 @@
-import {
-  canDiscover,
-  discoverId,
-  searchableSymbol,
-  supplementalIds,
-  validPublicId,
-} from "./legal-vbpl-lookup";
+import { supplementalIds, validPublicId } from "./legal-vbpl-lookup";
 import mongoose from "mongoose";
 import { createHash, randomUUID } from "node:crypto";
 import { gzip } from "node:zlib";
@@ -596,8 +590,7 @@ async function processItem(job: Task, item: Item) {
     let officialId = explicit || row.sourceCheck?.officialId;
     const automatic = mode === "official" && !row.partial && !officialId;
     if (automatic) {
-      officialId =
-        (await supplementalIds()).get(row._id) || (await discoverId(row));
+      officialId = (await supplementalIds()).get(row._id);
       if (!officialId && item.revisit) return row.sourceCheck?.outcome;
     }
     evidence = await verifySource(row, officialId);
@@ -775,15 +768,13 @@ async function runContinuous(job: Task, owner: string) {
             group: "check",
             ...(revisit
               ? {
-                  _id: { $gt: job.revisitAfter ?? "", $lte: job.cursor },
+                  _id: {
+                    $gt: job.revisitAfter ?? "",
+                    $lte: job.cursor,
+                    $in: [...hints.keys()],
+                  },
                   "sourceCheck.officialId": null,
                   "sourceCheck.outcome": { $in: ["source", "unmatched"] },
-                  $or: [
-                    { _id: { $in: [...hints.keys()] } },
-                    ...(process.env.APIBOX_API_KEY?.trim()
-                      ? [{ symbol: searchableSymbol }]
-                      : []),
-                  ],
                 }
               : { _id: { $gt: job.cursor, $lte: job.end! } }),
           },
@@ -791,11 +782,7 @@ async function runContinuous(job: Task, owner: string) {
             projection: {
               _id: 1,
               revision: 1,
-              symbol: 1,
-              issueDate: 1,
-              issuingAuthority: 1,
               sourceCheck: 1,
-              partial: 1,
             },
           },
         )
@@ -832,10 +819,7 @@ async function runContinuous(job: Task, owner: string) {
       if (revisit) job.revisitPosition = 0;
       job.items = rows.map((r) => {
         const prior = !!r.sourceCheck;
-        const retry =
-          prior &&
-          !r.sourceCheck?.officialId &&
-          (hints.has(r._id) || canDiscover(r));
+        const retry = prior && !r.sourceCheck?.officialId && hints.has(r._id);
         return {
           id: r._id,
           revision: r.revision ?? 0,
