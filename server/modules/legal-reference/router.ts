@@ -752,7 +752,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     let missingFact="";
     if (webTask && overviewData && (!overviewData.evidence.length || overviewData.missing.length)) {
       const summary=await publicSummary();
-      if(summary && (summary.changeVerified || summary.points>=2 || !overviewData.evidence.length))
+      if(summary && (summary.changeVerified || !overviewData.evidence.length))
         return response.json({query,asOf:asOf.toISOString(),...summary});
     }
     const fallbackText = () => missingFact || detailTopic
