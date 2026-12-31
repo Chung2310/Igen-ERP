@@ -89,3 +89,13 @@ it("opens a reversal form only for original Finance vouchers and submits a reaso
  fireEvent.click(screen.getByRole("button",{name:"Lưu"}));
  await vi.waitFor(()=>expect(vi.mocked(financeManagement).mock.calls.some(c=>c[0]==="/vouchers/v1/reversal" && (c[1] as any).reason==="Nhập nhầm số tiền")).toBe(true));
 });
+
+it("shows linked payment details without offering a second reversal", async () => {
+  vi.mocked(financeManagement).mockResolvedValue({ ...report, cash: [{
+    ...report.cash[1], source: "debt", method: "bank", counterparty: "Đối tác An", createdByName: "Nguyễn Mai", postedInTreasury: true,
+  }] });
+  render(<FinancialManagementPage view="cash" />);
+  const row = within((await screen.findByText("Đối tác An")).closest("tr")!);
+  for (const text of ["Chuyển khoản", "Nguyễn Mai", "Đã ghi sổ quỹ"]) expect(row.getByText(text)).toBeTruthy();
+  expect(row.queryByText("Đảo phiếu")).toBeNull();
+});

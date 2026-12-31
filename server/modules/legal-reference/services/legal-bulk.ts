@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { supplementalIds, validPublicId } from "./legal-vbpl-lookup";
 import mongoose from "mongoose";
 import { createHash, randomUUID } from "node:crypto";
-import { gzip, gunzipSync } from "node:zlib";
+import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -31,6 +31,9 @@ type Task = {
   note: string;
   created: Date;
   status: "running" | "failed" | "done" | "paused";
+  lookupVersion?: number;
+  revisitAfter?: string;
+  revisitPosition?: number;
   page?: string;
   offset?: number;
   end?: string;
@@ -233,6 +236,7 @@ export async function queueBulk(input: Record<string, unknown>, actor: string) {
         items: [],
         cursor: "",
         end: last._id,
+        lookupVersion: 2,
         failures: [],
       });
     } catch (e) {
@@ -292,10 +296,10 @@ export async function queueBulk(input: Record<string, unknown>, actor: string) {
         symbol &&
           symbol.length <= 100 &&
           !extra.length &&
-          (!id || /^\d{1,12}$/.test(id)) &&
+          (!id || validPublicId.test(id)) &&
           !lookup.has(symbol) &&
           lookup.size < 200,
-        "Mỗi dòng ghi một số hiệu khác nhau, có thể kèm | và mã VBPL dạng số. Tối đa 200 dòng.",
+        "Mỗi dòng ghi một số hiệu khác nhau, có thể kèm | và mã VBPL dạng số hoặc UUID. Tối đa 200 dòng.",
       );
       lookup.set(symbol, id);
     }
@@ -554,7 +558,11 @@ async function classify(cursor: string, known: Set<string>) {
 
 async function processItem(job: Task, item: Item) {
   const row = await reviewRecords().findOne({ _id: item.id });
-  if (row?.batch === job._id || row?.sourceCheck?.batch === job._id)
+  if (
+    row?.batch === job._id ||
+    (row?.sourceCheck?.batch === job._id &&
+      (!item.revisit || row.revision !== item.revision))
+  )
     return row?.sourceCheck?.outcome;
   check(
     (row && row.revision === item.revision) ||
@@ -576,11 +584,22 @@ async function processItem(job: Task, item: Item) {
         row.group === (mode === "official" ? "check" : "ready"),
       "Trạng thái đã thay đổi.",
     );
-    const officialId =
-      mode === "official"
-        ? (item.officialId as string | undefined) || row.sourceCheck?.officialId
-        : row.sourceCheck?.officialId;
+
+    const explicit =
+      mode === "official" ? (item.officialId as string | undefined) : undefined;
+    let officialId = explicit || row.sourceCheck?.officialId;
+    const automatic = mode === "official" && !row.partial && !officialId;
+    if (automatic) {
+      officialId = (await supplementalIds()).get(row._id);
+      if (!officialId && item.revisit) return row.sourceCheck?.outcome;
+    }
     evidence = await verifySource(row, officialId);
+    if (automatic && officialId && evidence.outcome === "unmatched") {
+      // A directory hit cannot displace an existing official source.
+      if (row.sourceCheck?.url) return row.sourceCheck.outcome;
+      officialId = undefined;
+      evidence = await verifySource(row);
+    }
     const {
       reason,
       outcome,
@@ -718,11 +737,7 @@ async function processItem(job: Task, item: Item) {
 // Keep a bounded page in Mongo so a restart can replay an in-flight decision
 // even when that decision already removed the row from the review queue.
 async function runContinuous(job: Task, owner: string) {
-  const hints: Record<string, string> = JSON.parse(
-    gunzipSync(
-      await readFile("server/assets/legal/vbpl-hints-20260723.json.gz"),
-    ).toString(),
-  );
+  const hints = await supplementalIds();
   const lock = { _id: job._id, owner, status: "running" as const };
   const save = async (fields: Partial<Task>) => {
     const result = await tasks().updateOne(lock, {
@@ -740,19 +755,57 @@ async function runContinuous(job: Task, owner: string) {
       });
       return;
     }
-    if (job.next === (job.offset ?? 0) + job.items.length) {
-      const rows = await reviewRecords()
+
+    const position = job.revisitPosition ?? job.next - (job.offset ?? 0);
+    if (position === job.items.length) {
+      // On an explicit resume, finish the saved page first. Revisit only older
+      // candidates for which the new resolver can supply a Ministry ID.
+      const revisit = job.lookupVersion !== 2 && !!job.cursor;
+      const candidates = await reviewRecords()
         .find(
           {
             status: "review",
             group: "check",
-            _id: { $gt: job.cursor, $lte: job.end! },
+            ...(revisit
+              ? {
+                  _id: {
+                    $gt: job.revisitAfter ?? "",
+                    $lte: job.cursor,
+                    $in: [...hints.keys()],
+                  },
+                  "sourceCheck.officialId": null,
+                  "sourceCheck.outcome": { $in: ["source", "unmatched"] },
+                }
+              : { _id: { $gt: job.cursor, $lte: job.end! } }),
           },
-          { projection: { _id: 1, revision: 1, sourceCheck: 1, partial: 1 } },
+          {
+            projection: {
+              _id: 1,
+              revision: 1,
+              sourceCheck: 1,
+            },
+          },
         )
         .sort({ _id: 1 })
         .limit(200)
         .toArray();
+      if (revisit && !candidates.length) {
+        job.lookupVersion = 2;
+        job.revisitPosition = undefined;
+        job.items = [];
+        job.offset = job.next;
+        if (
+          !(
+            await tasks().updateOne(lock, {
+              $set: { lookupVersion: 2, items: [], offset: job.offset },
+              $unset: { revisitPosition: 1, revisitAfter: 1 },
+            })
+          ).matchedCount
+        )
+          return;
+        continue;
+      }
+      const rows = candidates;
       if (!rows.length) {
         await tasks().updateOne(lock, {
           $set: { status: "done", total: job.next, items: [] },
@@ -762,22 +815,32 @@ async function runContinuous(job: Task, owner: string) {
       }
       job.offset = job.next;
       job.page = randomUUID();
+
+      if (revisit) job.revisitPosition = 0;
       job.items = rows.map((r) => {
-        const officialId = r.sourceCheck?.officialId || hints[r._id];
+        const prior = !!r.sourceCheck;
+        const retry = prior && !r.sourceCheck?.officialId && hints.has(r._id);
         return {
           id: r._id,
           revision: r.revision ?? 0,
-          officialId,
-          checked:
-            !!r.sourceCheck && (!officialId || !!r.sourceCheck.officialId),
+          checked: prior && !retry,
+          revisit: retry,
+          wasMatched:
+            r.sourceCheck?.outcome === "source" &&
+            r.sourceCheck.batch === job._id,
         };
       });
       if (
-        !(await save({ items: job.items, page: job.page, offset: job.offset }))
+        !(await save({
+          items: job.items,
+          page: job.page,
+          offset: job.offset,
+          ...(revisit && { revisitPosition: 0 }),
+        }))
       )
         return;
     }
-    const item = job.items[job.next - job.offset!];
+    const item = job.items[job.revisitPosition ?? job.next - job.offset!];
     try {
       if (item.checked) job.previous = (job.previous ?? 0) + 1;
       else {
@@ -838,7 +901,7 @@ async function runContinuous(job: Task, owner: string) {
           await updatePublishedIndex(item.id);
           job.published = (job.published ?? 0) + 1;
         }
-        if (outcome && outcome !== "unmatched")
+        if (outcome && outcome !== "unmatched" && !item.wasMatched)
           job.matched = (job.matched ?? 0) + 1;
       }
     } catch (cause) {
@@ -889,14 +952,23 @@ async function runContinuous(job: Task, owner: string) {
               : "Trùng nguồn hoặc văn bản."),
         );
     }
-    job.next++;
-    job.cursor = item.id;
+    if (job.revisitPosition !== undefined) {
+      job.revisitPosition++;
+      job.revisitAfter = item.id;
+    } else {
+      job.next++;
+      job.cursor = item.id;
+    }
     job.retries = 0;
     if (
       !(await save({
         next: job.next,
         total: Math.max(job.next, job.total),
         cursor: job.cursor,
+        ...(job.revisitPosition !== undefined && {
+          revisitPosition: job.revisitPosition,
+          revisitAfter: job.revisitAfter,
+        }),
         skipped: job.skipped,
         failures: job.failures,
         previous: job.previous ?? 0,

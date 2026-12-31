@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { research, researchRequest } from "./legal-overview";
+import { inferCaseRequest, research, researchRequest } from "./legal-overview";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { stageReporter } from "./legal-progress";
 
@@ -180,4 +180,70 @@ it.each(["các quy định về việc xây nhà","Những quy định khi mở 
 });
 it.each(["Quy định về việc xây nhà có cần xin phép không?","Điều 30 quy định về việc cho thuê","Các quy định về việc thu phí bao nhiêu?"])("keeps a precise question on its own route: %s",q=>{
   expect(researchRequest(q,asOf)).toBeUndefined();
+});
+
+const dispute="Gia đình tôi có giấy tờ đất nhưng lâu năm không sử dụng. Cô tôi tự ý chiếm dụng và xây dựng trên đất. Sau khi cô mất, ông bà tôi chuyển vào ở. Địa chính khuyên đợi ông bà mất rồi khởi kiện, nhưng tôi lo thời gian chiếm dụng quá lâu sẽ ảnh hưởng đến quyền sử dụng đất của gia đình. Một số luật sư cho rằng nếu không đòi lại đất trong thời gian dài thì có thể mất quyền sử dụng đất. Điều này có đúng không? Gia đình tôi có thể đòi lại đất và nên xử lý thế nào?";
+it("researches separate issues in a family dispute and treats event years as facts",async()=>{
+  const plan=researchRequest(dispute,asOf);
+  expect(plan).toEqual({mode:"asOf",dates:["2026-10-08"],intents:["tình huống phức tạp"]});
+  if(!plan || !("dates" in plan)) throw Error("Missing plan");
+  const parts=[
+    {label:"Quyền sử dụng đất",search:"căn cứ sử dụng đất",alternative:"giấy tờ về quyền sử dụng đất"},
+    {label:"Thời hiệu khởi kiện",search:"thời hiệu tranh chấp đất đai",alternative:"thời hiệu bảo vệ quyền tài sản"},
+    {label:"Giải quyết tranh chấp",search:"hòa giải tranh chấp đất đai",alternative:"thủ tục giải quyết tranh chấp đất"},
+  ];
+  model.mockResolvedValueOnce({text:JSON.stringify({events:["Cô tôi tự ý chiếm dụng và xây dựng trên đất","tự thêm dữ kiện"],claims:["Địa chính khuyên đợi ông bà mất rồi khởi kiện"],topics:parts,missingFact:"loại giấy tờ về đất"})})
+    .mockResolvedValueOnce({text:'{"keep":[0,1,2],"missing":[]}'});
+  const find=vi.fn(async(phrase:string)=>[{...sample,text:phrase}]);
+  const result=await research(dispute,plan,find,()=>{});
+  expect(find.mock.calls.map(call=>call[0])).toEqual(parts.map(t=>t.search));
+  expect(result.evidence.length).toBe(3);
+  expect(result.caseFacts?.events).toEqual(["Cô tôi tự ý chiếm dụng và xây dựng trên đất"]);
+  expect(result.caseFacts?.claims).toEqual(["Địa chính khuyên đợi ông bà mất rồi khởi kiện"]);
+  expect(result.tasks.join(" ")).toContain("từng chủ thể");
+  expect(result.options).toEqual(["loại giấy tờ về đất"]);
+});
+it("separates a multi-year employment dispute from explicit comparison and citation lookups",()=>{
+  const caseText="Tôi đi làm từ năm 2018 nhưng công ty không giao hợp đồng. Sau đó năm 2020 họ thay giám đốc rồi đến năm 2024 thông báo nghỉ việc. Tôi có quyền yêu cầu bồi thường không và nên làm gì?";
+  expect(researchRequest(caseText,asOf)).toMatchObject({dates:["2026-10-08"],intents:["tình huống phức tạp"]});
+  expect(researchRequest(caseText+" Theo Điều 12 thì sao?",asOf)).toBeUndefined();
+});
+
+it.each(["Tôi bị giữ tiền cọc, đòi lại thế nào?", "Bên bán không giao hàng, tôi kiện được không?", "Công ty tự ý trừ lương tôi có đúng luật không?"])("plans the issues before retrieving for a short factual question %s",question=>{
+  expect(researchRequest(question,asOf)).toMatchObject({intents:["tình huống phức tạp"]});
+});
+
+it.each([
+  ["Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?", "Bưu kiện vỡ", "trách nhiệm vận chuyển hàng hóa"],
+  ["Ảnh cưới xuất hiện trên biển quảng cáo mà chưa xin phép.", "Ảnh cưới xuất hiện trên biển quảng cáo", "quyền cá nhân đối với hình ảnh"],
+  ["Chuyến bay dời sang hôm sau, vé đặt phòng mất trắng.", "Chuyến bay dời sang hôm sau", "nghĩa vụ khi chậm chuyến bay"],
+])("infers a case before retrieval and reuses that plan for %s",async(question,event,search)=>{
+  expect(researchRequest(question,asOf)).toBeUndefined();
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:[event],topics:[{label:"Trách nhiệm các bên",search,alternative:"nghĩa vụ của các bên"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  const plan=await inferCaseRequest(question,asOf,()=>{});
+  expect(plan).toBeDefined();
+  const find=vi.fn(async()=>[sample]);
+  const data=await research(question,plan!,find,()=>{});
+  expect(model.mock.invocationCallOrder[0]).toBeLessThan(find.mock.invocationCallOrder[0]);
+  expect(find).toHaveBeenCalledWith(search,"2026-10-08","asOf");
+  expect(model).toHaveBeenCalledTimes(2);
+  expect(data.caseFacts?.events).toEqual([event]);
+});
+it("respects pinned lookups and falls back to direct retrieval on invented events",async()=>{
+  expect(await inferCaseRequest("Điều 12 Luật Cư trú",asOf,()=>{})).toBeUndefined();
+  expect(model).not.toHaveBeenCalled();
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:["đã nghỉ việc"],topics})});
+  expect(await inferCaseRequest("Phép năm tính ra sao?",asOf,()=>{})).toBeUndefined();
+});
+
+it("preserves a valid case query if the second option exceeds the limit",async()=>{
+  const question="Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?";
+  const search="bồi thường bưu gửi bị hỏng";
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:["Bưu kiện vỡ"],topics:[{label:"Bồi thường tổn thất",search,alternative:"từ ".repeat(40)}]})});
+  const plan=await inferCaseRequest(question,asOf,()=>{});
+  expect(plan).toBeDefined();
+  const find=vi.fn(async()=>[]);
+  await research(question,plan!,find,()=>{});
+  expect(find).toHaveBeenCalledExactlyOnceWith(search,"2026-10-08","asOf");
 });

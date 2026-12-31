@@ -283,7 +283,7 @@ export function DataTable({
             {rows.slice(safePage * 25, safePage * 25 + 25).map((row, i) => (
               <tr key={i} className="hover:bg-surface-container-low transition-colors">
                 {row.map((cell, j) => (
-                  <td key={j} className={`px-4 py-3 text-on-surface ${amountColumn(headers[j]) ? "text-right font-semibold tabular-nums text-on-primary-container" : ""}`}>
+                  <td key={j} data-label={headers[j]} className={`px-4 py-3 text-on-surface ${amountColumn(headers[j]) ? "text-right font-semibold tabular-nums text-on-primary-container" : ""}`}>
                     {cell}
                   </td>
                 ))}

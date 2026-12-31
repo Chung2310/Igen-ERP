@@ -1,3 +1,4 @@
+import { symbolKey, validPublicId } from "./legal-vbpl-lookup";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ReviewRecord } from "./legal-approved";
 import { date, original } from "./legal-review";
@@ -130,7 +131,7 @@ async function lookupPortal(row: ReviewRecord, read: Read): Promise<Result> {
   for (const [, id, symbol, issued] of results.matchAll(
     /href=['"]\/\?pageid=27160&(?:amp;)?docid=(\d{1,15})['"][^>]*>\s*<span class="code">([^<]+)<\/span>\s*<span class="issue-v2">([^<]+)/gi,
   )) {
-    if (key(symbol) === key(row.symbol) && day(issued) === row.issueDate)
+    if (symbolKey(symbol) === symbolKey(row.symbol) && day(issued) === row.issueDate)
       ids.add(id);
   }
   if (ids.size !== 1)
@@ -148,7 +149,7 @@ async function lookupPortal(row: ReviewRecord, read: Read): Promise<Result> {
     fields.set(clean(label), clean(value));
   if (!fields.has("Số ký hiệu")) throw unavailable();
   if (
-    key(fields.get("Số ký hiệu")) !== key(row.symbol) ||
+    symbolKey(fields.get("Số ký hiệu")) !== symbolKey(row.symbol) ||
     day(fields.get("Ngày ban hành")) !== row.issueDate ||
     key(fields.get("Cơ quan ban hành")) !== key(row.issuingAuthority)
   )
@@ -179,7 +180,7 @@ export async function verifySource(
     return missing("Thiếu số hiệu, ngày hoặc cơ quan hợp lệ.");
   const id = row.partial ? row._id.split(":")[1] : officialId;
   if (!id) return lookupPortal(row, read);
-  if (!/^\d{1,12}$/.test(id)) return missing("Mã VBPL không hợp lệ.");
+  if (!validPublicId.test(id)) return missing("Mã VBPL không hợp lệ.");
   const sourceUrl = ministry + id;
   let payload;
   try {
@@ -198,7 +199,7 @@ export async function verifySource(
   )
     return missing("Nguồn chưa có văn bản công khai tương ứng.");
   if (
-    key(doc.docNum) !== key(row.symbol) ||
+    symbolKey(doc.docNum) !== symbolKey(row.symbol) ||
     day(doc.issueDate) !== row.issueDate ||
     key(doc.agencyName) !== key(row.issuingAuthority)
   )

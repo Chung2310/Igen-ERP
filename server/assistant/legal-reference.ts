@@ -1,5 +1,5 @@
 import { customerText, sourceFollowUp, wantsReferences } from "../modules/legal-reference/services/legal-consultation";
-import { isLegalSituation, isSituationQuestion } from "../modules/legal-reference/services/legal-narrative";
+import { complexSituation, isLegalSituation, isSituationQuestion } from "../modules/legal-reference/services/legal-narrative";
 
 import type { AssistantReply, AssistantValue } from "../../src/shared/assistant-workflow";
 import { formatAssistantResultTable } from "../../src/shared/assistant-result-table";
@@ -10,9 +10,39 @@ const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036
 const legalTopic = /\b(?:phap luat|phap ly|bo luat|luat\s+\S+|nghi dinh|thong tu|van ban quy pham|thu vien phap luat|kho van ban|rag|quy dinh ve|theo luat|dieu\s+\d+|khoan\s+\d+)\b/;
 const legalSubject = /\b(?:nghi phep|thai san|bao hiem xa hoi|bhxh|bao hiem that nghiep|thue\s+(?:vat|gtgt|tncn|tndn|thu nhap|gia tri gia tang)|luong toi thieu|xu phat|boi thuong|cham dut hop dong|thu viec)\b/;
 const knowledgeQuestion = /\b(?:bao nhieu|the nao|duoc khong|co duoc|khi nao|dieu kien|quy dinh|muc phat|thoi han|thoi gian|ty le|quyen loi)\b/;
-const isLegalQuestion = (text: string) => legalTopic.test(text) || (legalSubject.test(text) && knowledgeQuestion.test(text)) || isLegalSituation(text);
+const isLegalQuestion = (text: string) => legalTopic.test(text) || (legalSubject.test(text) && knowledgeQuestion.test(text)) || isLegalSituation(text) ||
+  (complexSituation(text) && /\b(?:tranh chap|quyen|khoi kien|kien duoc|boi thuong|phap luat|dung luat|trai luat|hop phap|thoi hieu|hop dong|tien coc)\b/.test(text));
 const mutation = /^(?:(?:hay|giup toi|giup minh|vui long)\s+)*(?:tao|them|sua|cap nhat|xoa|dong bo|tai len|duyet|nhap|xuat|lap)\b/;
 const applicationDate = /\b(?:tai ngay|vao ngay|ngay ap dung|ap dung ngay|tinh den ngay)\s+(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[/-](\d{1,2})[/-](\d{4}))\b/;
+
+type LegalMessage = {role:string;content:string};
+const queryLimitError=(message?:LegalMessage)=>message?.role==="assistant" &&
+  /Nội dung cần tra cứu:\s*tối đa [\d.]+ ký tự\./u.test(message.content);
+
+// Walk only the current chain of clarification turns. An old length error
+// is not a new subject. A spelling correction supersedes the prior wording.
+function caseContinuation(question:string,messages:LegalMessage[],lastLink?:string) {
+  const last=messages.at(-1);
+  if(lastLink!=="/van-ban-phap-luat" && !queryLimitError(last)) return;
+  const key=(s:string)=>normalize(s).trim().replace(/[.!]+$/,"");
+  const text=key(question);
+  if(isLegalQuestion(text) || mutation.test(text) || question.includes("?") ||
+    /^(?:cau hoi khac|doi chu de|chuyen sang|bo qua|huy|cam on|xin chao|luat |nghi dinh |thong tu )\b/.test(text)) return;
+  const facts=[question];
+  for(let i=messages.length-1;i>0;i-=2) {
+    const reply=messages[i], user=messages[i-1];
+    if(reply.role!=="assistant" || user.role!=="user") break;
+    const correction=i===messages.length-1 && key(user.content)===text;
+    if(!queryLimitError(reply) && !reply.content.trim().endsWith("?") && !correction) break;
+    if(complexSituation(normalize(user.content)) ||
+       reply.content.startsWith("Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này.")) {
+      if(correction) return;
+      return {query:"Câu hỏi trước: "+user.content+"\nCâu hỏi tiếp: "+facts.join("\n")};
+    }
+    if(isLegalQuestion(key(user.content)) || user.content.includes("?")) break;
+    if(!facts.some(f=>key(f)===key(user.content))) facts.unshift(user.content);
+  }
+}
 
 /** Route knowledge questions only; record changes remain in the ERP interpreter. */
 export function legalQuestionValues(question: string, messages: Array<{ role: string; content: string }> = [], lastLink?: string, pendingLegalDate = false, explicitLegalMode = false): Record<string, AssistantValue> | null {
@@ -44,11 +74,35 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const choseTopic = lastLink === "/van-ban-phap-luat" && clarification?.role === "assistant" &&
     offered && choice.length >= 3 && choice.length < 100 && /^[a-z ]+$/.test(choice) &&
     normalize(offered).split(/, | hay /).some(label=>(" "+label+" ").includes(" "+choice+" "));
-  if (choseTopic) {
+  const previousQuestion=messages.at(-2);
+  const narrowsOverview=explicitLegalMode && lastLink==="/van-ban-phap-luat" &&
+    clarification?.role==="assistant" && previousQuestion?.role==="user" &&
+    /^(?:bo )?luat [a-z ]+ moi nhat(?: nam)?(?: \d{4})?[?.]?$/.test(normalize(previousQuestion.content).trim()) &&
+    /^[a-z ]{4,80}$/.test(choice) && !/^(?:luat|bo luat|nghi dinh|thong tu|toi|minh|em|cho|hay|cam on|huy|bo qua|xin chao)\b/.test(choice) &&
+    !knowledgeQuestion.test(choice) &&
+    choice.split(" ").filter(word=>word.length>1 && (" "+normalize(previousQuestion.content+" "+clarification.content).replace(/[^a-z]+/g," ")+" ").includes(" "+word+" ")).length>=2;
+  if (choseTopic || narrowsOverview) {
     const previous = [...messages].reverse().find(message=>message.role==="user" && !sourceFollowUp(message.content));
     if (previous) {
       const selected = question.trim().replace(/[.!?]+$/,"").replace(/^(?:tôi|mình|em|toi|minh) (?:chọn|chon|muốn hỏi về|muon hoi ve|muốn biết về|muon biet ve) /iu,"");
       return {query:"Câu hỏi trước: "+previous.content+"\nChủ đề đã chọn: "+selected};
+    }
+  }
+  // A narrative after our invitation supplies facts for the selected topic.
+  const invited = clarification?.role === "assistant" && /(?:Bạn đang gặp tình huống gì và muốn biết mình có thể làm gì tiếp theo|Bạn có thể kể ngắn gọn tình huống bạn đang gặp không|Bạn định thực hiện việc này trong hoàn cảnh nào|Bạn cho mình biết thêm về [^?\n]+)\?$/.test(clarification.content.trim());
+  const continued=caseContinuation(question,messages,lastLink);
+  if(continued) return continued;
+  if (explicitLegalMode && lastLink === "/van-ban-phap-luat" && invited &&
+      !/^(?:cau hoi khac|doi chu de|bo qua|huy|luat |bo luat |nghi dinh |thong tu )/.test(text) &&
+      (/^(?:toi|minh|em|gia dinh|nha toi|cong ty toi|ben toi|chung toi|du kien|dang|chuan bi|o|tai|\d+)\b/.test(text) || !isLegalQuestion(text) && !text.includes("?")) && !/\b(?:hoi ve|chuyen sang|hoi chuyen khac)\b/.test(text)) {
+    const history = [...messages].reverse().filter(m=>m.role==="user").slice(0,4);
+    const topic = clarification.content.match(/(?:chắc chắn về|chưa thể kết luận về|điều kiện về) ([\p{L}\p{M} ]{3,100})\. Bạn/u)?.[1];
+    const start = !topic && history[0] && /^[\p{L}\p{M} ]{3,100}$/u.test(history[0].content) ? 0 : topic ? history.findIndex(m=>normalize(m.content).includes(normalize(topic))) : history.findIndex(m=>/^[\p{L}\p{M} ]{3,100}$/u.test(m.content) &&
+      messages[messages.indexOf(m)-1]?.content.includes("Bạn muốn tìm hiểu kỹ hơn về"));
+    if (start >= 0 && history[start]) {
+      const subject=topic ?? history[start].content;
+      const facts=[...history.slice(0,start).reverse().map(m=>m.content),question].join("\n");
+      return {query:"Câu hỏi trước: "+subject+"\nCâu hỏi tiếp: "+facts};
     }
   }
   const continuation = (value: string) => detail.test(value) || factReply.test(value)
@@ -79,6 +133,32 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   return values;
 }
 
+function withPointSources(text:string,data:Record<string,unknown>,query:string) {
+  const plain=customerText(text);
+  if(/\b(?:khong can|dung|bo qua|an) (?:nguon|trich|can cu)\b/.test(normalize(query))) return plain;
+  const sources=Array.isArray(data.sources) ? data.sources : [];
+  const points=Array.isArray(data.pointSources) ? data.pointSources : [];
+  const blocks=text.split(/\n+(?:Bản trích \d{2}\/|Có sử dụng bản trích ngày |Phạm vi tra cứu trong kho hiện có|Ngày tra cứu:)/u)[0].split(/\n{2,}/);
+  if(!points.length && !plain.startsWith("• ") && blocks.filter(block=>/\[\d+\]/.test(block)).length<2) return plain;
+  return blocks.map((block,index)=>{
+    const body=customerText(block);
+    const refs=new Set<string>();
+    for(const [citation] of block.matchAll(/\[\d+\]/g)) {
+      const source=sources.find(row=>row?.citation===citation);
+      if(!source) continue;
+      const url=typeof source.sourceUrl==="string" && safeAssistantHttpUrl(source.sourceUrl);
+      const point=points[index];
+      const local=[source.point && "điểm "+source.point,source.clause && "khoản "+source.clause,source.article,source.symbol].filter(Boolean).join(" · ");
+      const label=point?.citation===citation ? point.label : local;
+      const safe=typeof label==="string" && /^[\p{L}\p{M}\d ./·-]{2,120}$/u.test(label) ? label : "";
+      const title=typeof source.title==="string" ? source.title.replace(/[\[\]<>*\x60\r\n]/g," ").replace(/\s+/g," ").trim().slice(0,160) : "";
+      if(url) refs.add("["+(safe || title || "Xem nguồn")+"]("+url.replace(/\(/g,"%28").replace(/\)/g,"%29")+")");
+      else if(safe) refs.add(safe);
+    }
+    return refs.size ? body+"\n"+(points[index] && !points[index].label ? "Nguồn tham khảo — " : "Căn cứ — ")+[...refs].join(", ") : body;
+  }).join("\n\n");
+}
+
 export function legalAnswerReply(result: unknown, question?:string): AssistantReply {
   const envelope = result && typeof result === "object" && !Array.isArray(result) ? result as Record<string, unknown> : {};
   const data = envelope.data && typeof envelope.data === "object" && !Array.isArray(envelope.data) ? envelope.data as Record<string, unknown> : envelope;
@@ -88,7 +168,7 @@ export function legalAnswerReply(result: unknown, question?:string): AssistantRe
   const query = question ?? (typeof data.query === "string" ? data.query : "");
   if (!wantsReferences(query) && !sourceFollowUp(query)) {
     const plain = typeof data.customerAnswer === "string" ? data.customerAnswer : answer;
-    return {status:"completed",reply:customerText(plain) || "Bạn muốn mình làm rõ vấn đề cụ thể nào?",link:"/van-ban-phap-luat"};
+    return {status:"completed",reply:withPointSources(plain,data,query) || "Bạn muốn mình làm rõ vấn đề cụ thể nào?",link:"/van-ban-phap-luat"};
   }
   const asOf = typeof data.asOf === "string" ? formatAssistantTemporalValue(data.asOf) : undefined;
   const datedAnswer = asOf ? `${answer}\nNgày tra cứu: ${asOf}` : answer;
