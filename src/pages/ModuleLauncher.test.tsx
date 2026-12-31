@@ -22,6 +22,12 @@ vi.mock("../context/AuthContext", () => ({
 afterEach(cleanup);
 
 describe("ModuleLauncher", () => {
+  it("shows only the AI room in the Full plan quick menu even when listing locked modules", () => {
+    const items = getAvailableMenuItems({ role: "admin", enabledModules: ["marketing", "social-marketing"] } as any, () => true, true);
+    expect(items.find(item => item.label === "CHIẾN DỊCH NỘI DUNG")?.locked).toBe(false);
+    expect(items.some(item => item.label === "MARKETING")).toBe(false);
+  });
+
   it("keeps Marketing automation available for tenants without content campaigns", () => {
     const items = getAvailableMenuItems({ role: "admin", enabledModules: ["marketing"], permissions: ["*"] } as any, () => true);
     expect(items.some((item) => item.label === "MARKETING")).toBe(true);
