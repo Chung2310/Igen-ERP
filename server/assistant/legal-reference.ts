@@ -29,19 +29,28 @@ function caseContinuation(question:string,messages:LegalMessage[],lastLink?:stri
   if(isLegalQuestion(text) || mutation.test(text) || question.includes("?") ||
     /^(?:cau hoi khac|doi chu de|chuyen sang|bo qua|huy|cam on|xin chao|luat |nghi dinh |thong tu )\b/.test(text)) return;
   const facts=[question];
+  let inferredRoot:{query:string}|undefined;
+  const casePrompt=(m?:LegalMessage)=>m?.role==="assistant" &&
+    m.content.startsWith("Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này.");
+  const clarificationTurn=(m?:LegalMessage)=>casePrompt(m) || queryLimitError(m) ||
+    (m?.role==="assistant" && m.content.startsWith("Mình chưa thể kết luận về ") && m.content.trim().endsWith("?"));
   for(let i=messages.length-1;i>0;i-=2) {
     const reply=messages[i], user=messages[i-1];
     if(reply.role!=="assistant" || user.role!=="user") break;
     const correction=i===messages.length-1 && key(user.content)===text;
     if(!queryLimitError(reply) && !reply.content.trim().endsWith("?") && !correction) break;
-    if(complexSituation(normalize(user.content)) ||
-       reply.content.startsWith("Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này.")) {
-      if(correction) return;
-      return {query:"Câu hỏi trước: "+user.content+"\nCâu hỏi tiếp: "+facts.join("\n")};
+    // Repeated prompts are not case boundaries. Keep walking past short
+    // replies until we reach the incident that triggered the first prompt.
+    if(complexSituation(normalize(user.content)) || casePrompt(reply)) {
+      if(!correction) {
+        inferredRoot={query:"Câu hỏi trước: "+user.content+"\nCâu hỏi tiếp: "+facts.join("\n")};
+        if(complexSituation(normalize(user.content)) || !clarificationTurn(messages[i-2])) return inferredRoot;
+      }
     }
     if(isLegalQuestion(key(user.content)) || user.content.includes("?")) break;
     if(!facts.some(f=>key(f)===key(user.content))) facts.unshift(user.content);
   }
+  return inferredRoot;
 }
 
 /** Route knowledge questions only; record changes remain in the ERP interpreter. */
