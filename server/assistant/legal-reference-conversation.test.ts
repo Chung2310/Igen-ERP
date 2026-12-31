@@ -341,3 +341,29 @@ it("uses the specific article title for a link when no legal number is verified"
   expect(result.reply).toContain("Nguồn tham khảo — [Thời hạn cấp giấy phép]");
   expect(result.reply).not.toContain("Bài viết trên Cổng Chính phủ");
 });
+
+it("keeps the root issue through repeated clarification templates, including an approximate time",async()=>{
+  for(const answer of [
+    "Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này. Bạn có giấy tờ hoặc thông báo nào ghi nhận sự việc và thời điểm xảy ra không?",
+    "Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này. Bạn cho mình biết thêm về thời điểm bắt đầu chiếm dụng?",
+  ]) fetcher.mockResolvedValueOnce(new Response(JSON.stringify({answer,customerAnswer:answer,sources:[]}),{headers:{"Content-Type":"application/json"}}));
+  await legalTurn(familyCase);
+  await legalTurn("có giấy tờ sổ đỏ");
+  await legalTurn("khoảng 20 năm trước");
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  const final=JSON.parse(String(fetcher.mock.calls[2][1].body));
+  expect(final.query).toBe("Câu hỏi trước: "+familyCase+"\nCâu hỏi tiếp: có giấy tờ sổ đỏ\nkhoảng 20 năm trước");
+  expect(final.asOf).toBeUndefined();
+});
+
+it("keeps short AI-identified incidents and stops at unrelated topics",()=>{
+  const history=[
+    {role:"user",content:"Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?"},
+    {role:"assistant",content:askForPaper},
+    {role:"user",content:"Có phiếu giao hàng"},
+    {role:"assistant",content:askForPaper},
+  ];
+  const next=(text:string)=>legalQuestionValues(text,history,"/van-ban-phap-luat",false,true)?.query;
+  expect(next("hôm qua")).toBe("Câu hỏi trước: "+history[0].content+"\nCâu hỏi tiếp: Có phiếu giao hàng\nhôm qua");
+  expect(next("Luật xây dựng mới nhất 2026")).toBe("Luật xây dựng mới nhất 2026");
+});
