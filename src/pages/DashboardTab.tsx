@@ -268,7 +268,12 @@ export default function DashboardTab() {
         default:
           return true;
       }
-    }).map((section) => ({ ...section, label: featureTitles.get(SECTION_FEATURE_TABS[section.value]) ?? section.label }));
+    }).map((section) => {
+      const tab = section.value === "MARKETING" && modules.includes("social-marketing")
+        ? "CHIẾN DỊCH NỘI DUNG"
+        : SECTION_FEATURE_TABS[section.value];
+      return { ...section, label: featureTitles.get(tab) ?? section.label };
+    });
   }, [isAdmin, isManager, isTeacher, enabledModulesStr, hasPermission, userProfile]);
 
   const defaultSubTab = allowedSections[0]?.value ?? "TAI_CHINH";

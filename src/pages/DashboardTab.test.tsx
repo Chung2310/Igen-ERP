@@ -134,6 +134,14 @@ describe("DashboardTab consolidated hub", () => {
     expect(window.location.search).toBe("?sub=bao-gia");
   });
 
+  it("uses the AI room title for the Full plan marketing overview", async () => {
+    mockAuth.enabledModules.push("social-marketing");
+    render(<DashboardTab />);
+    expect(screen.queryByRole("button", { name: "Marketing tự động" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Phòng Marketing AI" }));
+    expect(await screen.findByTestId("marketing-section")).toBeTruthy();
+  });
+
   it("keeps the Marketing dashboard in the consolidated overview", async () => {
     render(<DashboardTab />);
     const marketingTab = screen.getByRole("button", { name: "Marketing tự động" });
