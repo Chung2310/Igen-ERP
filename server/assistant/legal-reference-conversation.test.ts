@@ -265,3 +265,13 @@ it("keeps the selected subject when a customer provides a long narrative after a
   expect(lookup(facts)).toBe("Câu hỏi trước: giấy phép xây dựng nhà ở\nCâu hỏi tiếp: "+facts);
   expect(lookup("luật lao động mới nhất 2026")).toBe("luật lao động mới nhất 2026");
 });
+
+it("retains a topic after a useful first answer without a topic picker",()=>{
+  const messages=[{role:"user",content:"luật xây dựng mới nhất 2026"},
+    {role:"assistant",content:"Khi xin giấy phép xây dựng, hãy kiểm tra quy hoạch."}];
+  const link="/van-ban-phap-luat";
+  const topic="giấy phép xây dựng nhà ở";
+  expect(legalQuestionValues(topic,messages,link,false,true)?.query).toBe("Câu hỏi trước: luật xây dựng mới nhất 2026\nChủ đề đã chọn: "+topic);
+  messages.push({role:"user",content:topic},{role:"assistant",content:"Bạn đang gặp tình huống gì và muốn biết mình có thể làm gì tiếp theo?"});
+  expect(legalQuestionValues("tôi chuẩn bị xây lại nhà năm tới",messages,link,false,true)?.query).toContain(topic);
+});

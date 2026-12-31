@@ -3,6 +3,8 @@ import { legalReferenceRouter } from "../router";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { pairedEvidence } from "./legal-paired";
 
+const web=vi.hoisted(()=>vi.fn());
+vi.mock("./legal-public-overview",()=>({publicLawOverview:web}));
 const changes = vi.hoisted(() => vi.fn());
 vi.mock("./legal-directory", () => ({ directoryChanges: changes }));
 const lookup = vi.hoisted(() => vi.fn());
@@ -27,7 +29,7 @@ const model = vi.mocked(openrouterChat);
 async function answer(question: string, jurisdiction = filters.jurisdiction, id = "") {
   const route = legalReferenceRouter.stack.find(layer => layer.route?.path === "/answer")!.route!;
   const handle = route.stack[route.stack.length - 1].handle;
-  const req = { body: { query: question, asOf, ...filters, jurisdiction }, user: { companyCode: "ERP", id } };
+  const req = { body: { query: question, asOf, ...(jurisdiction==="unfiltered" ? {} : {...filters, jurisdiction}) }, user: { companyCode: "ERP", id } };
   const res = { locals: {}, json: vi.fn(), status: vi.fn().mockReturnThis() };
   await handle(req as never, res as never, vi.fn());
   expect(res.status).not.toHaveBeenCalled();
@@ -503,4 +505,18 @@ it("asks only for a missing detail after a narrative rather than asking for the 
   expect(data.customerAnswer).toContain("2027");
   expect(data.customerAnswer).toContain("số tầng dự kiến");
   expect(lookup.mock.calls.some(([q])=>q==="giấy phép xây dựng nhà ở")).toBe(true);
+});
+
+it("researches changes even when the local answer passes review on a narrower topic",async()=>{
+  lookup.mockResolvedValue([temp]);
+  web.mockResolvedValue({answer:"Điểm mới đã đối chiếu [1]",customerAnswer:"Điểm mới đã đối chiếu",sources:[],changeVerified:true,points:1});
+  const ok=JSON.parse(qualityReview(true,true,[]).text);
+  ok.quality.changeVerified=false;
+  model.mockResolvedValueOnce(overviewPlan)
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Đăng ký tạm trú [1]."})
+    .mockResolvedValueOnce({text:JSON.stringify(ok)});
+  const data=await answer("Luật cư trú mới nhất 2026","unfiltered");
+  expect(web).toHaveBeenCalledExactlyOnceWith("cu tru",asOf,undefined);
+  expect(data.customerAnswer).toBe("Điểm mới đã đối chiếu");
 });

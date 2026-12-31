@@ -714,6 +714,20 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       // Let relevance review see the clause that defines what each point means.
       return [...new Set([...exceptions.flatMap(pair=>[pair.rule,pair.point]),rows[0], ...relatedClauses([rows[0]],activityPool), ...rows])];
     };
+    // A request for the latest law needs evidence of changes, even if the
+    // repository can already answer a narrower question. Share one web task
+    // across all outcomes, within the assistant's 120 second request window.
+    const publicTopic=selection ? overviewLawName(selection[1]) : named;
+    const latest=plan?.intents.includes("cập nhật") && plan.mode==="asOf" && plan.dates.length===1;
+    const webTask=publicTopic && !activity && (latest || selection) && !wantsReferences(query) &&
+      !Object.values(filters).some(Boolean)
+      ? publicLawOverview(publicTopic,asOf.toISOString().slice(0,10),selection?.[2]).catch(()=>undefined)
+      : undefined;
+    const publicSummary=async()=>{
+      if(!webTask) return;
+      report("supplementing");
+      return webTask;
+    };
     const relatedTitles: LegalMatch[] = [];
     const overviewData = plan ? await research<LegalMatch>(query,plan,
       (phrase,day,mode)=>researchLookup(phrase,day,mode,filters),report,
@@ -736,6 +750,11 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const upcoming=detailTopic && /\bnam (?:toi|sau)\b/.test(narrative);
     const horizon=upcoming ? "Bạn dự định thực hiện vào năm "+(Number(asOf.toISOString().slice(0,4))+1)+". Cần kiểm tra lại quy định tại thời điểm đó." : "";
     let missingFact="";
+    if (webTask && overviewData && (!overviewData.evidence.length || overviewData.missing.length)) {
+      const summary=await publicSummary();
+      if(summary && (summary.changeVerified || summary.points>=2 || !overviewData.evidence.length))
+        return response.json({query,asOf:asOf.toISOString(),...summary});
+    }
     const fallbackText = () => missingFact || detailTopic
       ? [horizon, "Mình chưa thể kết luận về "+(detailTopic || selection?.[2] || "trường hợp này")+".",
         missingFact ? "Bạn cho mình biết thêm về "+missingFact+"?" : "Bạn có thể cho biết bước nào bạn muốn kiểm tra trước?"].filter(Boolean).join(" ")
@@ -816,14 +835,6 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         (sources.length && missingTopics.length ? "\nChưa đủ nguồn cho " + missingTopics.map(([label,day])=>label+" ("+formatAssistantTemporalValue(day)+")").join(", ")+ "." : "") : "";
     };
     let scopeNote = scopeNotice();
-    // Only supplement an unfiltered, current overview. A selected topic, personal
-    // situation or explicit reference must never be replaced by a general article.
-    const publicSummary=async()=>{
-      if(!named || activity || selection || !plan || plan.mode!=="asOf" || plan.dates.length!==1 ||
-         !plan.intents.includes("cập nhật") || wantsReferences(query) || Object.values(filters).some(Boolean)) return;
-      report("supplementing");
-      return publicLawOverview(named,plan.dates[0]);
-    };
     if (!sources.length) {
       const overview=await publicSummary();
       if(overview) return response.json({query,asOf:asOf.toISOString(),...overview});
@@ -1087,6 +1098,11 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         customerAnswer:fallbackText(),answer:(named ? "Chưa xác minh được đầy đủ các thay đổi tại mốc bạn hỏi. Bạn có thể đối chiếu các văn bản sau.\n" : analysis ? "Chưa xác minh được cách áp dụng các quy định cho câu hỏi này. Bạn có thể đối chiếu các văn bản sau.\n" : "Chưa xác minh được kết luận. Văn bản tìm thấy để đối chiếu:\n") + [...names.values()].join("\n") + scopeNote});
     }
     const changeVerified = review && "changeVerified" in review ? review.changeVerified : undefined;
+    if (webTask && latest && (!changeVerified || focusedTopic)) {
+      const summary=await publicSummary();
+      if(summary && (summary.changeVerified || (!changeVerified && focusedTopic && summary.points>=2)))
+        return response.json({query,asOf:asOf.toISOString(),...summary});
+    }
     if (key && !cached && !expanded && !focusedTopic && !firstStep) rememberVerifiedAnswer(key, result.text, used.map(s => s.citation), changeVerified);
     sources = used;
     const explanation = firstStep ? "**Việc cần kiểm tra trước tiên**\n\n" + result.text : focusedTopic ? "Mình có thể làm rõ một phần về " + focusedTopic.topic.toLocaleLowerCase("vi") + ".\n\n" + result.text : result.text;
