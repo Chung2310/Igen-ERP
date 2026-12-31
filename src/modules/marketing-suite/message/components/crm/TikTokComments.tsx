@@ -10,7 +10,7 @@ type Row = {
 };
 type Inbox = { enabled: boolean; startedAt?: string; rows: Row[]; hasMore: boolean };
 const date = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
-const secondary = "min-h-9 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
+export const secondary = "min-h-9 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
 
 export function TikTokComments({ accounts, canManage }: {
   accounts: { username: string; displayName: string }[]; canManage: boolean;
@@ -48,7 +48,7 @@ export function TikTokComments({ accounts, canManage }: {
   </section>;
 }
 
-function AccountComments({ username, canManage }: { username: string; canManage: boolean }) {
+export function AccountComments({ username, canManage }: { username: string; canManage: boolean }) {
   const [data, setData] = useState<Inbox>();
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState("");
@@ -97,6 +97,12 @@ function AccountComments({ username, canManage }: { username: string; canManage:
     setEditing(""); setDraft(""); setPage(next); setData(undefined);
   }
   const length = Array.from(draft.trim()).length;
+  const videos = new Map<string, Row[]>();
+  for (const row of data?.rows || []) {
+    const rows = videos.get(row.videoId) ?? [];
+    rows.push(row);
+    videos.set(row.videoId, rows);
+  }
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <label className="flex min-h-10 items-center gap-2 font-medium">
@@ -125,17 +131,20 @@ function AccountComments({ username, canManage }: { username: string; canManage:
         </button>
       </div>
     ) : (
-    <ul className="divide-y divide-outline-variant rounded-xl bg-surface-container-lowest">
-      {data?.rows.map(row => <li key={row._id} className="space-y-2 break-words p-4">
+      Array.from(videos, ([videoId, rows]) => <article key={videoId} className="rounded-xl border border-outline-variant bg-surface-container-lowest">
+      <h3 className="text-balance break-words p-4 font-semibold">
+        <a href={"https://www.tiktok.com/@" + encodeURIComponent(username) + "/video/" + encodeURIComponent(videoId)}
+          target="_blank" rel="noopener noreferrer" className="underline hover:text-on-surface-variant">
+          {rows[0].caption || "Xem video trên TikTok"}
+        </a>
+      </h3>
+      <ul className="divide-y divide-outline-variant border-t border-outline-variant">
+      {rows.map(row => <li key={row._id} className="space-y-2 break-words p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <strong className="min-w-0">{row.author}</strong>
           <time dateTime={row.postedAt} className="text-xs tabular-nums text-on-surface-variant">{date.format(new Date(row.postedAt))}</time>
         </div>
-        <a href={"https://www.tiktok.com/@" + encodeURIComponent(username) + "/video/" + encodeURIComponent(row.videoId)}
-          target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-xs text-on-surface-variant underline hover:text-on-surface">
-          {row.caption || "Xem video trên TikTok"}
-        </a>
-        <p className="whitespace-pre-wrap">{row.text}</p>
+        <p className="text-pretty whitespace-pre-wrap">{row.text}</p>
         {row.status === "sent" ? <blockquote className="border-l-2 border-primary pl-3">
           <strong>{row.source === "ai" ? "AI" : row.source === "human" ? "Nhân viên" : "Tài khoản TikTok"}</strong>
           <p>{row.reply}</p>
@@ -161,7 +170,8 @@ function AccountComments({ username, canManage }: { username: string; canManage:
             aria-label={"Trả lời " + row.author} onClick={() => setEditing(row._id)}>Trả lời</button>}
         </>}
       </li>)}
-    </ul>
+      </ul>
+    </article>)
     )}
     {(page > 0 || data?.hasMore) && <div className="flex items-center justify-center gap-3">
       <button type="button" className={secondary} disabled={!page || !!busy || !!editing} onClick={() => changePage(page - 1)}>Trang trước</button>

@@ -1,10 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router } from "express";
+import { facebookComments } from "./facebook-comments";
 import { fbMessengerController } from "../controller/fb-messenger.controller.ts";
 import { requireAuth, requirePermission } from "../../shared/middleware/auth";
 import { messengerAttachmentMulter } from "../service/messenger-attachment-upload";
 
 export const fbMessengerRouter = Router();
+fbMessengerRouter.get("/comments", requireAuth, requirePermission(["omni-inbox:read", "omni-inbox:manage"]), facebookComments);
+fbMessengerRouter.post("/comments/reply", requireAuth, requirePermission("omni-inbox:manage"), facebookComments);
 
 // Routes dành cho Webhook của Meta (Facebook) - Phải công khai (public) �Ồ Facebook gọi t�:i
 fbMessengerRouter.get("/webhook", fbMessengerController.verifyWebhook);
