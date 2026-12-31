@@ -1,5 +1,6 @@
 import { snapshotReviews, reviewById, type SnapshotReview } from "./legal-snapshot-reviews";
 import { publishedEntries, publishedMatches } from "./legal-approved";
+import { seedDomains } from "./legal-domains";
 import { verifiedAuthority } from "./legal-authority";
 import { eligible, naturalRelevance } from "./legal-natural";
 import { readFile } from "node:fs/promises";
@@ -355,7 +356,16 @@ async function loadMetadata() {
   const bytes = await readFile("server/assets/legal/catalog-20260723.json.gz");
   const catalog: { digest: string; entries: Entry[] } = JSON.parse((await promisify(gunzip)(bytes)).toString());
   if (catalog.digest !== digest || catalog.entries.length !== 53204) throw Error("Invalid legal catalog");
+  const hints = await readFile("server/assets/legal/domains-20260723.json.gz")
+    .then(bytes=>promisify(gunzip)(bytes))
+    .then(bytes=>{
+      const data: { digest:string; hints:Record<string,string[]> }=JSON.parse(bytes.toString());
+      if(data.digest!==digest || !data.hints) throw Error("Invalid domain snapshot");
+      return data.hints;
+    })
+    .catch(()=>{console.warn("[Legal] Domain hints unavailable. Using document titles.");return undefined;});
   for (const row of catalog.entries) {
+    if(hints) seedDomains(row,hints[row.id] ?? []);
     const verified = verifiedAuthority(row.symbol, row.title);
     if (verified) Object.assign(row, verified);
   }

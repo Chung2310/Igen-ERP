@@ -13,6 +13,8 @@ import { supplementIntentEvidence } from "./services/legal-intent";
 import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-paired";
 import type { LegalTarget } from "./services/legal-seed";
 import { rankNatural } from "./services/legal-ranking";
+import { relations, snapshotId } from "./services/legal-relations";
+import { searchDomains } from "./services/legal-domains";
 import { directoryChanges, directoryTarget } from "./services/legal-directory";
 import { measureLegal } from "./services/legal-metrics";
 import { verifiedAuthority } from "./services/legal-authority";
@@ -69,7 +71,7 @@ legalReferenceRouter.get("/documents", readPermission as never, async (request, 
     const field = filter("field"), authority = filter("authority");
     const matches = rows.filter(row =>
       (!jurisdiction || row.jurisdiction === jurisdiction) && (!status || row.status === status) &&
-      (!field || row.field.toLowerCase().includes(field)) && (!authority || row.issuingAuthority.toLowerCase().includes(authority)) &&
+      (!field || (row.field || "").toLowerCase().includes(field) || searchDomains(row).some(label=>label.toLowerCase().includes(field))) && (!authority || row.issuingAuthority.toLowerCase().includes(authority)) &&
       (!q || [row.symbol, row.title, row.issuingAuthority].some(value => value.toLowerCase().includes(q) || (normalizeLegal(q) && normalizeLegal(value).includes(normalizeLegal(q))))));
     const offset = Math.max(0, Math.floor(Number(request.query.offset) || 0));
     return response.json({ documents: matches.slice(offset, offset + 50), total: matches.length });
@@ -573,6 +575,12 @@ async function relatedOverview(name: string, day: string, filters: LegalSearchFi
   const laws = overviewLaws(name, rows, day, filters);
   if (!laws.length || laws.length > 3) return [];
   const changes: LegalCatalog = [], guidance: LegalCatalog = [];
+  const inferredChanges: LegalCatalog = [], inferredGuidance: LegalCatalog = [];
+  const graph=await relations();
+  const candidates=new Map<string,"guidance"|"change">();
+  for (const law of laws) {
+    for (const [id,kind] of graph.related.get(snapshotId(law.id)) ?? []) candidates.set(id,kind);
+  }
   for (const row of rows) {
     if (laws.some(law=>law.id === row.id) || !eligible(row,day,filters)) continue;
     const title = " " + normalizeLegal(row.title) + " ";
@@ -580,7 +588,13 @@ async function relatedOverview(name: string, day: string, filters: LegalSearchFi
       const bySymbol = law.symbol && title.includes(" " + normalizeLegal(law.symbol) + " ");
       const sameEdition = row.issueDate && law.issueDate ? row.issueDate >= law.issueDate : row.effectiveDate >= law.effectiveDate;
       return bySymbol || (sameEdition && title.includes(" luat " + name + " "));
-    })) continue;
+    })) {
+      const kind=candidates.get(snapshotId(row.id));
+      if (kind && laws.some(law=>graph.related.get(snapshotId(law.id))?.has(snapshotId(row.id)) &&
+        (row.issueDate || row.effectiveDate)>=(law.issueDate || law.effectiveDate)))
+        (kind==="guidance" ? inferredGuidance : inferredChanges).push(row);
+      continue;
+    }
     if (/\b(?:sua doi|bo sung|thay the|bai bo)\b/.test(title)) changes.push(row);
     else if (/\b(?:huong dan|quy dinh chi tiet|thi hanh)\b/.test(title)) guidance.push(row);
   }
@@ -602,7 +616,9 @@ async function relatedOverview(name: string, day: string, filters: LegalSearchFi
     if (linked.size === 3) break;
   }
   const selected = [...linked.values(),...changes.sort(newest).filter(doc=>!linked.has(doc.id)).slice(0,2),
-    ...guidance.sort(newest).filter(doc=>!linked.has(doc.id)).slice(0,2)];
+    ...guidance.sort(newest).filter(doc=>!linked.has(doc.id)).slice(0,2),
+    ...inferredChanges.sort(newest).filter(doc=>!linked.has(doc.id)).slice(0,1),
+    ...inferredGuidance.sort(newest).filter(doc=>!linked.has(doc.id)).slice(0,1)];
   const results: LegalMatch[][] = [];
   for (const doc of selected) {
     const refs = linked.has(doc.id) ? links.filter(link=>link.id === doc.id) : [];

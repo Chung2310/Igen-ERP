@@ -174,7 +174,19 @@ export function fuseHeadings(
 ) {
   if (!semantic.length) return lexical;
   const known = indexedArticles(topics);
-  const eligible = semantic.filter(([id, article]) => known.get(id)?.has(article));
+  // One vote per article. Duplicate sidecar hits must not crowd out other
+  // clauses or override a lexical match simply by being repeated.
+  const seen=new Set<string>();
+  const eligible = semantic.filter(([id, article,score]) =>
+    known.get(id)?.has(article) && Number.isFinite(score) && score>=0.8 && score<=1.001)
+    .sort((a,b)=>b[2]-a[2]).filter(([id,article])=>{
+      const key=id+"|"+article;
+      if(seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  if (!lexical && eligible.length && eligible.some(([id,,score])=>
+    id!==eligible[0][0] && score>=eligible[0][2]-0.015)) return;
   const doc = lexical?.ids[0] ?? (scoped ? eligible[0]?.[0] : undefined);
   if (!doc) return lexical;
   const matches = eligible.filter(([id]) => id === doc);

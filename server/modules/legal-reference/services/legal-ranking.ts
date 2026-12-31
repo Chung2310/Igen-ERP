@@ -1,4 +1,5 @@
 import { expandLegal, normalizeLegal } from "./legal-research";
+import { inferDomains, domainOverlap } from "./legal-domains";
 
 type Hit = {
   title: string;
@@ -11,6 +12,7 @@ type Hit = {
 export function rankNatural<T extends Hit>(query: string, terms: string[], hits: T[], national: boolean) {
   if (!terms.length || hits.length < 2) return hits.sort((a, b) => b.score - a.score);
   const words = expandLegal(query).split(" ");
+  const domains = inferDomains(query);
   const relevant = new Set(terms);
   const pairs = [
     ...new Set(
@@ -33,7 +35,8 @@ export function rankNatural<T extends Hit>(query: string, terms: string[], hits:
     // statute precedence only when its text or title actually covers the topic.
     const weight = !national ? 0 : local ? -0.7
       : statute && Math.max(focus, bodyMatch) >= 0.5 ? 0.45 : 0;
-    return { hit, rank: hit.score + focus * 0.65 + bodyMatch * 0.9 + weight };
+    const domain = bodyMatch > 0 ? domainOverlap(domains,hit) : 0;
+    return { hit, rank: hit.score + focus * 0.65 + bodyMatch * 0.9 + weight + domain };
   });
   return ranked.sort((a, b) => b.rank - a.rank).map((r) => r.hit);
 }

@@ -1,4 +1,5 @@
 import { expandLegal, subjectScope } from "./legal-research";
+import { inferDomains, domainOverlap } from "./legal-domains";
 import type { LegalTarget } from "./legal-seed";
 
 type Document = {
@@ -24,7 +25,7 @@ function titleOf(row: Document) {
 export function eligible(row: Document, day: string, filters: Filters) {
   return Boolean(row.effectiveDate) && row.effectiveDate <= day && (!row.expiryDate || row.expiryDate >= day) && ["effective", "partially_effective"].includes(row.status)
     && (!filters.jurisdiction || row.jurisdiction === filters.jurisdiction)
-    && (!filters.field || fold(row.field).includes(fold(filters.field)))
+    && (!filters.field || fold(row.field || "").includes(fold(filters.field)))
     && (!filters.authority || fold(row.issuingAuthority).includes(fold(filters.authority)));
 }
 
@@ -158,6 +159,7 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
     if (terms.includes(words[i - 1]) && terms.includes(words[i])) pairs.add(" " + words[i - 1] + " " + words[i] + " ");
   }
   const phrases = [...pairs];
+  const domains = inferDomains(query);
   const scope = subjectScope(query);
   const national = !filters.jurisdiction && !filters.authority &&
     !/\b(?:tinh|thanh pho|quan|huyen|dia phuong|ubnd|hdnd|ha noi|ho chi minh)\b/.test(text);
@@ -173,7 +175,7 @@ export function naturalTarget(query: string, rows: Document[], date: Date, filte
       // title remains eligible when the user selected an authority or region.
       const statutory = /^(?:bo )?luat /.test(title.trim()) && !/\b(?:sua doi|bo sung)\b/.test(title);
       const weight = !national ? 0 : row.jurisdiction === "local" ? -0.55 : statutory ? 0.4 : 0;
-      candidates.push({ id: row.id, score: matches + weight });
+      candidates.push({ id: row.id, score: matches + weight + domainOverlap(domains,row) });
     }
   }
   candidates.sort((a, b) => b.score - a.score);

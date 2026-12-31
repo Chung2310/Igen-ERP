@@ -1,4 +1,5 @@
 import { narrativeTerms } from "./legal-narrative";
+import { inferDomains, domainOverlap } from "./legal-domains";
 import { articleMatch } from "./legal-article-match";
 import { spokenHeading, spokenTerms } from "./legal-spoken";
 import { semanticHeadings, fuseHeadings } from "./legal-semantic";
@@ -180,12 +181,21 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
   // A direct heading lookup can include introductory wording. Keep the
   // entire requested subject and require a unique match among eligible laws.
   const raw = normalizeLegal(query);
-  const lookup = raw.replace(/^(?:de nghi |xin |cho toi )?(?:tra cuu (?:quy dinh )?ve|can cu phap ly ve|quy dinh nao dieu chinh(?: van de)?|dieu luat nao quy dinh ve) /, "");
+  const lookup = raw.replace(/^(?:de nghi |xin |cho toi |cho minh |cho em )?(?:hoi ve|tim hieu ve|tra cuu (?:quy dinh )?ve|can cu phap ly ve|quy dinh nao dieu chinh(?: van de)?|dieu luat nao quy dinh ve) /, "")
+    .replace(/ (?:duoc quy dinh (?:nhu the nao|ra sao|o dieu nao)|thi xem dieu nao|thi xem o dau)$/, "");
   if (lawTitles && lookup !== raw && lookup.split(" ").length >= 3) {
     const names = (vectors ??= buildTopics(data)).headings;
     const hits = data.topics.filter(([id],i) => allowed.has(id) && (names[i] === lookup ||
       (names[i].length >= 100 && names[i].startsWith(lookup + " "))));
     if (hits.length === 1) return {ids:[hits[0][0]], articles:[hits[0][1]], listArticle:true};
+    // Some indexed headings include the beginning of the article body.
+    // Keep competing readings from the same law for downstream assessment.
+    const exact=hits.filter(([, ,title])=>normalizeLegal(title)===lookup);
+    if (exact.length===1 && hits.every(([id])=>id===exact[0][0])) {
+      const repeated=hits.filter(([, ,title])=>normalizeLegal(title).startsWith(lookup+" "+lookup+" "));
+      const alternatives=hits.length<=3 ? hits : repeated;
+      return {ids:[exact[0][0]],articles:[...new Set([exact[0][1],...alternatives.map(([,a])=>a)])].slice(0,3),listArticle:true};
+    }
   }
   const focused = spokenHeading(expanded, data.topics, (vectors ??= buildTopics(data)).headings, allowed);
   if (focused) return focused;
@@ -227,6 +237,11 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
     for (const i of hits) if (allowed.has(index.topics[i][0])) scores.set(i, (scores.get(i) ?? 0) + weight);
   }
   const significant = terms.filter((term) => !term.includes(" "));
+  const wanted = inferDomains(query);
+  const domainWeights=new Map<string,number>();
+  if (wanted.length && lawTitles) for (const [id,title] of lawTitles) {
+    if (allowed.has(id)) domainWeights.set(id,1+domainOverlap(wanted,{title})/2);
+  }
   const priority = new Map<number, number>();
   const exactHeadings = new Set<number>();
   const scope = subjectScope(query);
@@ -264,7 +279,7 @@ export async function headingTarget(query: string, allowed: Set<string>, preferr
       const action = requested && title.includes(" " + requested + " ") ? 2 : 1;
       const objective = short && wordCounts[i] === 2 ? 3 : 1;
       const evidence = focused && leading ? Math.max(coverage, 0.55) : coverage;
-      priority.set(i, score * evidence * emphasis * action * objective
+      priority.set(i, score * evidence * emphasis * action * objective * (domainWeights.get(index.topics[i][0]) ?? 1)
         * (intent ? 3 : exact ? 1.6 : completeHeading ? 3 : prefix ? 1.35 : 1) / Math.sqrt(5 + length));
       return true;
     })
