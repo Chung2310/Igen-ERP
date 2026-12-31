@@ -404,6 +404,19 @@ it("rechecks a natural question even when it was not a literal choice",async()=>
   expect(model).toHaveBeenCalledTimes(3);
 });
 
+it.each(["draft","review"])("recovers an interrupted direct %s without returning unchecked prose",async step=>{
+  lookup.mockResolvedValue([{...temp,symbol:"45/2019/QH14",article:"Điều 105",title:"Bộ luật Lao động",text:"Thời giờ làm việc bình thường"}]);
+  const timeout=new DOMException("timeout","TimeoutError");
+  const draft={text:"Thời giờ làm việc bình thường [1]."};
+  if(step==="draft") model.mockRejectedValueOnce(timeout).mockResolvedValueOnce(draft);
+  else model.mockResolvedValueOnce(draft).mockRejectedValueOnce(timeout);
+  model.mockResolvedValueOnce(review(["supported"]));
+  const data=await answer("luật cho người lao động về giờ làm việc");
+  expect(data.customerAnswer).toBe(draft.text);
+  expect(model).toHaveBeenCalledTimes(3);
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("checks");
+});
+
 it("rechecks a narrower answer on a supported subject when the overview fails",async()=>{
   lookup.mockResolvedValue([temp]);
   const ok=JSON.parse(qualityReview(true,true,[]).text);

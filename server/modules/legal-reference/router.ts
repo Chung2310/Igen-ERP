@@ -904,7 +904,9 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       });
     };
     let result = cached ? { text:cached.text } : await generate();
+    let reviewInterrupted=false;
     const check = (text:string, retry = false) => {
+      reviewInterrupted=false;
       report("verifying");
       if (!wantsReferences(query) && /\b(?:doan trich|phan trich|trong nguon|theo nguon|nguon hien co|du lieu hien co|cac trich doan)\b/.test(normalizeLegal(text))) {
         return Promise.resolve({used:[],retryHint:"Giải thích trực tiếp cho người hỏi. Không mô tả đoạn trích hay tình trạng dữ liệu. Giữ nguyên điều kiện, ngoại lệ và mã căn cứ cho từng nhận định."});
@@ -925,15 +927,29 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
           return {used:[],retryHint:"Trả lời trực tiếp ý chính bằng căn cứ ưu tiên, kiểm tra cả điều kiện và ngoại lệ."};
         }
         return verdict;
-      }).catch(() => null);
+      }).catch(error => {
+        reviewInterrupted=error?.name==="TimeoutError" || [502,503,504].includes(error?.status);
+        return null;
+      });
     };
     let review = cached ? {changeVerified:cached.changeVerified,used:sources.filter(s => cached.citations.includes(s.citation)), retryHint:""}
       : result ? await check(result.text) : null;
+    // Retry only the interrupted part of a plain-language topic lookup.
+    // Keep the existing sources and never submit a second user turn.
+    const directTopic = !plan && !cached && analysis && !wantsReferences(query) && topicHints(query);
+    if (directTopic && Date.now()-started<35000) {
+      if (!result) {
+        result=await generate({draft:"",hint:"Trả lời ngắn gọn quy tắc chung và giới hạn áp dụng kèm mã nguồn cho từng câu."});
+        review=result ? await check(result.text,true) : null;
+      } else if (!review && reviewInterrupted) {
+        review=await check(result.text,true);
+      }
+    }
     // One prose correction and one targeted lookup at most. If the gap first
     // appears on the second check, regenerate only when new evidence survives.
     let searched = false;
     for (let attempt = 0; attempt < 2 && result && review && !review.used.length; attempt++) {
-      if (Date.now() - started >= (overviewData ? 55000 : 25000) || (!analysis && scopeExcerpt(query,sources))) break;
+      if ((directTopic && drafts>=2) || Date.now() - started >= (overviewData ? 55000 : directTopic ? 35000 : 25000) || (!analysis && scopeExcerpt(query,sources))) break;
       if (!overviewData && !searched && analysis && !sources.some(row=>row.online || row[pairedEvidence]) &&
           /căn cứ|ngoại lệ|nguồn|thiếu/i.test(review.retryHint)) {
         searched=true;
