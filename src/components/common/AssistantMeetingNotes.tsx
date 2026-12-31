@@ -2,9 +2,9 @@ import { createPortal } from "react-dom";
 import { HistoryEmpty, HistoryRow, type RecentRef, type HistoryPanel } from "./AssistantHistoryList";
 import { useImperativeHandle, useEffect, useMemo, useRef, useState } from "react";
 import { reviewMeetingTranscript, unclearMeetingSpeech } from "../../shared/meeting-transcript";
-import { AudioLines, Download, History, Mic, Pause, Play, Square, Upload, X } from "lucide-react";
+import { AudioLines, Download, History, Loader2, Mic, Pause, Play, Square, Upload, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
-import { recordingLimitLabel, recordingSizeLabel } from "../../shared/meeting-audio-limits";
+import { recordingSizeLabel } from "../../shared/meeting-audio-limits";
 import { MeetingProvider, meetingFromResult, useMeetingSession, restoredMeeting, readHistory, clock, limit, type Meeting } from "./MeetingSession";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { downloadGeneratedBlob, downloadSavedBlob } from "../../services/generatedFileExport";
@@ -118,9 +118,9 @@ function MeetingAudioDownload({ entry }: { entry: Meeting }) {
 
   return <div className="mt-4 border-t border-outline-variant pt-4">
     <div className="flex flex-wrap items-center gap-3">
-      <span className="text-sm font-medium">Giọng đọc Vbee</span>
+      <span className="text-sm font-medium">Giọng đọc</span>
       <div className="min-w-0 grow basis-48 sm:max-w-64">
-        <StyledSelect appearance="erp" ariaLabel="Giọng đọc Vbee" value={voice} disabled={loading || creating}
+        <StyledSelect appearance="erp" ariaLabel="Giọng đọc" value={voice} disabled={loading || creating}
           searchable={voices.length > 10} searchPlaceholder="Tìm giọng đọc" emptyMessage="Không tìm thấy giọng đọc."
           options={voices.map(item => ({ value: item.id, label: item.name }))}
           onChange={id => { setChoice(id); setError(""); }} />
@@ -155,7 +155,7 @@ function MeetingWaveform({ stream, paused, seconds }: { stream: MediaStream; pau
       nextAnalyser.fftSize = 512;
       source.connect(nextAnalyser);
       setAnalyser(nextAnalyser);
-      void context.resume().catch(() => {});
+      void context.resume().catch(() => { });
     } catch {
       source?.disconnect();
       if (context) void context.close();
@@ -222,6 +222,11 @@ function MeetingAudioFileIcon() {
   </svg>;
 }
 
+function MeetingProcessingMascot() {
+  return <img src="/assistant-meeting-mascot.jpg" alt="" aria-hidden="true" width={176} height={176}
+    className="size-44 rounded-3xl object-contain select-none" />;
+}
+
 export function AssistantMeetingNotes({ standalone = true, storageScope = "browser", historyPanel, recent }: { recent?: RecentRef; standalone?: boolean; storageScope?: string; historyPanel?: HistoryPanel }) {
   const session = useMeetingSession();
   const content = <MeetingView recent={recent} historyPanel={historyPanel} standalone={standalone} storageScope={storageScope} />;
@@ -257,7 +262,7 @@ function MeetingResultPreview({ id, cached, serverBacked, recording }: {
           setMessage("Đang chờ máy chủ cho phép tải kết quả.");
           timer = window.setTimeout(load, Math.max(1000, error.until - Date.now()));
         } else {
-          setMessage("Chưa tải được kết quả từ máy chủ.");
+          setMessage("Tóm tắt AI đang được cập nhật. Bạn vui lòng kiểm tra lại sau ít phút.");
         }
       }
     }
@@ -266,7 +271,7 @@ function MeetingResultPreview({ id, cached, serverBacked, recording }: {
   }, [id, lookup]);
   const waiting = recording ? "Kết quả sẽ có sau khi kết thúc ghi âm."
     : watching ? "Đang chờ bản chép lời và tóm tắt AI."
-    : lookup ? "Đang tải kết quả cuộc họp…" : "Chưa có kết quả phân tích cho bản ghi này.";
+      : lookup ? "Đang tải kết quả cuộc họp…" : "Chưa có kết quả phân tích cho bản ghi này.";
   return <div className="space-y-4 px-1 pb-4 text-sm">
     <h3 className="font-semibold">Tóm tắt AI</h3>
     {entry?.summary ? <AssistantMessageContent content={entry.summary} />
@@ -475,7 +480,7 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
           <History className="size-4" aria-hidden="true" />Quay lại
         </button>
       </div>
-      <MeetingResultPreview key={item.id} id={item.id} cached={cached} serverBacked={session.serverBacked}
+      <MeetingResultPreview key={item.id} id={item.id} cached={cached} serverBacked={session.serverBacked && "status" in item}
         recording={"status" in item && item.status === "recording" && !session.processing && !!(session.recording || session.remote)} />
     </section>;
   }
@@ -494,52 +499,46 @@ function MeetingView({ standalone, storageScope, historyPanel, recent }: { recen
       {owner && session.stopReason && <p role="status" className="mt-3 text-center text-sm text-on-surface-variant">{session.stopReason}</p>}
       {historyOpen && !historyPanel && historyList(false)}
       {historyOpen && !historyPanel ? null
-      : starting || busy || session.failedAudio ? null
-      : selected ? <div className="mt-4 w-full">
-        <div className="mb-4">
-          <h2 className="text-balance text-xl font-semibold text-on-surface">{selected.title}</h2>
-          <p className="mt-1 text-xs text-on-surface-variant">{formatAssistantTemporalValue(selected.createdAt)}</p>
-        </div>
-        {flagged.length > 0 && <div role="status" className="mb-4 space-y-1 text-sm text-on-surface-variant">
-          <p className="font-medium text-on-surface">Cần kiểm tra lại lời nhận dạng</p>
-          <p className="text-pretty">Có câu giống quảng cáo hoặc lời lặp bất thường. Bản chép lời gốc vẫn được giữ để đối chiếu.</p>
-          <p className="line-clamp-2 break-words">“{flagged[0]}”</p>
-        </div>}
-        <section aria-labelledby="meeting-analysis-title" className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
-            <h3 id="meeting-analysis-title" className="text-balance text-base font-semibold text-on-surface">Phân tích và biên bản cuộc họp</h3>
-            <div className="flex flex-wrap items-center gap-2">
-              {selected.transcript.trim() && <MeetingTextDownload key={selected.id} entry={selected} />}
-              {selected.summary?.trim() && !summarizing && <MeetingTextDownload key={selected.id + "-summary"} entry={selected} summary />}
-              {(selected.failed || selected.transcript.trim()) && <button type="button" disabled={summarizing} onClick={() => { setPast(null); if (selected.failed) return session.retryMeeting(selected.id, storageScope); session.setSelected(selected); void session.summarize(storageScope, selected); }} className={cn("min-h-9 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50", focus)}>{selected.summary ? "Tạo lại phân tích" : "Phân tích cuộc họp"}</button>}
+        : starting || busy || session.failedAudio ? null
+          : selected ? <div className="mt-4 w-full">
+            <div className="mb-4">
+              <h2 className="text-balance text-xl font-semibold text-on-surface">{selected.title}</h2>
+              <p className="mt-1 text-xs text-on-surface-variant">{formatAssistantTemporalValue(selected.createdAt)}</p>
             </div>
+            {flagged.length > 0 && <div role="status" className="mb-4 space-y-1 text-sm text-on-surface-variant">
+              <p className="font-medium text-on-surface">Cần kiểm tra lại lời nhận dạng</p>
+              <p className="text-pretty">Có câu giống quảng cáo hoặc lời lặp bất thường. Bản chép lời gốc vẫn được giữ để đối chiếu.</p>
+              <p className="line-clamp-2 break-words">“{flagged[0]}”</p>
+            </div>}
+            <section aria-labelledby="meeting-analysis-title" className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
+                <h3 id="meeting-analysis-title" className="text-balance text-base font-semibold text-on-surface">Phân tích và biên bản cuộc họp</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selected.transcript.trim() && <MeetingTextDownload key={selected.id} entry={selected} />}
+                  {selected.summary?.trim() && !summarizing && <MeetingTextDownload key={selected.id + "-summary"} entry={selected} summary />}
+                  {(selected.failed || selected.transcript.trim()) && <button type="button" disabled={summarizing} onClick={() => { setPast(null); if (selected.failed) return session.retryMeeting(selected.id, storageScope); session.setSelected(selected); void session.summarize(storageScope, selected); }} className={cn("min-h-9 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50", focus)}>{selected.summary ? "Tạo lại phân tích" : "Phân tích cuộc họp"}</button>}
+                </div>
+              </div>
+              {selected.failed ? <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa tạo được biên bản từ bản ghi.</p> : summarizing ? <p role="status" className="mt-4 inline-flex flex-wrap items-center gap-2 text-sm text-on-surface-variant"><Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" /><span>AI đang phân tích nội dung cuộc họp</span><span className="assistant-thinking-dots text-primary" aria-hidden="true"><span /><span /><span /></span></p> : selected.summary ? <div className="mt-4 text-sm leading-relaxed text-on-surface"><AssistantMessageContent content={selected.summary} /></div> : !selected.transcript.trim() ? <p role="status" className="mt-4 text-pretty text-sm text-on-surface-variant">{unclearMeetingSpeech}</p> : <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa có phân tích. Hãy chọn “Phân tích cuộc họp” để tạo biên bản.</p>}
+              {selected.summary && !summarizing && <MeetingAudioDownload key={selected.id} entry={selected} />}
+            </section>
+            <details open className="mt-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
+              <summary className={cn("cursor-pointer text-sm font-medium text-on-surface", focus)}>Xem bản chép lời và ghi chú đầu vào</summary>
+              {selected.notes && <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Ghi chú đầu vào</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm text-on-surface-variant">{formattedNotes(selected.notes)}</p></div>}
+              <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Bản chép lời</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm leading-6">{selected.transcript || "Chưa có lời nói đủ rõ để hiển thị."}</p></div>
+            </details>
           </div>
-          {selected.failed ? <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa tạo được biên bản từ bản ghi.</p> : summarizing ? <p role="status" className="mt-4 text-sm text-on-surface-variant">AI đang phân tích nội dung cuộc họp…</p> : selected.summary ? <div className="mt-4 text-sm leading-relaxed text-on-surface"><AssistantMessageContent content={selected.summary} /></div> : !selected.transcript.trim() ? <p role="status" className="mt-4 text-pretty text-sm text-on-surface-variant">{unclearMeetingSpeech}</p> : <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa có phân tích. Hãy chọn “Phân tích cuộc họp” để tạo biên bản.</p>}
-          {selected.summary && !summarizing && <MeetingAudioDownload key={selected.id} entry={selected} />}
-        </section>
-        <details open className="mt-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
-          <summary className={cn("cursor-pointer text-sm font-medium text-on-surface", focus)}>Xem bản chép lời và ghi chú đầu vào</summary>
-          {selected.notes && <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Ghi chú đầu vào</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm text-on-surface-variant">{formattedNotes(selected.notes)}</p></div>}
-          <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Bản chép lời</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm leading-6">{selected.transcript || "Chưa có lời nói đủ rõ để hiển thị."}</p></div>
-        </details>
-      </div>
-      : recording || session.remote ? <div className="mt-4 grid min-h-96 flex-1 gap-4 lg:grid-cols-3"><div className="flex flex-col items-center justify-center rounded-2xl border border-outline-variant p-6 lg:col-span-2">{recording ? <MeetingWaveform stream={recording} paused={paused} seconds={seconds} /> : <p role="timer" className="mb-10 text-xl tabular-nums">{clock(seconds)}</p>}<div className="flex gap-5 sm:gap-10"><div className="text-center"><button type="button" aria-label="Hủy ghi âm" onClick={() => setConfirmCancel(true)} className={action}><X className="size-7" aria-hidden="true" /></button><span className="mt-3 block text-sm">Hủy</span></div><div className="text-center"><button type="button" aria-label={paused ? "Tiếp tục ghi âm" : "Tạm dừng ghi âm"} onClick={session.togglePause} className={action}>{paused ? <Play className="size-7" aria-hidden="true" /> : <Pause className="size-7" aria-hidden="true" />}</button><span className="mt-3 block text-sm">{paused ? "Tiếp tục" : "Tạm dừng"}</span></div><div className="text-center"><button type="button" aria-label="Hoàn tất ghi âm" onClick={() => session.finish()} className={action}><Square className="size-7 fill-primary text-primary" aria-hidden="true" /></button><span className="mt-3 block text-sm">Hoàn tất</span></div></div></div><div className="flex min-h-80 flex-col rounded-2xl border border-outline-variant p-4"><h3 className="font-medium">Ghi chú</h3><div role="toolbar" aria-label="Định dạng ghi chú" className="mt-3 flex flex-wrap gap-1 border-b border-outline-variant pb-2">{([ ["bold", "B"], ["italic", "I"], ["underline", "U"], ["strike", "S"], ["bullet", "•"], ["number", "1."] ] as const).map(([kind, label]) => <button key={kind} type="button" aria-label={"Định dạng " + kind} onClick={() => formatNote(kind)} className={cn("grid size-9 place-items-center rounded-md text-sm text-on-surface-variant hover:bg-surface-container-low", focus)}>{label}</button>)}</div><input aria-label="Tiêu đề ghi chú" value={title} onChange={event => { setTitle(event.target.value); }} placeholder="Nội dung tiêu đề" className="mt-5 w-full border-0 bg-transparent text-lg outline-none placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary" /><textarea ref={noteInput} aria-label="Ghi chú cuộc họp" value={notes} onChange={event => { setNotes(event.target.value); }} placeholder="Nhập các ghi chú của bạn" className="mt-3 min-h-48 w-full flex-1 resize-none border-0 bg-transparent text-sm outline-none placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary" /></div></div>
-      : <div className={cn("flex flex-1 flex-col items-center", mode === "upload" ? "pt-6 sm:pt-8" : "pt-10 sm:pt-14")}><h2 className="text-balance text-2xl font-semibold text-on-surface sm:text-3xl">Phân tích <span className="text-primary">cuộc họp</span></h2><p className="mt-4 max-w-2xl text-center text-pretty text-sm text-on-surface-variant sm:text-base">{mode === "record" ? "Ghi âm để AI phân tích cuộc họp, tổng hợp quyết định và việc cần làm." : "Tải lên tệp âm thanh để AI phân tích và tạo biên bản cuộc họp."}</p>{mode === "record" && <p className="text-sm text-on-surface-variant">Ghi âm tối đa {recordingLimitLabel} · Bản ghi và tệp tải lên tối đa {recordingSizeLabel}</p>}{mode === "record" ? <><div className="mt-12 w-full max-w-lg rounded-xl border border-primary bg-primary/5 p-5"><span className="flex size-11 items-center justify-center rounded-lg bg-primary/10 text-primary"><AudioLines className="size-5" aria-hidden="true" /></span><h3 className="mt-3 text-balance font-medium text-primary">Ghi âm trực tiếp</h3><p className="mt-2 text-pretty text-sm text-on-surface-variant">Ghi âm qua micro và lưu từng phần trên máy chủ trong 7 ngày. Đóng tab ERP cuối cùng sẽ kết thúc ghi âm và tạo biên bản.</p></div><button type="button" disabled={busy} onClick={() => void session.start(storageScope)} className={cn("mt-12 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:bg-primary/90 disabled:opacity-50", focus)}><Mic className="size-5" aria-hidden="true" />Bắt đầu ghi âm</button></> : <div onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }} className="mt-6 flex min-h-64 w-full max-w-4xl flex-col items-center justify-center rounded-2xl border border-dashed border-primary/50 p-6 text-center sm:min-h-72"><MeetingAudioFileIcon /><button type="button" onClick={() => input.current?.click()} className={cn("mt-5 text-lg font-semibold text-on-surface hover:opacity-80", focus)}>Chọn âm thanh <span className="text-primary">để phân tích</span></button><input ref={input} type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm" aria-label="Tệp âm thanh cuộc họp" className="sr-only" onChange={event => chooseFile(event.target.files?.[0])} /><p className="mt-6 text-sm text-on-surface-variant">Giới hạn tải lên: 50 MB</p><p className="mt-2 text-sm text-on-surface-variant">Định dạng hỗ trợ: .mp3, .wav, .m4a, .ogg, .flac, .webm</p>{file && <><p className="mt-5 text-sm font-medium">{file.name}</p><button type="button" disabled={busy} onClick={() => { void session.transcribe(storageScope, file); setFile(null); }} className={cn("mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-on-primary disabled:opacity-50", focus)}><Upload className="size-4" aria-hidden="true" />Phân tích cuộc họp</button></>}</div>}</div>}
+            : recording || session.remote ? <div className="mt-4 grid min-h-96 flex-1 gap-4 lg:grid-cols-3"><div className="flex flex-col items-center justify-center rounded-2xl border border-outline-variant p-6 lg:col-span-2">{recording ? <MeetingWaveform stream={recording} paused={paused} seconds={seconds} /> : <p role="timer" className="mb-10 text-xl tabular-nums">{clock(seconds)}</p>}<div ref={session.recordingControlsRef} className="flex gap-5 sm:gap-10"><div className="text-center"><button type="button" aria-label="Hủy ghi âm" onClick={() => setConfirmCancel(true)} className={action}><X className="size-7" aria-hidden="true" /></button><span className="mt-3 block text-sm">Hủy</span></div><div className="text-center"><button type="button" aria-label={paused ? "Tiếp tục ghi âm" : "Tạm dừng ghi âm"} onClick={session.togglePause} className={action}>{paused ? <Play className="size-7" aria-hidden="true" /> : <Pause className="size-7" aria-hidden="true" />}</button><span className="mt-3 block text-sm">{paused ? "Tiếp tục" : "Tạm dừng"}</span></div><div className="text-center"><button type="button" aria-label="Hoàn tất ghi âm" onClick={() => session.finish()} className={action}><Square className="size-7 fill-primary text-primary" aria-hidden="true" /></button><span className="mt-3 block text-sm">Hoàn tất</span></div></div></div><div className="flex min-h-80 flex-col rounded-2xl border border-outline-variant p-4"><h3 className="font-medium">Ghi chú</h3><div role="toolbar" aria-label="Định dạng ghi chú" className="mt-3 flex flex-wrap gap-1 border-b border-outline-variant pb-2">{([["bold", "B"], ["italic", "I"], ["underline", "U"], ["strike", "S"], ["bullet", "•"], ["number", "1."]] as const).map(([kind, label]) => <button key={kind} type="button" aria-label={"Định dạng " + kind} onClick={() => formatNote(kind)} className={cn("grid size-9 place-items-center rounded-md text-sm text-on-surface-variant hover:bg-surface-container-low", focus)}>{label}</button>)}</div><input aria-label="Tiêu đề ghi chú" value={title} onChange={event => { setTitle(event.target.value); }} placeholder="Nội dung tiêu đề" className="mt-5 w-full border-0 bg-transparent text-lg outline-none placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary" /><textarea ref={noteInput} aria-label="Ghi chú cuộc họp" value={notes} onChange={event => { setNotes(event.target.value); }} placeholder="Nhập các ghi chú của bạn" className="mt-3 min-h-48 w-full flex-1 resize-none border-0 bg-transparent text-sm outline-none placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary" /></div></div>
+              : <div className={cn("flex flex-1 flex-col items-center", mode === "upload" ? "pt-6 sm:pt-8" : "pt-10 sm:pt-14")}><h2 className="text-balance text-2xl font-semibold text-on-surface sm:text-3xl">Phân tích <span className="text-primary">cuộc họp</span></h2><p className="mt-4 max-w-2xl text-center text-pretty text-sm text-on-surface-variant sm:text-base">{mode === "record" ? "Ghi âm để AI phân tích cuộc họp, tổng hợp quyết định và việc cần làm." : "Tải lên tệp âm thanh để AI phân tích và tạo biên bản cuộc họp."}</p>{mode === "record" && <p className="text-sm text-on-surface-variant">Bản ghi và tệp tải lên tối đa {recordingSizeLabel}</p>}{mode === "record" ? <><div className="mt-12 w-full max-w-lg rounded-xl border border-primary bg-primary/5 p-5"><span className="flex size-11 items-center justify-center rounded-lg bg-primary/10 text-primary"><AudioLines className="size-5" aria-hidden="true" /></span><h3 className="mt-3 text-balance font-medium text-primary">Ghi âm trực tiếp</h3><p className="mt-2 text-pretty text-sm text-on-surface-variant">Ghi âm qua micro và lưu từng phần trên máy chủ trong 7 ngày. Đóng tab ERP cuối cùng sẽ kết thúc ghi âm và tạo biên bản.</p></div><button type="button" disabled={busy} onClick={() => void session.start(storageScope)} className={cn("mt-12 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:bg-primary/90 disabled:opacity-50", focus)}><Mic className="size-5" aria-hidden="true" />Bắt đầu ghi âm</button></> : <div onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }} className="mt-6 flex min-h-64 w-full max-w-4xl flex-col items-center justify-center rounded-2xl border border-dashed border-primary/50 p-6 text-center sm:min-h-72"><MeetingAudioFileIcon /><button type="button" onClick={() => input.current?.click()} className={cn("mt-5 text-lg font-semibold text-on-surface hover:opacity-80", focus)}>Chọn âm thanh <span className="text-primary">để phân tích</span></button><input ref={input} type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm" aria-label="Tệp âm thanh cuộc họp" className="sr-only" onChange={event => chooseFile(event.target.files?.[0])} /><p className="mt-6 text-sm text-on-surface-variant">Giới hạn tải lên: 50 MB</p><p className="mt-2 text-sm text-on-surface-variant">Định dạng hỗ trợ: .mp3, .wav, .m4a, .ogg, .flac, .webm</p>{file && <><p className="mt-5 text-sm font-medium">{file.name}</p><button type="button" disabled={busy} onClick={() => { void session.transcribe(storageScope, file); setFile(null); }} className={cn("mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-on-primary disabled:opacity-50", focus)}><Upload className="size-4" aria-hidden="true" />Phân tích cuộc họp</button></>}</div>}</div>}
 
       {starting && <p role="status" className="mt-5 text-center text-sm">Đang chờ quyền micro…</p>}
       {busy && owner && !historyOpen && !historyPanel && (
-        <div className="mt-5 flex flex-col items-center gap-3 text-center text-sm">
-          {!error && <p role="status" className="text-pretty">Đang tạo biên bản cuộc họp…</p>}
-          <p className="text-pretty text-on-surface-variant">Bạn có thể ghi âm cuộc họp tiếp theo và xem kết quả cuộc họp trước trong Lịch sử.</p>
-          <button type="button" onClick={() => {
-            setMode("record");
-            setPast(null);
-            setRestored(undefined);
-            setFile(null);
-            void session.start(storageScope);
-          }} className={cn("mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:bg-primary/90", focus)}>
-            <Mic className="size-5" aria-hidden="true" />Bắt đầu ghi âm
-          </button>
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 py-10 text-center">
+          <MeetingProcessingMascot />
+          {!error && <p role="status" className="inline-flex max-w-md flex-wrap items-baseline justify-center gap-1.5 text-pretty text-base font-medium text-on-surface">
+            <span>Hệ thống đang tổng hợp nội dung cuộc họp, vui lòng chờ một lát</span>
+            <span className="assistant-thinking-dots text-primary" aria-hidden="true"><span /><span /><span /></span>
+          </p>}
         </div>
       )}
       {session.failedAudio && !historyOpen && <div className="mt-4 flex flex-wrap justify-center gap-2">
