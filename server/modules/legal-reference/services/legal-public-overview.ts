@@ -8,7 +8,68 @@ import { ministryDirectory } from "./legal-seed";
 const publicArticle=(url:string)=>/^https:\/\/(?:xaydungchinhsach\.chinhphu|baochinhphu)\.vn\/[a-z0-9-]{8,220}\.htm$/.test(url);
 type Article={title:string;sourceUrl:string;published:string;text:string};
 
-async function readArticle(url:string,day:string,topic:string):Promise<Article|undefined> {
+// Rank complete, contiguous passages across a long publication. Do not join
+// unrelated paragraphs into a new quotation or infer a change from a date alone.
+export function relevantPassages(content:string,day:string,focus?:string) {
+  if(content.length<=11000) return content;
+  const lines=content.split(/\n+/).map(line=>line.trim()).filter(Boolean);
+  const terms=normalizeLegal(focus ?? "").split(" ").filter(t=>t.length>=3);
+  const year=day.slice(0,4);
+  const ranked=lines.map((line,index)=>{
+    const text=normalizeLegal(line);
+    const dated=(" "+text+" ").includes(" "+year+" ");
+    const change=/\b(?:sua doi|bo sung|diem moi|thay doi|thay the|khong con|tu ngay|ke tu|bat dau ap dung|tang tu|giam tu)\b/.test(text);
+    const effect=/\b(?:duoc huong|co quyen|co trach nhiem|khong phai|duoc mien|co nghia vu|phai nop|toi da|it nhat|thoi han|muc huong|thu tuc|dieu kien)\b/.test(text);
+    const generic=/\b(?:pham vi dieu chinh|doi tuong ap dung|giai thich tu ngu|can cu hien phap)\b/.test(text);
+    const score=(dated?3:0)+(change?3:0)+(effect?2:0)+(dated && change?4:0)-(generic?6:0)
+      +terms.filter(term=>(" "+text+" ").includes(" "+term+" ")).length*2;
+    return {index,score};
+  }).filter(item=>item.score>0).sort((a,b)=>b.score-a.score);
+  const selected=new Set<number>();
+  let size=0;
+  for(const {index} of ranked) {
+    if(selected.has(index)) continue;
+    const range=[index-1,index,index+1].filter(n=>n>=0 && n<lines.length && !selected.has(n));
+    const cost=range.reduce((n,i)=>n+lines[i].length+6,0);
+    if(size+cost>11000) continue;
+    range.forEach(n=>selected.add(n));
+    size+=cost;
+    if(size>10500) break;
+  }
+  if(!size) return content.slice(0,11000);
+  return [...selected].sort((a,b)=>a-b).map(n=>(n && !selected.has(n-1) ? "[…]\n" : "")+lines[n]).join("\n");
+}
+
+// Limit evidence to the articleBody container, excluding embedded news cards.
+export function articleBody(html:string) {
+  let depth=0, start=0, skip=0;
+  const parts:string[]=[];
+  for(const tag of html.matchAll(/<\/?div\b[^>]*>/gi)) {
+    const at=tag.index!;
+    if(!depth) {
+      if(/\bitemprop=["']articleBody["']/i.test(tag[0])) {
+        depth=1;
+        start=at+tag[0].length;
+      }
+      continue;
+    }
+    if(tag[0].startsWith("</")) {
+      if(skip===depth) {
+        skip=0;
+        start=at+tag[0].length;
+      }
+      if(--depth===0) return [...parts,html.slice(start,at)].join("\n");
+    } else {
+      depth++;
+      if(!skip && /RelatedNewsBox|kbwscwl-relatedbox|detail-related|related-news|box-relax/i.test(tag[0])) {
+        parts.push(html.slice(start,at));
+        skip=depth;
+      }
+    }
+  }
+}
+
+async function readArticle(url:string,day:string,topic:string,focus?:string):Promise<Article|undefined> {
   if (!publicArticle(url)) return;
   const res=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(6000)});
   if(!res.ok || !res.headers.get("content-type")?.includes("text/html") || !res.body) return;
@@ -28,12 +89,12 @@ async function readArticle(url:string,day:string,topic:string):Promise<Article|u
   const published=html.match(/property="article:published_time"\s+content="(\d{4}-\d\d-\d\d)T/i)?.[1];
   if(!date(published) || published>day || Number(day.slice(0,4))-Number(published.slice(0,4))>1) return;
   const heading=html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1];
-  const body=html.split(/<div[^>]+itemprop="articleBody"[^>]*>/i)[1]?.split(/<\/article>|<div[^>]+class="(?:detail-author|detail-related|related-news)/i)[0];
+  const body=articleBody(html);
   if(!heading || !body) return;
   const title=await extractLegalText(Buffer.from(heading),"title.html");
   const content=await extractLegalText(Buffer.from(body),"article.html");
-  if(!(" "+normalizeLegal(title+" "+content.slice(0,1500))+" ").includes(" luat "+topic+" ")) return;
-  return {title,sourceUrl:url,published,text:content.slice(0,11000)};
+  if(!(" "+normalizeLegal(title+" "+content)+" ").includes(" luat "+topic+" ")) return;
+  return {title,sourceUrl:url,published,text:relevantPassages(content,day,focus)};
 }
 
 // Web search only sees a public law name. Never use generated snippets or model URLs as evidence.
@@ -48,17 +109,19 @@ export async function publicLawOverview(topic:string,day:string,focus?:string) {
     const subject=words.slice(index,index+name.split(" ").length).join(" ");
     if(normalizeLegal(subject)!==name) return;
     const config={...LEGAL_PRIMARY_CHAT,maxRetries:1,allowFallback:false,temperature:0.1};
-    const links=await openrouterChat({...config,webSearch:true,webSearchMode:"fast",timeoutMs:26000,maxTokens:2200,
-      messages:[{role:"user",content:"Tìm bài TOÀN VĂN kèm giải thích điểm mới, và 3 bài về thay đổi trong năm ảnh hưởng tới người dân trên toàn quốc của "+subject+" tại "+day+". Chỉ tìm trên xaydungchinhsach.chinhphu.vn và baochinhphu.vn. Ưu tiên thông tin mới nhất. Dẫn link từng bài."}]});
+    const links=await openrouterChat({...config,webSearch:true,webSearchMode:"fast",timeoutMs:35000,maxTokens:4200,
+      messages:[{role:"user",content:"Tìm ít nhất 4 bài chuyên đề khác nhau về điểm mới có hiệu lực trong năm, kể cả sửa đổi bởi luật khác và văn bản hướng dẫn. Ưu tiên bài giải thích thay đổi cụ thể ảnh hưởng tới người dân trên toàn quốc. Bỏ qua bài chỉ đăng toàn văn. Chủ đề là "+subject+" tại "+day+". Chỉ tìm trên xaydungchinhsach.chinhphu.vn và baochinhphu.vn. Ưu tiên thông tin mới nhất. Chỉ trả danh sách 4 liên kết bài viết có trích dẫn, không cần tóm tắt hoặc phân tích."}]});
     const relevance=(c:{title:string;url:string})=>{
       const label=" "+normalizeLegal(c.title+" "+c.url)+" ";
-      return label.includes(" "+name+" ") ? 2 : label.includes(" "+topic+" ") ? 1 : 0;
+      const subjectMatch=label.includes(" "+name+" ") ? 2 : label.includes(" "+topic+" ") ? 1 : 0;
+      const updates=/\b(?:diem moi|sua doi|quy dinh moi|thay doi|chinh sach moi|bat dau ap dung)\b/.test(label);
+      return subjectMatch+(updates?2:0)-(label.includes(" toan van ")?2:0);
     };
     const candidates=(links.citations ?? []).filter(c=>publicArticle(c.url))
       .sort((a,b)=>relevance(b)-relevance(a));
-    const urls=[...new Set(candidates.map(c=>c.url))].slice(0,4);
-    const pages=(await Promise.all(urls.map(url=>readArticle(url,day,topic).catch(()=>undefined))))
-      .filter((a):a is Article=>!!a).sort((a,b)=>b.published.localeCompare(a.published)).slice(0,3);
+    const urls=[...new Set(candidates.map(c=>c.url))].slice(0,6);
+    const pages=(await Promise.all(urls.map(url=>readArticle(url,day,topic,focus).catch(()=>undefined))))
+      .filter((a):a is Article=>!!a).slice(0,3);
     if(!pages.length) return;
     const ask=async(instruction:string,data:unknown)=>{
       const out=await openrouterChat({...config,timeoutMs:20000,maxTokens:2600,jsonMode:true,messages:[
@@ -66,19 +129,20 @@ export async function publicLawOverview(topic:string,day:string,focus?:string) {
         {role:"user",content:JSON.stringify({subject,day,pages,data,focus})}]});
       return JSON.parse(out.text);
     };
-    const draft=await ask('Tóm tắt 3 đến 4 ý độc lập, ưu tiên điểm mới có mốc áp dụng rõ và tác động với người dân. Nếu có nhiều bài, chọn ý từ nhiều bài và nhiều chủ đề. Đừng chỉ liệt kê một nhóm thủ tục đặc thù. Phân biệt quy định chung với sửa đổi mới trong năm. Ưu tiên điều người dân thường gặp. Không dành một ý chỉ để nói về ngày hiệu lực. Không dùng cụm nêu trên, nói trên, theo quy định này. Nếu nêu ngoại lệ phải chỉ rõ đối tượng và đủ điều kiện. Mỗi ý độc lập nêu cụ thể ai bị ảnh hưởng, thay đổi gì hoặc cần làm gì, giữ đủ điều kiện và ngoại lệ. Phân biệt ngày áp dụng và ngày công bố, không gọi quy định cũ là mới. Không nói về nguồn, không hỏi ngược. Trả JSON {"items":[{"page":0,"quote":"cụm liên tục chép nguyên văn 40 đến 120 ký tự làm căn cứ","text":"ý giải thích bằng lời thường"}]}. page tính từ 0. Thiếu bằng chứng trả items rỗng.',null);
+    const draft=await ask('Mở đầu mỗi ý bằng tác động cụ thể đối với một người đọc, dùng lời thường, giải thích từ viết tắt. Không kể lại bài viết, không tóm tắt phạm vi điều chỉnh, đối tượng áp dụng hay định nghĩa. Tóm tắt 3 đến 4 ý độc lập, ưu tiên điểm mới có mốc áp dụng rõ và tác động với người dân. Nếu có nhiều bài, chọn ý từ nhiều bài và nhiều chủ đề. Đừng chỉ liệt kê một nhóm thủ tục đặc thù. Phân biệt quy định chung với sửa đổi mới trong năm. Ưu tiên điều người dân thường gặp. Không dành một ý chỉ để nói về ngày hiệu lực. Không dùng cụm nêu trên, nói trên, theo quy định này. Nếu nêu ngoại lệ phải chỉ rõ đối tượng và đủ điều kiện. Mỗi ý độc lập nêu cụ thể ai bị ảnh hưởng, thay đổi gì hoặc cần làm gì, giữ đủ điều kiện và ngoại lệ. Phân biệt ngày áp dụng và ngày công bố, không gọi quy định cũ là mới. Không nói về nguồn, không hỏi ngược. Trả JSON {"items":[{"page":0,"quote":"cụm liên tục chép nguyên văn 40 đến 120 ký tự làm căn cứ","text":"ý giải thích bằng lời thường"}]}. page tính từ 0. Thiếu bằng chứng trả items rỗng.',null);
     if(!Array.isArray(draft?.items)) return;
     const clean=(v:string)=>v.normalize("NFC").replace(/\s+/g," ").trim();
     const items:{page:number;text:string;quote:string}[]=[];
     for(const item of draft.items.slice(0,4)){
       if(!Number.isInteger(item?.page) || !pages[item.page] || typeof item.quote!=="string" || typeof item.text!=="string") continue;
       const quote=clean(item.quote), text=clean(item.text);
-      if(quote.length<40 || quote.length>300 || !clean(pages[item.page].text).toLocaleLowerCase("vi").includes(quote.toLocaleLowerCase("vi")) ||
-        text.length<35 || text.length>650 || /https?:|[<>\[\]?]|www\.|@/i.test(text) || /\b(?:neu tren|noi tren|ke tren|tren day|doan trich|theo bai viet|da neu|nhu tren)\b/.test(normalizeLegal(text)) || items.some(i=>i.text===text)) continue;
+      if(quote.includes("[…]") || quote.length<40 || quote.length>300 || !clean(pages[item.page].text).toLocaleLowerCase("vi").includes(quote.toLocaleLowerCase("vi")) ||
+        text.length<35 || text.length>650 || /https?:|[<>\[\]?]|www\.|@/i.test(text) || /\b(?:neu tren|noi tren|ke tren|tren day|doan trich|theo bai viet|bai neu|bai viet|bai dang|theo bai|bai cho biet|da neu|nhu tren)\b/.test(normalizeLegal(text)) || items.some(i=>i.text===text)) continue;
+      if(!focus && /\b(?:pham vi dieu chinh|chiu su dieu chinh|doi tuong ap dung|thuoc nhom ap dung|bo luat cung bao quat|luat nay quy dinh ve|giai thich tu ngu)\b/.test(normalizeLegal(text))) continue;
       items.push({page:item.page,text,quote});
     }
     if(!items.length) return;
-    const review=await ask('Kiểm định độc lập từng ý trong data, đánh số từ 0. Chỉ giữ ý đúng trọng tâm, có giá trị thực tế, mà bài page chứng minh đầy đủ từng chi tiết, mốc áp dụng, số liệu, đối tượng, điều kiện và ngoại lệ. Loại ý sai thời điểm, suy diễn, bỏ sót giới hạn, mâu thuẫn với bài khác, nhầm dự thảo hoặc chỉ liệt kê tên văn bản. Nếu có focus, loại mọi ý không trả lời trực tiếp focus. Trả JSON {"keep":[0],"changes":[0]}. changes chỉ chứa chỉ số các ý đã được giữ, giải thích thay đổi thực tế trong năm được hỏi có căn cứ trực tiếp trong bài, không tính ngày ban hành hay ngày hiệu lực chung. Không có thì để mảng rỗng.',items);
+    const review=await ask('Kiểm định độc lập từng ý trong data, đánh số từ 0. Chỉ giữ ý đúng trọng tâm, có giá trị thực tế, mà bài page chứng minh đầy đủ từng chi tiết, mốc áp dụng, số liệu, đối tượng, điều kiện và ngoại lệ. Loại ý sai thời điểm, suy diễn, bỏ sót giới hạn, mâu thuẫn với bài khác, nhầm dự thảo hoặc chỉ liệt kê tên văn bản. Loại ý chỉ diễn giải luật áp dụng với ai, tên gọi hoặc mô tả chung. Phải chỉ ra quyền lợi, nghĩa vụ, thủ tục hoặc tác động thực tế dễ hiểu, không dùng từ viết tắt chưa giải thích. Nếu có focus, loại mọi ý không trả lời trực tiếp focus. Trả JSON {"keep":[0],"changes":[0]}. changes chỉ chứa chỉ số các ý đã được giữ, giải thích thay đổi thực tế trong năm được hỏi có căn cứ trực tiếp trong bài, không tính ngày ban hành hay ngày hiệu lực chung. Không có thì để mảng rỗng.',items);
     if(!Array.isArray(review?.keep)) return;
     const changed=(item:typeof items[number])=>Array.isArray(review.changes) && review.changes.includes(items.indexOf(item));
     const kept=items.filter((_,index)=>review.keep.includes(index)).sort((a,b)=>Number(changed(b))-Number(changed(a))).slice(0,3);

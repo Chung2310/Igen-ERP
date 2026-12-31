@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { publicLawOverview } from "./legal-public-overview";
+import { articleBody, publicLawOverview, relevantPassages } from "./legal-public-overview";
 import { openrouterChat } from "../../../service/openrouter.service";
 
 vi.mock("../../../service/openrouter.service",()=>({openrouterChat:vi.fn()}));
@@ -37,4 +37,28 @@ it("does not fall back to search snippets when the source cannot be read",async(
   read.mockRejectedValueOnce(new Error("offline"));
   expect(await ask()).toBeUndefined();
   expect(ai).toHaveBeenCalledTimes(1);
+});
+
+it("looks beyond the opening provisions and retains surrounding qualifications",()=>{
+  const intro="Điều 1. Phạm vi điều chỉnh và đối tượng áp dụng.\n".repeat(300);
+  const important="Điều kiện riêng của trường hợp minh họa.\nTừ ngày 1/7/2026 thay đổi mức hưởng.\nNgoại lệ chỉ áp dụng trong trường hợp minh họa.";
+  const result=relevantPassages(intro+important,"2026-12-31");
+  expect(result).toContain(important);
+  expect(result.length).toBeLessThanOrEqual(11000);
+});
+it("rejects scope descriptions and article narration before review",async()=>{
+  ai.mockResolvedValueOnce({text:JSON.stringify({items:[
+    {page:0,quote,text:"Người học nghề và người tập nghề cũng thuộc nhóm áp dụng."},
+    {page:0,quote,text:"Người lao động chịu sự điều chỉnh về tiêu chuẩn lao động và trách nhiệm."},
+    {page:0,quote,text:"Khi xin giấy phép, bài nêu nhóm gồm các dự án đầu tư công."},
+  ]})});
+  expect(await ask()).toBeUndefined();
+  expect(ai).toHaveBeenCalledTimes(2);
+});
+
+it("isolates actual article paragraphs from embedded recommendations and footers",()=>{
+  const body=articleBody('<div itemprop="articleBody"><p>Đầu</p><div type="RelatedNewsBox"><div>Bài khác</div></div><div>Cuối</div></div><div>Chân trang</div>');
+  expect(body).toContain("Đầu");
+  expect(body).toContain("Cuối");
+  expect(body).not.toMatch(/Bài khác|Chân trang/);
 });
