@@ -1,10 +1,10 @@
 import { customerText } from "./legal-consultation";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { articleBody, publicLawOverview, relevantPassages, verifiedBasis } from "./legal-public-overview";
+import { articleBody, scopedLawQuestion, publicLawOverview, relevantPassages, verifiedBasis } from "./legal-public-overview";
 import { openrouterChat } from "../../../service/openrouter.service";
 
 vi.mock("../../../service/openrouter.service",()=>({openrouterChat:vi.fn()}));
-vi.mock("./legal-seed",()=>({ministryDirectory:async()=>[{title:"Luật Cư trú số 68/2020/QH14"}]}));
+vi.mock("./legal-seed",()=>({ministryDirectory:async()=>[{title:"Luật Cư trú số 68/2020/QH14"},{title:"Luật Trật tự an toàn giao thông đường bộ"},{title:"Quy định cấp giấy phép lái xe cho xe máy"}]}));
 const url="https://baochinhphu.vn/bai-viet-cong-khai-123.htm";
 const quote="Nội dung minh họa điều kiện đăng ký trong bài viết về Luật Cư trú.";
 const text="Người đăng ký có thể đối chiếu điều kiện áp dụng cho mình.";
@@ -94,4 +94,18 @@ it("keeps dotted resolution numbers intact and never borrows another act's provi
   expect(verifiedBasis(page,undefined)).toBe(document);
   expect(verifiedBasis(page,{document,provision:"Điều 102"})).toBe(document);
   expect(verifiedBasis({...page,lead:""},{document:"18/2026/NQ-CP"})).toBeUndefined();
+});
+
+it("matches common topic names inside current titles and carries the audience into the follow-up",async()=>{
+  const scope=scopedLawQuestion("luat giao thong duong bo cho xe may","giấy phép lái xe");
+  expect(scope).toEqual({topic:"giao thong duong bo",focus:"xe may · giấy phép lái xe"});
+  const passage="Nội dung minh họa về giấy phép lái xe cho xe máy.";
+  read.mockResolvedValueOnce(new Response('<title>Luật Trật tự an toàn giao thông đường bộ</title><meta property="article:published_time" content="2026-01-10T08:00:00"><div itemprop="articleBody">'+passage+'</div>',{headers:{"content-type":"text/html"}}));
+  ai.mockResolvedValueOnce({text:JSON.stringify({items:[{page:0,text,quote:passage}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0]}'});
+  const result=await publicLawOverview(scope!.topic,"2026-12-31",scope!.focus);
+  expect(result?.customerAnswer).toContain(text);
+  expect(ai.mock.calls[0][0].messages[0].content).toContain("xe máy · giấy phép lái xe");
+  expect(JSON.parse(String(ai.mock.calls[2][0].messages[1].content)).focus).toBe(scope!.focus);
+  expect(scopedLawQuestion("bao hiem xa hoi doi voi nguoi lao dong")).toEqual({topic:"bao hiem xa hoi",focus:"nguoi lao dong"});
 });

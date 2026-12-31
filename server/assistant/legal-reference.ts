@@ -86,7 +86,7 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const previousQuestion=messages.at(-2);
   const narrowsOverview=explicitLegalMode && lastLink==="/van-ban-phap-luat" &&
     clarification?.role==="assistant" && previousQuestion?.role==="user" &&
-    /^(?:bo )?luat [a-z ]+ moi nhat(?: nam)?(?: \d{4})?[?.]?$/.test(normalize(previousQuestion.content).trim()) &&
+    /^(?:cac quy dinh (?:phap luat )?ve (?:bo )?luat [a-z ]+|(?:bo )?luat [a-z ]+ moi nhat(?: nam)?(?: \d{4})?)[?.]?$/.test(normalize(previousQuestion.content).trim()) &&
     /^[a-z ]{4,80}$/.test(choice) && !/^(?:luat|bo luat|nghi dinh|thong tu|toi|minh|em|cho|hay|cam on|huy|bo qua|xin chao)\b/.test(choice) &&
     !knowledgeQuestion.test(choice) &&
     choice.split(" ").filter(word=>word.length>1 && (" "+normalize(previousQuestion.content+" "+clarification.content).replace(/[^a-z]+/g," ")+" ").includes(" "+word+" ")).length>=2;

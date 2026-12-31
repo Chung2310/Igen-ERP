@@ -1,6 +1,6 @@
 import { activityExceptions, exceptionChecklist, prerequisiteSummary, relatedClauses } from "./services/legal-related-clauses";
 import { legalSearchIdeas } from "./services/legal-ideas";
-import { publicLawOverview } from "./services/legal-public-overview";
+import { publicLawOverview, scopedLawQuestion } from "./services/legal-public-overview";
 import { onlineEvidence } from "./services/legal-online";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
@@ -721,11 +721,12 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     // A request for the latest law needs evidence of changes, even if the
     // repository can already answer a narrower question. Share one web task
     // across all outcomes, within the assistant's 120 second request window.
-    const publicTopic=selection ? overviewLawName(selection[1]) : named;
+    const lawScope=scopedLawQuestion(activity || undefined,selected);
+    const publicTopic=lawScope?.topic ?? (selection ? overviewLawName(selection[1]) : named);
     const latest=plan?.intents.includes("cập nhật") && plan.mode==="asOf" && plan.dates.length===1;
-    const webTask=publicTopic && !activity && (latest || selection) && !wantsReferences(query) &&
+    const webTask=publicTopic && (lawScope ? plan?.mode==="asOf" && plan.dates.length===1 : !activity && (latest || selection)) && !wantsReferences(query) &&
       !Object.values(filters).some(Boolean)
-      ? publicLawOverview(publicTopic,asOf.toISOString().slice(0,10),selection?.[2]).catch(()=>undefined)
+      ? publicLawOverview(publicTopic,plan?.dates[0] ?? asOf.toISOString().slice(0,10),lawScope?.focus ?? selection?.[2]).catch(()=>undefined)
       : undefined;
     const publicSummary=async()=>{
       if(!webTask) return;
@@ -756,7 +757,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     let missingFact="";
     if (webTask && overviewData && (!overviewData.evidence.length || overviewData.missing.length)) {
       const summary=await publicSummary();
-      if(summary && (summary.changeVerified || !overviewData.evidence.length))
+      if(summary && (summary.changeVerified || !overviewData.evidence.length || (lawScope && summary.points>=2)))
         return response.json({query,asOf:asOf.toISOString(),...summary});
     }
     const fallbackText = () => situation
@@ -1108,7 +1109,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const changeVerified = review && "changeVerified" in review ? review.changeVerified : undefined;
     if (webTask && latest && (!changeVerified || focusedTopic)) {
       const summary=await publicSummary();
-      if(summary && (summary.changeVerified || (!changeVerified && focusedTopic && summary.points>=2)))
+      if(summary && (summary.changeVerified || (!changeVerified && summary.points>=2 && (focusedTopic || used.length===1))))
         return response.json({query,asOf:asOf.toISOString(),...summary});
     }
     if (key && !cached && !expanded && !focusedTopic && !firstStep) rememberVerifiedAnswer(key, result.text, used.map(s => s.citation), changeVerified);

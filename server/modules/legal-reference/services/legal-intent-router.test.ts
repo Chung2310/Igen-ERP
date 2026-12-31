@@ -4,7 +4,7 @@ import { openrouterChat } from "../../../service/openrouter.service";
 import { pairedEvidence } from "./legal-paired";
 
 const web=vi.hoisted(()=>vi.fn());
-vi.mock("./legal-public-overview",()=>({publicLawOverview:web}));
+vi.mock("./legal-public-overview",async original=>({...await original<typeof import("./legal-public-overview")>(),publicLawOverview:web}));
 const changes = vi.hoisted(() => vi.fn());
 vi.mock("./legal-directory", () => ({ directoryChanges: changes }));
 const lookup = vi.hoisted(() => vi.fn());
@@ -527,4 +527,14 @@ it("researches changes even when the local answer passes review on a narrower to
   const data=await answer("Luật cư trú mới nhất 2026","unfiltered");
   expect(web).toHaveBeenCalledExactlyOnceWith("cu tru",asOf,undefined);
   expect(data.customerAnswer).toBe("Điểm mới đã đối chiếu");
+});
+
+it.each(["","giấy phép lái xe"])("researches the original audience with selection %s",async choice=>{
+  lookup.mockResolvedValue([]);
+  web.mockResolvedValue({answer:"Tổng hợp [1]",customerAnswer:"Tổng hợp",sources:[],changeVerified:false,points:2});
+  model.mockResolvedValue(overviewPlan);
+  const base="các quy định về luật giao thông đường bộ cho xe máy";
+  const data=await answer(choice ? "Câu hỏi trước: "+base+"\nChủ đề đã chọn: "+choice : base,"unfiltered");
+  expect(web).toHaveBeenCalledExactlyOnceWith("giao thong duong bo",asOf,choice ? "xe may · "+choice : "xe may");
+  expect(data.customerAnswer).toBe("Tổng hợp");
 });

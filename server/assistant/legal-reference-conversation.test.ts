@@ -367,3 +367,10 @@ it("keeps short AI-identified incidents and stops at unrelated topics",()=>{
   expect(next("hôm qua")).toBe("Câu hỏi trước: "+history[0].content+"\nCâu hỏi tiếp: Có phiếu giao hàng\nhôm qua");
   expect(next("Luật xây dựng mới nhất 2026")).toBe("Luật xây dựng mới nhất 2026");
 });
+
+it("retains the audience after an overview even without a topic picker",()=>{
+  const previous="các quy định về luật giao thông đường bộ cho xe máy";
+  const history=[{role:"user",content:previous},{role:"assistant",content:"• Trước khi đi, kiểm tra giấy phép lái xe."}];
+  expect(legalQuestionValues("giấy phép lái xe",history,"/van-ban-phap-luat",false,true)?.query)
+    .toBe("Câu hỏi trước: "+previous+"\nChủ đề đã chọn: giấy phép lái xe");
+});
