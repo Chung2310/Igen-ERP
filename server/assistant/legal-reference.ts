@@ -15,6 +15,34 @@ const isLegalQuestion = (text: string) => legalTopic.test(text) || (legalSubject
 const mutation = /^(?:(?:hay|giup toi|giup minh|vui long)\s+)*(?:tao|them|sua|cap nhat|xoa|dong bo|tai len|duyet|nhap|xuat|lap)\b/;
 const applicationDate = /\b(?:tai ngay|vao ngay|ngay ap dung|ap dung ngay|tinh den ngay)\s+(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[/-](\d{1,2})[/-](\d{4}))\b/;
 
+type LegalMessage = {role:string;content:string};
+const queryLimitError=(message?:LegalMessage)=>message?.role==="assistant" &&
+  /Nội dung cần tra cứu:\s*tối đa [\d.]+ ký tự\./u.test(message.content);
+
+// Walk only the current chain of clarification turns. An old length error
+// is not a new subject. A spelling correction supersedes the prior wording.
+function caseContinuation(question:string,messages:LegalMessage[],lastLink?:string) {
+  const last=messages.at(-1);
+  if(lastLink!=="/van-ban-phap-luat" && !queryLimitError(last)) return;
+  const key=(s:string)=>normalize(s).trim().replace(/[.!]+$/,"");
+  const text=key(question);
+  if(isLegalQuestion(text) || mutation.test(text) || question.includes("?") ||
+    /^(?:cau hoi khac|doi chu de|chuyen sang|bo qua|huy|cam on|xin chao|luat |nghi dinh |thong tu )\b/.test(text)) return;
+  const facts=[question];
+  for(let i=messages.length-1;i>0;i-=2) {
+    const reply=messages[i], user=messages[i-1];
+    if(reply.role!=="assistant" || user.role!=="user") break;
+    const correction=i===messages.length-1 && key(user.content)===text;
+    if(!queryLimitError(reply) && !reply.content.trim().endsWith("?") && !correction) break;
+    if(complexSituation(normalize(user.content))) {
+      if(correction) return;
+      return {query:"Câu hỏi trước: "+user.content+"\nCâu hỏi tiếp: "+facts.join("\n")};
+    }
+    if(isLegalQuestion(key(user.content)) || user.content.includes("?")) break;
+    if(!facts.some(f=>key(f)===key(user.content))) facts.unshift(user.content);
+  }
+}
+
 /** Route knowledge questions only; record changes remain in the ERP interpreter. */
 export function legalQuestionValues(question: string, messages: Array<{ role: string; content: string }> = [], lastLink?: string, pendingLegalDate = false, explicitLegalMode = false): Record<string, AssistantValue> | null {
   const text = normalize(question).trim();
@@ -61,12 +89,8 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   }
   // A narrative after our invitation supplies facts for the selected topic.
   const invited = clarification?.role === "assistant" && /(?:Bạn đang gặp tình huống gì và muốn biết mình có thể làm gì tiếp theo|Bạn có thể kể ngắn gọn tình huống bạn đang gặp không|Bạn định thực hiện việc này trong hoàn cảnh nào|Bạn cho mình biết thêm về [^?\n]+)\?$/.test(clarification.content.trim());
-  if(lastLink==="/van-ban-phap-luat" && clarification?.role==="assistant" &&
-      previousQuestion?.role==="user" && complexSituation(normalize(previousQuestion.content)) &&
-      clarification.content.trim().endsWith("?") && !isLegalQuestion(text) && !mutation.test(task) &&
-      !/^(?:cau hoi khac|doi chu de|bo qua|huy|cam on|xin chao)\b/.test(text) && !text.includes("?")) {
-    return {query:"Câu hỏi trước: "+previousQuestion.content+"\nCâu hỏi tiếp: "+question};
-  }
+  const continued=caseContinuation(question,messages,lastLink);
+  if(continued) return continued;
   if (explicitLegalMode && lastLink === "/van-ban-phap-luat" && invited &&
       !/^(?:cau hoi khac|doi chu de|bo qua|huy|luat |bo luat |nghi dinh |thong tu )/.test(text) &&
       (/^(?:toi|minh|em|gia dinh|nha toi|cong ty toi|ben toi|chung toi|du kien|dang|chuan bi|o|tai|\d+)\b/.test(text) || !isLegalQuestion(text) && !text.includes("?")) && !/\b(?:hoi ve|chuyen sang|hoi chuyen khac)\b/.test(text)) {
@@ -126,7 +150,8 @@ function withPointSources(text:string,data:Record<string,unknown>,query:string) 
       const local=[source.point && "điểm "+source.point,source.clause && "khoản "+source.clause,source.article,source.symbol].filter(Boolean).join(" · ");
       const label=point?.citation===citation ? point.label : local;
       const safe=typeof label==="string" && /^[\p{L}\p{M}\d ./·-]{2,120}$/u.test(label) ? label : "";
-      if(url) refs.add("["+(safe || (point ? "Bài viết trên Cổng Chính phủ" : "Xem nguồn"))+"]("+url.replace(/\(/g,"%28").replace(/\)/g,"%29")+")");
+      const title=typeof source.title==="string" ? source.title.replace(/[\[\]<>*\x60\r\n]/g," ").replace(/\s+/g," ").trim().slice(0,160) : "";
+      if(url) refs.add("["+(safe || title || "Xem nguồn")+"]("+url.replace(/\(/g,"%28").replace(/\)/g,"%29")+")");
       else if(safe) refs.add(safe);
     }
     return refs.size ? body+"\n"+(points[index] && !points[index].label ? "Nguồn tham khảo — " : "Căn cứ — ")+[...refs].join(", ") : body;
