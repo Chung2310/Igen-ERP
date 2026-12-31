@@ -60,3 +60,13 @@ export async function analyzeLegalSituation(query: string): Promise<{ search: st
   }
   return fallback;
 }
+
+// Route a decision about a concrete event independently of subject matter or message length.
+export function complexSituation(text:string) {
+  if(/^(?:tim kiem|liet ke|bao cao|thong ke|xem|cho toi xem)\b/.test(text)) return false;
+  const account=/\b(?:toi|minh|em|chung toi|ben toi|gia dinh|nha em|ben [ab]|hai ben|nguoi mua|nguoi ban|cong ty|chu nha|khach hang|ben thue|ben cho thue)\b/;
+  const decision=/\b(?:dung khong|co dung|co quyen|hop phap|trai luat|vi pham|co duoc|duoc khong|phai lam gi|nen lam gi|xu ly|khoi kien|co the doi|lam the nao|quyen loi|trach nhiem|boi thuong|thoi hieu|doi lai|kien duoc|lam sao|phai chiu|dung luat)\b/;
+  const incident=/\b(?:bi|tu y|tu choi|khong tra|khong giao|khong cho|khong thuc hien|khong dong y|yeu cau|tranh chap|da ky|da tra|da giao|da nop|da chuyen|khuyen|cho rang|sau khi|sau do|tu nam|doi boi thuong)\b/;
+  const multiple=(text.match(/\b(?:dung khong|co the|nen|phai lam gi|lam gi|duoc khong|the nao|bao lau|co duoc|co quyen)\b/g)?.length ?? 0)>=2;
+  return decision.test(text) && (account.test(text) || multiple) && (incident.test(text) || multiple);
+}

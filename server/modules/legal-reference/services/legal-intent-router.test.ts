@@ -80,11 +80,19 @@ function review(statuses: string[], overrides = {}, missingFact = false) {
 
 it("keeps a short conclusion attached to its cited exception and separates personal time from a rule",async()=>{
   lookup.mockResolvedValueOnce([{...temp,text:"Thời gian tối thiểu là 6 tháng, trừ trường hợp bị đình chỉ."}]);
-  model.mockResolvedValueOnce({text:"Không. Dù đã tham gia 8 tháng, bạn vẫn bị đình chỉ [1]."})
+  model.mockResolvedValueOnce({text:JSON.stringify({
+    events:["đã tham gia 8 tháng","đang bị đình chỉ"],
+    topics:[{label:"Điều kiện nhận phiếu",search:"điều kiện nhận phiếu",alternative:"đình chỉ nhận phiếu"}],
+  })})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'})
+    .mockResolvedValueOnce({text:"Không. Dù đã tham gia 8 tháng, bạn vẫn bị đình chỉ [1]."})
     .mockResolvedValueOnce(review(["supported"]));
   const result=await answer("Tôi đã tham gia 8 tháng nhưng đang bị đình chỉ. Tôi có được nhận phiếu không?");
   expect(result.answer).toContain("Không.");
-  expect(JSON.parse(String(model.mock.calls[1][0].messages[1].content)).checks).toHaveLength(1);
+  expect(model.mock.invocationCallOrder[0]).toBeLessThan(lookup.mock.invocationCallOrder[0]);
+  const verified=JSON.parse(String(model.mock.calls.at(-1)![0].messages[1].content));
+  expect(verified.checks).toHaveLength(1);
+  expect(verified.caseFacts.events).toEqual(["đã tham gia 8 tháng","đang bị đình chỉ"]);
 });
 
 it("uses Luna for the initial answer and verification, then the prior policy for regeneration", async () => {

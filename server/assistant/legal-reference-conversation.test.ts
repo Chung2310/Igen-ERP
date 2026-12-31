@@ -289,3 +289,7 @@ it("renders verified provisions next to their points even when the items share o
   expect(html).toContain('href="'+url+'"');
   expect(legalAnswerReply(data,"không cần nguồn").reply).not.toContain("Căn cứ");
 });
+
+it("does not route ordinary troubleshooting as a legal dispute",()=>{
+  expect(legalQuestionValues("Tôi bị lỗi máy in, nên xử lý thế nào?")).toBeNull();
+});

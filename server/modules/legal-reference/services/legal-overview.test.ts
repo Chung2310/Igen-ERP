@@ -181,3 +181,34 @@ it.each(["các quy định về việc xây nhà","Những quy định khi mở 
 it.each(["Quy định về việc xây nhà có cần xin phép không?","Điều 30 quy định về việc cho thuê","Các quy định về việc thu phí bao nhiêu?"])("keeps a precise question on its own route: %s",q=>{
   expect(researchRequest(q,asOf)).toBeUndefined();
 });
+
+const dispute="Gia đình tôi có giấy tờ đất nhưng lâu năm không sử dụng. Cô tôi tự ý chiếm dụng và xây dựng trên đất. Sau khi cô mất, ông bà tôi chuyển vào ở. Địa chính khuyên đợi ông bà mất rồi khởi kiện, nhưng tôi lo thời gian chiếm dụng quá lâu sẽ ảnh hưởng đến quyền sử dụng đất của gia đình. Một số luật sư cho rằng nếu không đòi lại đất trong thời gian dài thì có thể mất quyền sử dụng đất. Điều này có đúng không? Gia đình tôi có thể đòi lại đất và nên xử lý thế nào?";
+it("researches separate issues in a family dispute and treats event years as facts",async()=>{
+  const plan=researchRequest(dispute,asOf);
+  expect(plan).toEqual({mode:"asOf",dates:["2026-10-08"],intents:["tình huống phức tạp"]});
+  if(!plan || !("dates" in plan)) throw Error("Missing plan");
+  const parts=[
+    {label:"Quyền sử dụng đất",search:"căn cứ sử dụng đất",alternative:"giấy tờ về quyền sử dụng đất"},
+    {label:"Thời hiệu khởi kiện",search:"thời hiệu tranh chấp đất đai",alternative:"thời hiệu bảo vệ quyền tài sản"},
+    {label:"Giải quyết tranh chấp",search:"hòa giải tranh chấp đất đai",alternative:"thủ tục giải quyết tranh chấp đất"},
+  ];
+  model.mockResolvedValueOnce({text:JSON.stringify({events:["Cô tôi tự ý chiếm dụng và xây dựng trên đất","tự thêm dữ kiện"],claims:["Địa chính khuyên đợi ông bà mất rồi khởi kiện"],topics:parts,missingFact:"loại giấy tờ về đất"})})
+    .mockResolvedValueOnce({text:'{"keep":[0,1,2],"missing":[]}'});
+  const find=vi.fn(async(phrase:string)=>[{...sample,text:phrase}]);
+  const result=await research(dispute,plan,find,()=>{});
+  expect(find.mock.calls.map(call=>call[0])).toEqual(parts.map(t=>t.search));
+  expect(result.evidence.length).toBe(3);
+  expect(result.caseFacts?.events).toEqual(["Cô tôi tự ý chiếm dụng và xây dựng trên đất"]);
+  expect(result.caseFacts?.claims).toEqual(["Địa chính khuyên đợi ông bà mất rồi khởi kiện"]);
+  expect(result.tasks.join(" ")).toContain("từng chủ thể");
+  expect(result.options).toEqual(["loại giấy tờ về đất"]);
+});
+it("separates a multi-year employment dispute from explicit comparison and citation lookups",()=>{
+  const caseText="Tôi đi làm từ năm 2018 nhưng công ty không giao hợp đồng. Sau đó năm 2020 họ thay giám đốc rồi đến năm 2024 thông báo nghỉ việc. Tôi có quyền yêu cầu bồi thường không và nên làm gì?";
+  expect(researchRequest(caseText,asOf)).toMatchObject({dates:["2026-10-08"],intents:["tình huống phức tạp"]});
+  expect(researchRequest(caseText+" Theo Điều 12 thì sao?",asOf)).toBeUndefined();
+});
+
+it.each(["Tôi bị giữ tiền cọc, đòi lại thế nào?", "Bên bán không giao hàng, tôi kiện được không?", "Công ty tự ý trừ lương tôi có đúng luật không?"])("plans the issues before retrieving for a short factual question %s",question=>{
+  expect(researchRequest(question,asOf)).toMatchObject({intents:["tình huống phức tạp"]});
+});
