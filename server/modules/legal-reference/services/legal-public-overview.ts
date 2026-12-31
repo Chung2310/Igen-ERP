@@ -97,6 +97,23 @@ async function readArticle(url:string,day:string,topic:string,focus?:string):Pro
   return {title,sourceUrl:url,published,text:relevantPassages(content,day,focus)};
 }
 
+// A reviewed pointer must exist in this specific publication. Never infer a
+// clause from a nearby number or from a different article on the same page.
+export function verifiedBasis(page:Pick<Article,"title"|"text">,raw:unknown) {
+  const symbol=/\b\d{1,5}\/(?:19|20)\d{2}\/[A-ZĐ][A-ZĐ0-9-]{1,30}\b/u;
+  const heading=page.title.match(symbol)?.[0];
+  if(!raw || typeof raw!=="object") return heading;
+  const {document,provision}=raw as Record<string,unknown>;
+  const content=(page.title+"\n"+page.text).normalize("NFC").replace(/\s+/g," ");
+  const matches:string[]=content.match(new RegExp(symbol.source,"gu")) ?? [];
+  const doc=typeof document==="string" && matches.includes(document) ? document : undefined;
+  if(!doc) return heading;
+  if(typeof provision!=="string" || !/^(?:điểm [a-zđ] )?(?:khoản \d{1,3}[a-z]? )?Điều \d{1,4}[a-z]?$/iu.test(provision))
+    return doc;
+  const ref=new RegExp("(?:^|\\s|[,(])"+provision+"(?=\\s|[.,;:)]|$)","iu");
+  return ref.test(content) ? provision+" · "+doc : doc;
+}
+
 // Web search only sees a public law name. Never use generated snippets or model URLs as evidence.
 export async function publicLawOverview(topic:string,day:string,focus?:string) {
   if (!/^[a-z ]{3,70}$/.test(topic) || day!==new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Ho_Chi_Minh"})) return;
@@ -142,17 +159,25 @@ export async function publicLawOverview(topic:string,day:string,focus?:string) {
       items.push({page:item.page,text,quote});
     }
     if(!items.length) return;
-    const review=await ask('Kiểm định độc lập từng ý trong data, đánh số từ 0. Chỉ giữ ý đúng trọng tâm, có giá trị thực tế, mà bài page chứng minh đầy đủ từng chi tiết, mốc áp dụng, số liệu, đối tượng, điều kiện và ngoại lệ. Loại ý sai thời điểm, suy diễn, bỏ sót giới hạn, mâu thuẫn với bài khác, nhầm dự thảo hoặc chỉ liệt kê tên văn bản. Loại ý chỉ diễn giải luật áp dụng với ai, tên gọi hoặc mô tả chung. Phải chỉ ra quyền lợi, nghĩa vụ, thủ tục hoặc tác động thực tế dễ hiểu, không dùng từ viết tắt chưa giải thích. Nếu có focus, loại mọi ý không trả lời trực tiếp focus. Trả JSON {"keep":[0],"changes":[0]}. changes chỉ chứa chỉ số các ý đã được giữ, giải thích thay đổi thực tế trong năm được hỏi có căn cứ trực tiếp trong bài, không tính ngày ban hành hay ngày hiệu lực chung. Không có thì để mảng rỗng.',items);
+    const review=await ask('Kiểm định độc lập từng ý trong data, đánh số từ 0. Chỉ giữ ý đúng trọng tâm, có giá trị thực tế, mà bài page chứng minh đầy đủ từng chi tiết, mốc áp dụng, số liệu, đối tượng, điều kiện và ngoại lệ. Loại ý sai thời điểm, suy diễn, bỏ sót giới hạn, mâu thuẫn với bài khác, nhầm dự thảo hoặc chỉ liệt kê tên văn bản. Loại ý chỉ diễn giải luật áp dụng với ai, tên gọi hoặc mô tả chung. Phải chỉ ra quyền lợi, nghĩa vụ, thủ tục hoặc tác động thực tế dễ hiểu, không dùng từ viết tắt chưa giải thích. Nếu có focus, loại mọi ý không trả lời trực tiếp focus. Với mỗi ý giữ lại, xác định chính xác văn bản làm căn cứ cho ý đó. Chép đúng số hiệu document và cụm điều khoản provision có trong đúng bài page, chỉ khi trực tiếp quy định nội dung đó. Không suy đoán hoặc lấy số văn bản bị thay thế. Để trống phần thiếu. Trả JSON {"keep":[0],"changes":[0],"basis":{"0":{"document":"","provision":""}}}. Khóa basis là chỉ số ban đầu trong data. changes chỉ chứa chỉ số các ý đã được giữ, giải thích thay đổi thực tế trong năm được hỏi có căn cứ trực tiếp trong bài, không tính ngày ban hành hay ngày hiệu lực chung. Không có thì để mảng rỗng.',items);
     if(!Array.isArray(review?.keep)) return;
     const changed=(item:typeof items[number])=>Array.isArray(review.changes) && review.changes.includes(items.indexOf(item));
     const kept=items.filter((_,index)=>review.keep.includes(index)).sort((a,b)=>Number(changed(b))-Number(changed(a))).slice(0,3);
     if(!kept.length) return;
     const cited=[...new Set(kept.map(i=>i.page))];
     const sources=cited.map((id,index)=>({title:pages[id].title,sourceUrl:pages[id].sourceUrl,citation:"["+(index+1)+"]"}));
+    const pointSources=kept.map(item=>({
+      label:verifiedBasis(pages[item.page],review.basis?.[items.indexOf(item)]),
+      citation:sources[cited.indexOf(item.page)].citation,
+    }));
     const changeVerified=kept.some(changed);
-    const answer=kept.map(i=>i.text+" "+sources[cited.indexOf(i.page)].citation).join("\n\n");
+    const answer=kept.map(item=>{
+      const citation=sources[cited.indexOf(item.page)].citation;
+      const point=kept.length>1 ? "• "+item.text.replace(/^(?:[-*•]|\d+[.)])\s+/u,"") : item.text;
+      return point+" "+citation;
+    }).join("\n\n");
     const customerAnswer=changeVerified || focus ? answer : answer+"\n\nMình chưa xác minh được nội dung nào trong số này là thay đổi mới trong năm "+day.slice(0,4)+".";
-    return {answer,customerAnswer,sources,changeVerified,points:kept.length};
+    return {answer,customerAnswer,sources,pointSources,changeVerified,points:kept.length};
   } catch(error) {
     const e=error as {status?:number;name?:string};
     if([401,402,403,429].includes(e.status ?? 0) || e.name==="AbortError") throw error;

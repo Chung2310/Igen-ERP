@@ -101,6 +101,31 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   return values;
 }
 
+function withPointSources(text:string,data:Record<string,unknown>,query:string) {
+  const plain=customerText(text);
+  if(/\b(?:khong can|dung|bo qua|an) (?:nguon|trich|can cu)\b/.test(normalize(query))) return plain;
+  const sources=Array.isArray(data.sources) ? data.sources : [];
+  const points=Array.isArray(data.pointSources) ? data.pointSources : [];
+  const blocks=text.split(/\n+(?:Bản trích \d{2}\/|Có sử dụng bản trích ngày |Phạm vi tra cứu trong kho hiện có|Ngày tra cứu:)/u)[0].split(/\n{2,}/);
+  if(!points.length && blocks.filter(block=>/\[\d+\]/.test(block)).length<2) return plain;
+  return blocks.map((block,index)=>{
+    const body=customerText(block);
+    const refs=new Set<string>();
+    for(const [citation] of block.matchAll(/\[\d+\]/g)) {
+      const source=sources.find(row=>row?.citation===citation);
+      if(!source) continue;
+      const url=typeof source.sourceUrl==="string" && safeAssistantHttpUrl(source.sourceUrl);
+      const point=points[index];
+      const local=[source.point && "điểm "+source.point,source.clause && "khoản "+source.clause,source.article,source.symbol].filter(Boolean).join(" · ");
+      const label=point?.citation===citation ? point.label : local;
+      const safe=typeof label==="string" && /^[\p{L}\p{M}\d ./·-]{2,120}$/u.test(label) ? label : "";
+      if(url) refs.add("["+(safe || (point ? "Bài viết trên Cổng Chính phủ" : "Xem nguồn"))+"]("+url.replace(/\(/g,"%28").replace(/\)/g,"%29")+")");
+      else if(safe) refs.add(safe);
+    }
+    return refs.size ? body+"\n"+(points[index] && !points[index].label ? "Nguồn tham khảo — " : "Căn cứ — ")+[...refs].join(", ") : body;
+  }).join("\n\n");
+}
+
 export function legalAnswerReply(result: unknown, question?:string): AssistantReply {
   const envelope = result && typeof result === "object" && !Array.isArray(result) ? result as Record<string, unknown> : {};
   const data = envelope.data && typeof envelope.data === "object" && !Array.isArray(envelope.data) ? envelope.data as Record<string, unknown> : envelope;
@@ -110,7 +135,7 @@ export function legalAnswerReply(result: unknown, question?:string): AssistantRe
   const query = question ?? (typeof data.query === "string" ? data.query : "");
   if (!wantsReferences(query) && !sourceFollowUp(query)) {
     const plain = typeof data.customerAnswer === "string" ? data.customerAnswer : answer;
-    return {status:"completed",reply:customerText(plain) || "Bạn muốn mình làm rõ vấn đề cụ thể nào?",link:"/van-ban-phap-luat"};
+    return {status:"completed",reply:withPointSources(plain,data,query) || "Bạn muốn mình làm rõ vấn đề cụ thể nào?",link:"/van-ban-phap-luat"};
   }
   const asOf = typeof data.asOf === "string" ? formatAssistantTemporalValue(data.asOf) : undefined;
   const datedAnswer = asOf ? `${answer}\nNgày tra cứu: ${asOf}` : answer;

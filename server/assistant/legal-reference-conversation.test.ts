@@ -275,3 +275,17 @@ it("retains a topic after a useful first answer without a topic picker",()=>{
   messages.push({role:"user",content:topic},{role:"assistant",content:"Bạn đang gặp tình huống gì và muốn biết mình có thể làm gì tiếp theo?"});
   expect(legalQuestionValues("tôi chuẩn bị xây lại nhà năm tới",messages,link,false,true)?.query).toContain(topic);
 });
+
+it("renders verified provisions next to their points even when the items share one page",()=>{
+  const url="https://baochinhphu.vn/vi-du-123.htm";
+  const answer="• Ý đầu [1]\n\n• Ý sau [1]\n\nGhi chú riêng.";
+  const data={answer,customerAnswer:answer,sources:[{citation:"[1]",sourceUrl:url}],
+    pointSources:[{citation:"[1]",label:"khoản 2 Điều 12 · 123/2026/NĐ-CP"},{citation:"[1]",label:"Điều 18 · 123/2026/NĐ-CP"}]};
+  const reply=legalAnswerReply(data,"quy định mới nhất");
+  expect(reply.reply).toContain("• Ý đầu\nCăn cứ — [khoản 2 Điều 12");
+  expect(reply.reply).toContain("• Ý sau\nCăn cứ — [Điều 18");
+  expect(reply.reply.endsWith("Ghi chú riêng.")).toBe(true);
+  const html=renderToStaticMarkup(createElement(AssistantMessageContent,{content:reply.reply}));
+  expect(html).toContain('href="'+url+'"');
+  expect(legalAnswerReply(data,"không cần nguồn").reply).not.toContain("Căn cứ");
+});
