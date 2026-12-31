@@ -34,7 +34,8 @@ function caseContinuation(question:string,messages:LegalMessage[],lastLink?:stri
     if(reply.role!=="assistant" || user.role!=="user") break;
     const correction=i===messages.length-1 && key(user.content)===text;
     if(!queryLimitError(reply) && !reply.content.trim().endsWith("?") && !correction) break;
-    if(complexSituation(normalize(user.content))) {
+    if(complexSituation(normalize(user.content)) ||
+       reply.content.startsWith("Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này.")) {
       if(correction) return;
       return {query:"Câu hỏi trước: "+user.content+"\nCâu hỏi tiếp: "+facts.join("\n")};
     }

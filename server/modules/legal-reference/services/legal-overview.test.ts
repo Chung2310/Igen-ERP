@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { research, researchRequest } from "./legal-overview";
+import { inferCaseRequest, research, researchRequest } from "./legal-overview";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { stageReporter } from "./legal-progress";
 
@@ -211,4 +211,28 @@ it("separates a multi-year employment dispute from explicit comparison and citat
 
 it.each(["Tôi bị giữ tiền cọc, đòi lại thế nào?", "Bên bán không giao hàng, tôi kiện được không?", "Công ty tự ý trừ lương tôi có đúng luật không?"])("plans the issues before retrieving for a short factual question %s",question=>{
   expect(researchRequest(question,asOf)).toMatchObject({intents:["tình huống phức tạp"]});
+});
+
+it.each([
+  ["Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?", "Bưu kiện vỡ", "trách nhiệm vận chuyển hàng hóa"],
+  ["Ảnh cưới xuất hiện trên biển quảng cáo mà chưa xin phép.", "Ảnh cưới xuất hiện trên biển quảng cáo", "quyền cá nhân đối với hình ảnh"],
+  ["Chuyến bay dời sang hôm sau, vé đặt phòng mất trắng.", "Chuyến bay dời sang hôm sau", "nghĩa vụ khi chậm chuyến bay"],
+])("infers a case before retrieval and reuses that plan for %s",async(question,event,search)=>{
+  expect(researchRequest(question,asOf)).toBeUndefined();
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:[event],topics:[{label:"Trách nhiệm các bên",search,alternative:"nghĩa vụ của các bên"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  const plan=await inferCaseRequest(question,asOf,()=>{});
+  expect(plan).toBeDefined();
+  const find=vi.fn(async()=>[sample]);
+  const data=await research(question,plan!,find,()=>{});
+  expect(model.mock.invocationCallOrder[0]).toBeLessThan(find.mock.invocationCallOrder[0]);
+  expect(find).toHaveBeenCalledWith(search,"2026-10-08","asOf");
+  expect(model).toHaveBeenCalledTimes(2);
+  expect(data.caseFacts?.events).toEqual([event]);
+});
+it("respects pinned lookups and falls back to direct retrieval on invented events",async()=>{
+  expect(await inferCaseRequest("Điều 12 Luật Cư trú",asOf,()=>{})).toBeUndefined();
+  expect(model).not.toHaveBeenCalled();
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:["đã nghỉ việc"],topics})});
+  expect(await inferCaseRequest("Phép năm tính ra sao?",asOf,()=>{})).toBeUndefined();
 });

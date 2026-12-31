@@ -4,7 +4,7 @@ import { publicLawOverview } from "./services/legal-public-overview";
 import { onlineEvidence } from "./services/legal-online";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
-import { activityQuestion, overviewSubject, research, researchRequest } from "./services/legal-overview";
+import { activityQuestion, inferCaseRequest, overviewSubject, research, researchRequest } from "./services/legal-overview";
 import { stageReporter } from "./services/legal-progress";
 import { analyzeLegalSituation, isLegalSituation, unclearDismissal } from "./services/legal-narrative";
 import { titleRequest, lawPointers, verifiedHeading, lawSummary } from "./services/legal-law-title";
@@ -671,7 +671,10 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       const original = researchRequest(selection[1],asOf);
       if (original && "dates" in original && original.dates.length === 1) asOf = new Date(original.dates[0]);
     }
-    const requestPlan = selection && !selected ? undefined : researchRequest(selection?.[1] ?? query,asOf);
+    let requestPlan = selection && !selected ? undefined : researchRequest(selection?.[1] ?? query,asOf);
+    if (!selection && !requestPlan && request.headers?.["x-legal-request-id"] && !wantsReferences(query)) {
+      requestPlan=await inferCaseRequest(query,asOf,report);
+    }
     if (requestPlan && "question" in requestPlan) return response.json({query,answer:requestPlan.question,sources:[]});
     const plan = requestPlan && "dates" in requestPlan ? requestPlan : undefined;
     if (!plan) report("searching");
