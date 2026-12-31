@@ -17,6 +17,50 @@ const topics = [
 ];
 
 beforeEach(()=>vi.clearAllMocks());
+
+it("checks both residence issues independently and only closes the supported gap",async()=>{
+  const issues=["đăng ký tạm trú","đăng ký thường trú"].map(search=>({label:search,search,alternative:search}));
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:issues})})
+    .mockResolvedValueOnce({text:'{"keep":[1],"missing":[0],"roles":{"1":"điều kiện"}}'});
+  const online=vi.fn(async (phrase:string)=>{
+    const row={...sample,title:"Luật Cư trú",text:phrase,issueDate:"2020-01-01",effectiveDate:"2021-01-01"};
+    return [{...row,effectiveDate:"2027-01-01"},row,row];
+  });
+  const result=await research("quy định mới về tạm trú và thường trú",{...request,dates:["2026-10-08"]},async()=>[],vi.fn(),undefined,online);
+  expect(online.mock.calls.map(([phrase])=>phrase)).toEqual(issues.map(t=>t.search));
+  expect(result.missing).toEqual([[issues[0].label,"2026-10-08"]]);
+  expect(result.evidence.map(r=>r.text)).toEqual([issues[1].search]);
+  expect(result.brief()).toEqual([{topic:issues[1].label,date:"2026-10-08",coverage:"có căn cứ",references:[{citation:"[1]",role:"điều kiện"}]}]);
+});
+
+it("bounds additional searches and does not reuse a later rule for an earlier year",async()=>{
+  model.mockResolvedValueOnce({text:JSON.stringify({topics})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  const online=vi.fn(async (phrase:string,_day:string)=>{
+    if(phrase===topics[1].search) throw new Error("timeout");
+    return [{...sample,issueDate:"2026-01-01",effectiveDate:"2026-02-01"}];
+  });
+  const result=await research(query,request,async()=>[],vi.fn(),undefined,online);
+  expect(online.mock.calls).toEqual([
+    [topics[0].search,request.dates[0]],[topics[0].search,request.dates[1]],[topics[1].search,request.dates[0]],
+  ]);
+  expect(result.evidence[0].researchDates).toEqual([request.dates[0]]);
+  expect(result.missing).toHaveLength(3);
+  expect(result.missing).toContainEqual([topics[0].label,request.dates[1]]);
+});
+
+it("assesses deeper local matches without another lookup when the first five miss",async()=>{
+  const search="điều kiện miễn gọi nhập ngũ";
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Miễn gọi nhập ngũ",search,alternative:search}]})})
+    .mockResolvedValueOnce({text:'{"keep":[],"missing":[0]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  const rows=Array.from({length:6},(_,i)=>({...sample,title:"Luật Nghĩa vụ quân sự",text:"Đoạn "+i}));
+  const local=vi.fn(async()=>[rows[0],...rows]);
+  const result=await research(search,{...request,dates:["2026-10-08"]},local,vi.fn());
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(result.evidence.map(r=>r.text)).toEqual(["Đoạn 5"]);
+  expect(result.missing).toEqual([]);
+});
 describe("legal overview",()=>{
   it("routes latest, year-specific and comparative requests without hijacking references",()=>{
     expect(researchRequest(query,asOf)).toEqual({dates:["2026-10-08"],mode:"asOf",intents:["tổng hợp","cập nhật"]});
