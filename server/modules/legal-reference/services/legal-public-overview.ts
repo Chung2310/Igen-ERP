@@ -105,7 +105,7 @@ export function verifiedBasis(page:Pick<Article,"title"|"text">,raw:unknown) {
   if(!raw || typeof raw!=="object") return heading;
   const {document,provision}=raw as Record<string,unknown>;
   const content=(page.title+"\n"+page.text).normalize("NFC").replace(/\s+/g," ");
-  const matches=content.match(new RegExp(symbol.source,"gu")) ?? [];
+  const matches:string[]=content.match(new RegExp(symbol.source,"gu")) ?? [];
   const doc=typeof document==="string" && matches.includes(document) ? document : undefined;
   if(!doc) return heading;
   if(typeof provision!=="string" || !/^(?:điểm [a-zđ] )?(?:khoản \d{1,3}[a-z]? )?Điều \d{1,4}[a-z]?$/iu.test(provision))
