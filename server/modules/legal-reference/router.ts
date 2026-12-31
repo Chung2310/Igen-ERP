@@ -683,7 +683,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const report = stageReporter(request as AuthenticatedRequest);
     const compound=!selection && compoundRequest(query,asOf);
     if(compound) {
-      const result=await answerCompound(query,compound,(phrase,day)=>researchLookup(phrase,day,"asOf",filters),report);
+      const result=await answerCompound(query,compound,(phrase,day)=>researchLookup(phrase,day,"asOf",filters),report,{scope,filters});
       if(result.partial) response.locals.legalOutcome="unverified";
       return response.json({query,asOf:asOf.toISOString(),...result});
     }

@@ -107,6 +107,67 @@ it("recovers verbatim questions if planning fails",async()=>{
  expect(r.sources).toHaveLength(0);
 });
 
+it("recovers an omitted question, retries only the missing answer and verifies it independently",async()=>{
+ const recovered="cần chuẩn bị giấy tờ gì";
+ model.mockResolvedValueOnce(reply({issues:[topics[2],topics[0]]}))
+   .mockResolvedValueOnce(reply({answers:[{id:0,text:"Nội dung kiểm thử [1]."}]}))
+   .mockResolvedValueOnce(reply(approved))
+   .mockResolvedValueOnce(reply({answers:[{id:0,text:"Ghi đè [1]."},{id:1,text:"Nội dung kiểm thử [2]."}]}))
+   .mockResolvedValueOnce(reply(approved));
+ const r=await answerCompound(query,compoundRequest(query,today)!,async s=>s===recovered?[{...source,article:"Điều 2"}]:lookup(s),vi.fn());
+ const retry=JSON.parse(model.mock.calls[3][0].messages[1].content as string);
+ expect(retry.evidence.map((e:{focus:string})=>e.focus)).toEqual([recovered]);
+ expect(r.sources.map(row=>row.article)).toEqual(["Điều 1","Điều 2"]);
+ expect(r.answer).not.toContain("Ghi đè");
+ expect(r.answer).toContain("xóa thường trú");
+});
+
+it("retains alternative matches despite many primary results and rejects unverified retries",async()=>{
+ const primary=Array.from({length:15},(_,i)=>({...source,text:"Đoạn "+i}));
+ model.mockResolvedValueOnce(reply({issues:topics}))
+   .mockResolvedValueOnce(reply({answers:[]}))
+   .mockResolvedValueOnce(reply({answers:[{id:0,text:"Bản sửa [2]."}]}))
+   .mockResolvedValueOnce(reply({...approved,verdicts:[{id:1,status:"unsupported"}]}));
+ const r=await answerCompound(query,compoundRequest(query,today)!,async s=>s===topics[0].search?primary:s===topics[0].alternative?[source]:[],vi.fn());
+ const draft=JSON.parse(model.mock.calls[1][0].messages[1].content as string);
+ expect(draft.evidence[0].sources).toHaveLength(12);
+ expect(draft.evidence[0].sources[1].text).toBe(source.text);
+ expect(model).toHaveBeenCalledTimes(4);
+ expect(r.answer).not.toContain("Bản sửa");
+ expect(r.sources).toEqual([]);
+});
+
+it("reviews the same clarification that accompanies a conditional claim",async()=>{
+ const q="Công ty tôi tổ chức làm việc nhiều ca. Lịch này có phù hợp không và có cần báo trước không?";
+ const issues=[{...topics[0],focus:"Lịch này có phù hợp không",fact:"schedule"},
+   {focus:"có cần báo trước không",search:"thời hạn báo trước"}];
+ model.mockResolvedValueOnce(reply({issues}))
+   .mockResolvedValueOnce(reply({answers:[{id:0,text:"Nếu áp dụng lịch này thì cần đối chiếu quy định [1]."}]}))
+   .mockResolvedValueOnce(reply({...approved,missingFact:true,verdicts:[...approved.verdicts,{id:2,status:"nonclaim"}]}));
+ const r=await answerCompound(q,compoundRequest(q,today)!,lookup,vi.fn());
+ expect(r.sources).toHaveLength(1);
+ expect(r.partial).toBe(true);
+ expect(r.customerAnswer.endsWith(factQuestion("schedule",q)!)).toBe(true);
+});
+
+it("reuses verified parts only for identical authorized evidence, and always looks up again",async()=>{
+ const context={scope:{companyCode:"company",userId:"alice"},filters:{}};
+ const run=(search:typeof lookup,ctx=context)=>answerCompound(query,compoundRequest(query,today)!,search,vi.fn(),ctx);
+ model.mockResolvedValueOnce(reply({issues:topics}))
+   .mockResolvedValueOnce(reply({answers:[{id:0,text:"Nội dung kiểm thử [1]."}]}))
+   .mockResolvedValueOnce(reply(approved));
+ const first=await run(lookup);
+ const again=vi.fn(lookup);
+ expect(await run(again)).toEqual(first);
+ expect(again).toHaveBeenCalled();
+ expect(model).toHaveBeenCalledTimes(3);
+ const changed=await run(async s=>(await lookup(s)).map(row=>({...row,versionNumber:2})));
+ expect(changed.sources).toEqual([]);
+ expect((await run(async()=>[])).sources).toEqual([]);
+ expect((await run(lookup,{...context,scope:{...context.scope,userId:"bob"}})).sources).toEqual([]);
+ expect((await run(lookup,{...context,filters:{field:"different"}})).sources).toEqual([]);
+});
+
 it("bounds hanging lookups and reviewer time and never leaks a timed out draft",async()=>{
  vi.useFakeTimers();
  model.mockResolvedValueOnce(reply({issues:topics})).mockResolvedValueOnce(reply({answers:[{id:0,text:"Bản nháp [1]."}]}))
