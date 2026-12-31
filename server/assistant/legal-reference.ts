@@ -51,6 +51,21 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
       return {query:"Câu hỏi trước: "+previous.content+"\nChủ đề đã chọn: "+selected};
     }
   }
+  // A narrative after our invitation supplies facts for the selected topic.
+  const invited = clarification?.role === "assistant" && /(?:Bạn có thể kể ngắn gọn tình huống bạn đang gặp không|Bạn định thực hiện việc này trong hoàn cảnh nào|Bạn cho mình biết thêm về [^?\n]+)\?$/.test(clarification.content.trim());
+  if (explicitLegalMode && lastLink === "/van-ban-phap-luat" && invited &&
+      !/^(?:cau hoi khac|doi chu de|bo qua|huy|luat |bo luat |nghi dinh |thong tu )/.test(text) &&
+      (/^(?:toi|minh|em|gia dinh|nha toi|cong ty toi|ben toi|chung toi|du kien|dang|chuan bi|o|tai|\d+)\b/.test(text) || !isLegalQuestion(text) && !text.includes("?")) && !/\b(?:hoi ve|chuyen sang|hoi chuyen khac)\b/.test(text)) {
+    const history = [...messages].reverse().filter(m=>m.role==="user").slice(0,4);
+    const topic = clarification.content.match(/(?:chắc chắn về|chưa thể kết luận về|điều kiện về) ([\p{L}\p{M} ]{3,100})\. Bạn/u)?.[1];
+    const start = topic ? history.findIndex(m=>normalize(m.content).includes(normalize(topic))) : history.findIndex(m=>/^[\p{L}\p{M} ]{3,100}$/u.test(m.content) &&
+      messages[messages.indexOf(m)-1]?.content.includes("Bạn muốn tìm hiểu kỹ hơn về"));
+    if (start >= 0 && history[start]) {
+      const subject=topic ?? history[start].content;
+      const facts=[...history.slice(0,start).reverse().map(m=>m.content),question].join("\n");
+      return {query:"Câu hỏi trước: "+subject+"\nCâu hỏi tiếp: "+facts};
+    }
+  }
   const continuation = (value: string) => detail.test(value) || factReply.test(value)
     || /^(?:(?:em|minh|toi) )?(?:chua|roi|chua co|co roi|chua lam|chua nop|chua dang ky|da dang ky|khong co|ko co|k co)(?: a)?[.!]?$/.test(value);
   const followUp = context.length > 0 || dateCorrection || explicitLegalMode && lastLink === "/van-ban-phap-luat" && continuation(text) || lastLink === "/van-ban-phap-luat"

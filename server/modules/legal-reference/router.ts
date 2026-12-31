@@ -1,5 +1,6 @@
 import { activityExceptions, exceptionChecklist, prerequisiteSummary, relatedClauses } from "./services/legal-related-clauses";
 import { legalSearchIdeas } from "./services/legal-ideas";
+import { publicLawOverview } from "./services/legal-public-overview";
 import { onlineEvidence } from "./services/legal-online";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
@@ -731,7 +732,14 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         return hits;
       }} : undefined, (phrase,day)=>onlineEvidence(phrase,day,filters),
       /^(local|ministry)$/.test(filters.jurisdiction ?? "") ? undefined : (gaps,tried)=>legalSearchIdeas(query,gaps,tried,selection?.[1])) : undefined;
-    const fallbackText = () => selected
+    const detailTopic=query.match(/^Câu hỏi trước: ([\p{L}\p{M} ]{3,100})\nCâu hỏi tiếp: /u)?.[1];
+    const upcoming=detailTopic && /\bnam (?:toi|sau)\b/.test(narrative);
+    const horizon=upcoming ? "Bạn dự định thực hiện vào năm "+(Number(asOf.toISOString().slice(0,4))+1)+". Cần kiểm tra lại quy định tại thời điểm đó." : "";
+    let missingFact="";
+    const fallbackText = () => missingFact || detailTopic
+      ? [horizon, "Mình chưa thể kết luận về "+(detailTopic || selection?.[2] || "trường hợp này")+".",
+        missingFact ? "Bạn cho mình biết thêm về "+missingFact+"?" : "Bạn có thể cho biết bước nào bạn muốn kiểm tra trước?"].filter(Boolean).join(" ")
+      : selected
       ? "Mình chưa xác nhận được đầy đủ điều kiện về " + selected + ". Bạn định thực hiện việc này trong hoàn cảnh nào?"
       : selection
       ? "Mình chưa đủ căn cứ để trả lời chắc chắn về " + query + ". Bạn có thể kể ngắn gọn tình huống bạn đang gặp không?"
@@ -746,7 +754,18 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       }
       return linked;
     };
-    const matches = overviewData ? researchEvidence(overviewData.evidence) : await lookupLegalMatches(query, asOf, filters);
+    let matches = overviewData ? researchEvidence(overviewData.evidence) : await lookupLegalMatches(query, asOf, filters);
+    // Keep the original question for review. A long narrative can swamp the topic in retrieval.
+    const target=detailTopic && parseReference(query);
+    if (detailTopic && target && !target.sourceUrl && !target.symbols.length && !target.code && !target.title &&
+        !target.articles?.length && !plan && matches && !matches.some(row=>row[pairedEvidence])) {
+      const focused=await lookupLegalMatches(detailTopic,asOf,filters);
+      if (focused && !focused.some(row=>row[pairedEvidence])) {
+        const primary=matches.slice(0,3);
+        const combined=[...primary,...focused.slice(0,5),...matches.slice(3)];
+        matches=combined.filter((row,index)=>combined.findIndex(other=>samePassage(row,other))===index);
+      }
+    }
     if (matches === null) response.locals.legalOutcome = "ambiguous";
     if (matches === null) return response.json({ query, asOf: asOf.toISOString(), sources: [],
       answer: "Có nhiều văn bản trùng số hiệu. Bạn vui lòng ghi thêm ngày ban hành, cơ quan hoặc địa phương cùng số hiệu. Bạn cũng có thể ghi tên văn bản trong dấu ngoặc kép hoặc gửi đường dẫn nguồn trong kho." });
@@ -772,7 +791,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const findNewAngles=async(tried:string[])=>{
       if(askedForIdeas || /^(local|ministry)$/.test(filters.jurisdiction ?? "") || evidence.some(row=>row[pairedEvidence])) return [];
       askedForIdeas=true;
-      const ideas=await legalSearchIdeas(query,[{topic:0,label:query}],tried,selection?.[1]);
+      const ideas=await legalSearchIdeas(query,[{topic:0,label:query}],tried,selection?.[1],selection || detailTopic ? fact=>{missingFact=fact;} : undefined);
       const hits=await Promise.all(ideas.map(async ({phrase})=>{
         const rows=await lookupLegalMatches(phrase,asOf,filters);
         if(!rows?.length || rows.some(row=>row[pairedEvidence])) return [];
@@ -797,7 +816,19 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
         (sources.length && missingTopics.length ? "\nChưa đủ nguồn cho " + missingTopics.map(([label,day])=>label+" ("+formatAssistantTemporalValue(day)+")").join(", ")+ "." : "") : "";
     };
     let scopeNote = scopeNotice();
-    if (!sources.length) response.locals.legalOutcome = "empty";
+    // Only supplement an unfiltered, current overview. A selected topic, personal
+    // situation or explicit reference must never be replaced by a general article.
+    const publicSummary=async()=>{
+      if(!named || activity || selection || !plan || plan.mode!=="asOf" || plan.dates.length!==1 ||
+         !plan.intents.includes("cập nhật") || wantsReferences(query) || Object.values(filters).some(Boolean)) return;
+      report("supplementing");
+      return publicLawOverview(named,plan.dates[0]);
+    };
+    if (!sources.length) {
+      const overview=await publicSummary();
+      if(overview) return response.json({query,asOf:asOf.toISOString(),...overview});
+      response.locals.legalOutcome = "empty";
+    }
     if (plan && !sources.length && overviewData?.foundCandidates) {
       return response.json({query,asOf:asOf.toISOString(),sources:[],
         customerAnswer:fallbackText(),answer:"Mình đã tìm thấy văn bản nhưng chưa xác minh được đoạn nào trả lời trực tiếp câu hỏi này." + scopeNote});
@@ -863,6 +894,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
       drafts++;
       const context = legalAnswerContext(sources);
       const [system, input] = legalAnswerMessages(query, context, !!overviewData);
+      if (detailTopic) input.content += "\nNgười dùng vừa bổ sung tình huống cho chủ đề trước. Giải thích phần có thể xác nhận, chỉ hỏi một dữ kiện còn thiếu, không hỏi lại tình huống. "+horizon;
       if (selection) input.content += "\nBối cảnh để hiểu lĩnh vực, không phải yêu cầu mới: " + JSON.stringify(selection[1]);
       const practical = overviewData && !wantsReferences(query);
       if (practical) {
@@ -971,7 +1003,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
           /căn cứ|ngoại lệ|nguồn|thiếu/i.test(review.retryHint)) {
         searched=true;
         report("supplementing");
-        const angles=review.retryHint.includes("Trả lời từng ý") ? await findNewAngles([query,...analysis.topics]) : [];
+        const angles=(detailTopic || review.retryHint.includes("Trả lời từng ý")) ? await findNewAngles([query,...analysis.topics]) : [];
         const fresh=angles.filter(row=>!sources.some(s=>samePassage(row,s)));
         const live=fresh.length ? fresh : await onlineEvidence(query,asOf.toISOString().slice(0,10),filters).catch(()=>[]);
         const added=live.filter(row=>!sources.some(s=>s.sourceUrl===row.sourceUrl && s.article===row.article &&
@@ -1017,6 +1049,8 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     const used = review?.used;
     const offTopic = focusedTopic && !focusedTopic.references.some(ref=>used?.some(row=>row.citation===ref.citation));
     if (!result || !used?.length || offTopic) {
+      const publicAnswer=await publicSummary();
+      if(publicAnswer) return response.json({query,asOf:asOf.toISOString(),...publicAnswer});
       // This source-only summary is independent of every generated draft.
       if ((pairQuestion || (selected && activityAnswer)) && pair && plan && !sources.some(s=>s[indexedChange] || s[pairedEvidence])) {
         const rule=sources.find(s=>samePassage(s,pair.rule));

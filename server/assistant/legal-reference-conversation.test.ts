@@ -256,3 +256,12 @@ it.each(["hợp đồng lao động","Tôi chọn hợp đồng lao động."])(
   expect(legalQuestionValues(selection,history,"/van-ban-phap-luat",false,true)?.query)
     .toBe("Câu hỏi trước: luật lao động mới nhất 2026\nChủ đề đã chọn: hợp đồng lao động");
 });
+
+it("keeps the selected subject when a customer provides a long narrative after a clarification",()=>{
+  const messages=[{role:"user",content:"giấy phép xây dựng nhà ở"},
+    {role:"assistant",content:"Mình chưa đủ căn cứ để trả lời chắc chắn về giấy phép xây dựng nhà ở. Bạn có thể kể ngắn gọn tình huống bạn đang gặp không?"}];
+  const facts="tôi chuẩn bị xây lại nhà vào năm tới. nhà tôi ở dùng nông thôn Hà Nội, đất do cha ông để lại diện dích khoảng 100 m2";
+  const lookup=(text:string)=>legalQuestionValues(text,messages,"/van-ban-phap-luat",false,true)?.query;
+  expect(lookup(facts)).toBe("Câu hỏi trước: giấy phép xây dựng nhà ở\nCâu hỏi tiếp: "+facts);
+  expect(lookup("luật lao động mới nhất 2026")).toBe("luật lao động mới nhất 2026");
+});

@@ -495,3 +495,12 @@ it("answers a broad activity without requiring the customer to supply a personal
   expect(JSON.parse(String(model.mock.calls[0][0].messages[1].content)).activity).toBe("xay nha");
   expect(lookup.mock.calls[0][0]).toBe("hồ sơ xây nhà");
 });
+
+it("asks only for a missing detail after a narrative rather than asking for the situation again",async()=>{
+  lookup.mockResolvedValue([]);
+  model.mockResolvedValue({text:JSON.stringify({ideas:[],missingFact:"số tầng dự kiến"})});
+  const data=await answer("Câu hỏi trước: giấy phép xây dựng nhà ở\nCâu hỏi tiếp: tôi chuẩn bị xây lại nhà vào năm tới, diện tích 100 m2");
+  expect(data.customerAnswer).toContain("2027");
+  expect(data.customerAnswer).toContain("số tầng dự kiến");
+  expect(lookup.mock.calls.some(([q])=>q==="giấy phép xây dựng nhà ở")).toBe(true);
+});
