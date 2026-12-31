@@ -394,6 +394,18 @@ it("searches the chosen topic directly and keeps the original year without anoth
   expect(model).toHaveBeenCalledTimes(3);
 });
 
+it("asks AI for new angles when a direct topic has no local hits and verifies recovered evidence",async()=>{
+  const phrase="thời giờ làm việc bình thường";
+  lookup.mockImplementation(async (s:string)=>s===phrase ? [{...temp,text:phrase,title:"Bộ luật Lao động",article:"Điều 105"}] : []);
+  model.mockResolvedValueOnce({text:JSON.stringify({ideas:[{topic:0,phrase}],answer:"Không được dùng kết luận này"})})
+    .mockResolvedValueOnce({text:"Thời giờ làm việc bình thường [1]."})
+    .mockResolvedValueOnce(review(["supported"]));
+  const result=await answer("luật cho người lao động về giờ làm việc");
+  expect(result.customerAnswer).toBe("Thời giờ làm việc bình thường [1].");
+  expect(lookup.mock.calls.some(c=>c[0]===phrase)).toBe(true);
+  expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("checks");
+});
+
 it("rechecks a natural question even when it was not a literal choice",async()=>{
   lookup.mockResolvedValue([{...temp,symbol:"45/2019/QH14",article:"Điều 105",title:"Bộ luật Lao động",text:"Thời giờ làm việc bình thường"}]);
   model.mockResolvedValueOnce({text:"Theo các đoạn trích này, quy tắc chung [1]."})
