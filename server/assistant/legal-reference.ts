@@ -1,5 +1,5 @@
 import { customerText, sourceFollowUp, wantsReferences } from "../modules/legal-reference/services/legal-consultation";
-import { isLegalSituation, isSituationQuestion } from "../modules/legal-reference/services/legal-narrative";
+import { complexSituation, isLegalSituation, isSituationQuestion } from "../modules/legal-reference/services/legal-narrative";
 
 import type { AssistantReply, AssistantValue } from "../../src/shared/assistant-workflow";
 import { formatAssistantResultTable } from "../../src/shared/assistant-result-table";
@@ -10,7 +10,8 @@ const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036
 const legalTopic = /\b(?:phap luat|phap ly|bo luat|luat\s+\S+|nghi dinh|thong tu|van ban quy pham|thu vien phap luat|kho van ban|rag|quy dinh ve|theo luat|dieu\s+\d+|khoan\s+\d+)\b/;
 const legalSubject = /\b(?:nghi phep|thai san|bao hiem xa hoi|bhxh|bao hiem that nghiep|thue\s+(?:vat|gtgt|tncn|tndn|thu nhap|gia tri gia tang)|luong toi thieu|xu phat|boi thuong|cham dut hop dong|thu viec)\b/;
 const knowledgeQuestion = /\b(?:bao nhieu|the nao|duoc khong|co duoc|khi nao|dieu kien|quy dinh|muc phat|thoi han|thoi gian|ty le|quyen loi)\b/;
-const isLegalQuestion = (text: string) => legalTopic.test(text) || (legalSubject.test(text) && knowledgeQuestion.test(text)) || isLegalSituation(text);
+const isLegalQuestion = (text: string) => legalTopic.test(text) || (legalSubject.test(text) && knowledgeQuestion.test(text)) || isLegalSituation(text) ||
+  (complexSituation(text) && /\b(?:tranh chap|quyen|khoi kien|kien duoc|boi thuong|phap luat|dung luat|trai luat|hop phap|thoi hieu|hop dong|tien coc)\b/.test(text));
 const mutation = /^(?:(?:hay|giup toi|giup minh|vui long)\s+)*(?:tao|them|sua|cap nhat|xoa|dong bo|tai len|duyet|nhap|xuat|lap)\b/;
 const applicationDate = /\b(?:tai ngay|vao ngay|ngay ap dung|ap dung ngay|tinh den ngay)\s+(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[/-](\d{1,2})[/-](\d{4}))\b/;
 
@@ -60,6 +61,12 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   }
   // A narrative after our invitation supplies facts for the selected topic.
   const invited = clarification?.role === "assistant" && /(?:Bạn đang gặp tình huống gì và muốn biết mình có thể làm gì tiếp theo|Bạn có thể kể ngắn gọn tình huống bạn đang gặp không|Bạn định thực hiện việc này trong hoàn cảnh nào|Bạn cho mình biết thêm về [^?\n]+)\?$/.test(clarification.content.trim());
+  if(lastLink==="/van-ban-phap-luat" && clarification?.role==="assistant" &&
+      previousQuestion?.role==="user" && complexSituation(normalize(previousQuestion.content)) &&
+      clarification.content.trim().endsWith("?") && !isLegalQuestion(text) && !mutation.test(task) &&
+      !/^(?:cau hoi khac|doi chu de|bo qua|huy|cam on|xin chao)\b/.test(text) && !text.includes("?")) {
+    return {query:"Câu hỏi trước: "+previousQuestion.content+"\nCâu hỏi tiếp: "+question};
+  }
   if (explicitLegalMode && lastLink === "/van-ban-phap-luat" && invited &&
       !/^(?:cau hoi khac|doi chu de|bo qua|huy|luat |bo luat |nghi dinh |thong tu )/.test(text) &&
       (/^(?:toi|minh|em|gia dinh|nha toi|cong ty toi|ben toi|chung toi|du kien|dang|chuan bi|o|tai|\d+)\b/.test(text) || !isLegalQuestion(text) && !text.includes("?")) && !/\b(?:hoi ve|chuyen sang|hoi chuyen khac)\b/.test(text)) {
@@ -107,7 +114,7 @@ function withPointSources(text:string,data:Record<string,unknown>,query:string) 
   const sources=Array.isArray(data.sources) ? data.sources : [];
   const points=Array.isArray(data.pointSources) ? data.pointSources : [];
   const blocks=text.split(/\n+(?:Bản trích \d{2}\/|Có sử dụng bản trích ngày |Phạm vi tra cứu trong kho hiện có|Ngày tra cứu:)/u)[0].split(/\n{2,}/);
-  if(!points.length && blocks.filter(block=>/\[\d+\]/.test(block)).length<2) return plain;
+  if(!points.length && !plain.startsWith("• ") && blocks.filter(block=>/\[\d+\]/.test(block)).length<2) return plain;
   return blocks.map((block,index)=>{
     const body=customerText(block);
     const refs=new Set<string>();
