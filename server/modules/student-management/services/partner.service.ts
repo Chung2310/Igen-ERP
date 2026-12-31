@@ -109,7 +109,7 @@ const DEFAULT_LEVELS = [
   { name: "Cấp 3", minTuition: 100000000, commissionRate: 10 },
 ];
 
-export function calculatePartnerCommission(referredStudents: { fee: string }[], centerLevels: { name: string; minTuition: number; commissionRate: number }[]) {
+export function calculatePartnerCommission(referredStudents: { fee: string }[], centerLevels: { name: string; minTuition: number; commissionRate: number }[], manual: { amount: number }[] = []) {
   // Calculate total referred tuition
   const totalReferredTuition = referredStudents.reduce((sum, s) => sum + parseCurrency(s.fee), 0);
 
@@ -128,7 +128,7 @@ export function calculatePartnerCommission(referredStudents: { fee: string }[], 
   const levelName = matchedLevel ? matchedLevel.name : "Mặc định";
 
   // Calculate total commission earned using matched level's percentage rate
-  let totalCommission = 0;
+  let totalCommission = manual.reduce((sum, item) => sum + item.amount, 0);
   for (const student of referredStudents) {
     const fee = parseCurrency(student.fee);
     totalCommission += Math.round((fee * commissionRate) / 100);
@@ -189,14 +189,15 @@ export function createPartnerService(
       const referredStudents = studentMapByPartner.get(pId) || [];
       const selectedStudents = referralPeriod ? referredStudents.filter(s => referredStudentInPeriod(s.registrationDate, referralPeriod)) : referredStudents;
 
-      const { commissionRate, levelName, totalCommission } = calculatePartnerCommission(referredStudents, levelsMapByOwner.get(p.ownerId) || []);
+      const { commissionRate, levelName, totalCommission } = calculatePartnerCommission(referredStudents, levelsMapByOwner.get(p.ownerId) || [], legal ? p.manualCommissions : undefined);
 
       // Calculate paid amount from payoutHistory
       const totalPaid = (p.payoutHistory || []).reduce((sum, pay) => sum + pay.amount, 0);
       const unpaidBalance = totalCommission - totalPaid;
 
+      const { manualCommissions, ...fields } = p.toObject();
       return {
-        ...p.toObject(),
+        ...fields,
         _id: pId,
         commissionType: "percentage",
         commissionValue: commissionRate,
@@ -441,6 +442,7 @@ export function createPartnerService(
 
       return {
         ...enriched,
+        ...(legal ? { manualCommissions: (partner.manualCommissions || []).map(({ amount, date, note }) => ({ amount, date, note })) } : {}),
         referredStudents: studentsList,
       };
     }
@@ -492,7 +494,12 @@ export function createPartnerService(
         throw new ConflictError("PARTNER_HAS_REFERRED_STUDENTS", `Không thể xóa đối tác vì đã giới thiệu ${studentCount} ${legal ? "khách hàng" : "học viên"}. Vui lòng vô hiệu hóa thay vì xóa.`, { studentCount });
       }
 
-      return await Partner.findOneAndDelete({ _id: id, ...buildOwnerQuery(ownerId), ...buildBranchScopeQuery(branchId) });
+      const filter = { _id: id, ...buildOwnerQuery(ownerId), ...buildBranchScopeQuery(branchId) };
+      const deleted = await Partner.findOneAndDelete({ ...filter, ...(legal ? { "manualCommissions.0": { $exists: false } } : {}) });
+      if (legal && !deleted && await Partner.exists(filter)) {
+        throw new ConflictError("PARTNER_HAS_COMMISSIONS", "Đối tác đã có hoa hồng. Vui lòng vô hiệu hóa thay vì xóa.");
+      }
+      return deleted;
     }
 
     static async addPayout(

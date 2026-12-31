@@ -39,6 +39,25 @@ const cashCategories: Record<string, string> = {
     "labor-partner": "Đối tác lao động", treasury: "Sổ quỹ", "retail-voucher": "Phiếu quỹ bán lẻ", pos: "Két POS",
 };
 const labelCategory = (v: string) => categories.find(c => c[0] === v)?.[1] || cashCategories[v] || v;
+const paymentMethods: Record<string, string> = {
+    cash: "Tiền mặt", bank: "Chuyển khoản", transfer: "Chuyển khoản", bank_transfer: "Chuyển khoản",
+    card: "Thẻ", ewallet: "Ví điện tử", other: "Khác",
+};
+const paymentMethod = (method?: string) => method ? paymentMethods[method] || method : "Chưa ghi nhận";
+const adjustmentSources: Record<string, string> = {
+    debt: "Công nợ", receivable: "Công nợ", retail: "Bán hàng", "retail-voucher": "Quỹ bán lẻ",
+    buyback: "Thu mua", "goods-receipt": "Nhập kho", payroll: "Bảng lương", commission: "Hoa hồng bán lẻ",
+    "repair-refund": "Sửa chữa", repair: "Sửa chữa", tuition: "Học phí", "labor-partner": "Đối tác lao động", pos: "Két POS",
+};
+function adjustmentLabel(row: any) {
+    if (row.source === "finance") {
+        if (row.reversalOf) return "Phiếu đảo: " + row.reversalReason;
+        return row.reversedBy ? "Đã đảo" : "Chưa đảo";
+    }
+    if (row.postedInTreasury || row.source === "treasury") return "Đã ghi sổ quỹ";
+    return "Theo chứng từ gốc" + (adjustmentSources[row.source] ? " · " + adjustmentSources[row.source] : "");
+}
+
 export default function FinancialManagementPage({ view }: {
     view: "overview" | "cash" | "profit" | "vat" | "breakeven";
 }) {
@@ -159,13 +178,24 @@ export default function FinancialManagementPage({ view }: {
             <StyledSelect ariaLabel="Lọc loại thu chi" className="h-9 w-36 rounded-md" menuClassName="finance-select-menu" value={cashKind} onChange={setCashKind} options={[
               { value: "", label: "Thu và chi" }, { value: "receipt", label: "Thu" }, { value: "payment", label: "Chi" },
             ]} />
-            {canReport && <button className="inline-flex items-center gap-1 text-xs font-bold text-on-primary-container hover:text-on-primary-container transition cursor-pointer" onClick={() => exportCsv("thu-chi", ["Mã", "Ngày", "Loại", "Danh mục", "Số tiền"], cashRows.map((r: any) => [r.code, r.date, r.kind, labelCategory(r.category), r.amount]))}>
+            {canReport && <button className="inline-flex items-center gap-1 text-xs font-bold text-on-primary-container hover:text-on-primary-container transition cursor-pointer" onClick={() => exportCsv("thu-chi", ["Mã", "Ngày", "Loại", "Danh mục", "Đối tượng", "Số tiền", "Phương thức", "Người tạo", "Điều chỉnh"], cashRows.map((r: any) => [r.code, r.date, r.kind, labelCategory(r.category), r.counterparty, r.amount, paymentMethod(r.method), r.createdByName, adjustmentLabel(r)]))}>
               <Download className="h-3.5 w-3.5" />
               Xuất CSV
             </button>}
           </div>
           <p className="text-xs text-on-surface-variant">Chỉ hiển thị số tiền đã thu hoặc đã chi. Theo dõi số còn phải thu, phải trả tại tab Công nợ.</p>
-          <DataTable headers={["Ngày / mã", "Thu / chi", "Danh mục", "Đối tượng", "Số tiền", "Phương thức", "Người tạo", "Điều chỉnh"]} rows={cashRows.map((r: any) => [<>{r.date}<div className="max-w-52 break-all text-xs text-on-surface-variant">{r.code}</div></>, r.kind === "receipt" ? "Thu" : "Chi", labelCategory(r.category), r.counterparty || "—", money(r.amount), r.method, r.createdByName || "—", r.source === "finance" ? r.reversalOf ? <span title={r.reversalReason}>Phiếu đảo: {r.reversalReason}</span> : r.reversedBy ? "Đã đảo" : <button className="font-semibold text-error hover:text-on-error-container cursor-pointer" onClick={() => { setReversing(r); setIdempotencyKey(crypto.randomUUID()); }}>Đảo phiếu</button> : "—"])}/>
+          <div className="finance-cash-rows">
+          <DataTable headers={["Ngày / mã", "Thu / chi", "Danh mục", "Đối tượng", "Số tiền", "Phương thức", "Người tạo", "Điều chỉnh"]}
+            rows={cashRows.map((r: any) => [
+              <div className="tabular-nums">{r.date}<div className="max-w-52 break-all text-xs text-on-surface-variant">{r.code}</div></div>,
+              r.kind === "receipt" ? "Thu" : "Chi", labelCategory(r.category), r.counterparty || "Chưa ghi nhận",
+              money(r.amount), paymentMethod(r.method), r.createdByName || "Chưa ghi nhận",
+              r.source === "finance" && !r.reversalOf && !r.reversedBy
+                ? <button type="button" className="cursor-pointer font-semibold text-error hover:text-on-error-container focus-visible:outline-2 focus-visible:outline-primary"
+                    onClick={() => { setReversing(r); setIdempotencyKey(crypto.randomUUID()); }}>Đảo phiếu</button>
+                : <span className="text-xs text-on-surface-variant">{adjustmentLabel(r)}</span>,
+            ])} />
+          </div>
         </>}
         {canReport && view === "profit" && <>
           <ProfitTopGroupsChart rows={profitRows} />

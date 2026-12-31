@@ -3,7 +3,7 @@ import { createPayoutSchema } from "../student-management/validations/partner.va
 import { financeTreasuryService } from "../finance/services/finance-treasury.service";
 import { FinanceCashAccountModel, FinanceCashVoucherModel } from "../finance/models/finance-treasury.model";
 import { FinanceDebtModel } from "../finance/models/financial-reporting.model";
-import { changeLegalLevels, ensureLegalDebt, legalScope, recordLegalReferral } from "./finance";
+import { changeLegalLevels, ensureLegalDebt, legalScope, recordManualCommission, recordLegalReferral } from "./finance";
 import { filterCustomFields } from "../../middleware/custom-field-access";
 import { Router, type RequestHandler } from "express";
 import Joi from "joi";
@@ -64,16 +64,33 @@ const payoutSchema = createPayoutSchema.keys({
   method: Joi.forbidden(),
 });
 
-async function payoutContext(req: AuthRequest) {
+async function partnerContext(req: AuthRequest) {
   const scope = await legalScope(req.user!.branchId, req.user!.companyCode);
   const partner = await legalPartnerService.getPartnerById(await getAllowedOwnerIds(req.user!), req.params.id, scope.branchId);
   if (!partner) throw new NotFoundError("PARTNER_NOT_FOUND", "Không tìm thấy đối tác.");
   return { scope, partner };
 }
 
+export const manualCommissionSchema = Joi.object({
+  key: Joi.string().guid().required(),
+  amount: Joi.number().integer().min(1).max(Number.MAX_SAFE_INTEGER).required(),
+  date: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
+  note: Joi.string().trim().max(500).required(),
+});
+
+legalPartnerRouter.post("/:id/commissions", manage, validate(idParamSchema, "params"), validate(manualCommissionSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const { scope, partner } = await partnerContext(req);
+      const { key, amount, date, note } = req.body;
+      await recordManualCommission(scope, partner._id, { key, amount, date, note, createdBy: req.user!.id });
+      res.status(201).json({ success: true });
+    } catch (error) { next(error); }
+  });
+
 legalPartnerRouter.get("/:id/payout-options", ...payoutGuards, async (req: AuthRequest, res, next) => {
   try {
-    const { scope, partner } = await payoutContext(req);
+    const { scope, partner } = await partnerContext(req);
     const accounts = await FinanceCashAccountModel.find(scope).select("name kind balance openingOn").sort({ name: 1 }).lean();
     const debt = await FinanceDebtModel.findOne({ ...scope, legalPartnerId: partner._id }).lean();
     const pending = debt && await FinanceCashVoucherModel.findOne({ ...scope, debtId: String(debt._id), status: "pending" }).select("amount").lean();
@@ -83,7 +100,7 @@ legalPartnerRouter.get("/:id/payout-options", ...payoutGuards, async (req: AuthR
 
 legalPartnerRouter.post("/:id/payouts", ...payoutGuards, validate(payoutSchema), async (req: AuthRequest, res, next) => {
   try {
-    const { scope, partner } = await payoutContext(req);
+    const { scope, partner } = await partnerContext(req);
     const debtId = await ensureLegalDebt(scope, partner._id);
     const { accountId, amount, date, key, note } = req.body;
     const voucher = await financeTreasuryService.createVoucher(scope, {
