@@ -76,6 +76,37 @@ it("does not assume a later rule applies on both dates",async()=>{
  expect(r.answer).not.toContain("Như nhau");
 });
 
+it("checks one date in isolation and renumbers only its verified evidence",async()=>{
+ const q="So sánh đăng ký tạm trú ngày 01/07/2026 và 31/12/2025";
+ model.mockResolvedValueOnce(reply({issues:[{...topics[0],focus:q}]}))
+   .mockResolvedValueOnce(reply({answers:[{id:1,text:"Nội dung kiểm thử [2]."}]}))
+   .mockResolvedValueOnce(reply(approved));
+ const r=await answerCompound(q,compoundRequest(q,today)!,lookup,vi.fn());
+ expect(r.answer).toContain("01/07/2026 · Nội dung kiểm thử [1].");
+ expect(r.answer).toContain("31/12/2025 · “");
+ expect(r.sources).toMatchObject([{citation:"[1]",day:"2026-07-01"}]);
+ expect(r.partial).toBe(true);
+});
+
+it("retains the original facts when a focus joins nonadjacent fragments",async()=>{
+ model.mockResolvedValueOnce(reply({issues:[{...topics[0],focus:"Tôi thuê nhà. Tôi có phải đăng ký tạm trú không"}]}))
+   .mockResolvedValueOnce(reply({answers:[{id:0,text:"Nội dung kiểm thử [1]."}]}))
+   .mockResolvedValueOnce(reply(approved));
+ const r=await answerCompound(query,compoundRequest(query,today)!,lookup,vi.fn());
+ expect(r.sources).toHaveLength(1);
+ expect(JSON.parse(model.mock.calls[2][0].messages[1].content as string)).toMatchObject({
+   query,issueFocus:"Tôi có phải đăng ký tạm trú không"
+ });
+});
+
+it("recovers verbatim questions if planning fails",async()=>{
+ model.mockRejectedValueOnce(new Error("timeout"));
+ const r=await answerCompound(query,compoundRequest(query,today)!,async()=>[],vi.fn());
+ expect(r.answer).toContain("cần chuẩn bị giấy tờ gì");
+ expect(r.answer).toContain("xóa thường trú");
+ expect(r.sources).toHaveLength(0);
+});
+
 it("bounds hanging lookups and reviewer time and never leaks a timed out draft",async()=>{
  vi.useFakeTimers();
  model.mockResolvedValueOnce(reply({issues:topics})).mockResolvedValueOnce(reply({answers:[{id:0,text:"Bản nháp [1]."}]}))

@@ -55,9 +55,22 @@ const phrase=(s:unknown):s is string=>typeof s==="string" && /^[\p{L}\p{M} ]{4,9
 function topicsOf(raw:unknown,query:string) {
   const issues:Issue[]=[];
   if(Array.isArray(raw)) for(const row of raw.slice(0,5)) {
-    if(!row || typeof row.focus!=="string" || !/^[\p{L}\p{M}\d ,.-]{3,110}$/u.test(row.focus) ||
-        !query.includes(row.focus) || !phrase(row.search) || issues.some(i=>i.focus===row.focus)) continue;
-    issues.push({focus:row.focus,search:row.search,alternative:phrase(row.alternative)?row.alternative:"",fact:row.fact});
+    if(!row || typeof row.focus!=="string" || !/^[\p{L}\p{M}\d ,./?-]{3,160}$/u.test(row.focus) || !phrase(row.search)) continue;
+    const focus=query.includes(row.focus)?row.focus:row.focus.split(/[.,?]/u).reverse()
+      .map((part:string)=>part.trim()).find((part:string)=>part.length>=10 && query.includes(part));
+    if(!focus || issues.some(i=>i.focus===focus)) continue;
+    issues.push({focus,search:row.search,alternative:phrase(row.alternative)?row.alternative:"",fact:row.fact});
+  }
+  if(!issues.length) {
+    // Recover short verbatim questions when the planner times out. Never use
+    // generated text as a substitute for the user's facts.
+    const parts=query.split(/[?.,;\n]| và (?=có |cần |khi |phải )/iu);
+    for(const part of parts) {
+      const focus=part.trim();
+      if(phrase(focus) && /\b(?:co|can|phai|gi|khong|may|bao nhieu|the nao|thu tuc|dieu kien)\b/.test(normalizeLegal(focus)))
+        issues.push({focus,search:focus,alternative:""});
+      if(issues.length===5) break;
+    }
   }
   return issues;
 }
@@ -79,8 +92,8 @@ export async function answerCompound<T extends Passage>(query:string,request:Req
   const plan=await ask(
     'Tách tất cả ý hỏi độc lập, tối đa 5. Trả JSON {"issues":[{"focus":"cụm từ chép nguyên văn câu hỏi","search":"thuật ngữ tra cứu","alternative":"cách tra khác","fact":null}]}. '+
     'Mỗi focus là một đoạn liền nhau từ câu hỏi, không dấu hỏi. Giữ hành động và đối tượng cụ thể. Tách thủ tục, điều kiện, ngoại lệ, hệ quả khác nhau. Với so sánh, giữ nguyên một ý cho cả hai mốc. '+
-    'Mỗi cụm tra cứu chỉ dùng chữ và khoảng trắng, tối đa 10 từ, không tên riêng. Chỉ khi thiếu dữ kiện làm đổi kết luận, fact là một trong place, land, scale, schedule, contract, duration, event, consent, age, role. Không hỏi lại điều đã nêu. Dùng thông tin bổ sung mới nhất.',
-    {query,dates:request.dates},8500);
+    'Mỗi cụm tra cứu chỉ dùng chữ và khoảng trắng, từ 3 đến 7 từ, ưu tiên tên điều luật. Không thêm hoàn cảnh riêng vào tên điều, không tên riêng. Chỉ khi thiếu dữ kiện làm đổi kết luận, fact là một trong place, land, scale, schedule, contract, duration, event, consent, age, role. Không hỏi lại điều đã nêu. Dùng thông tin bổ sung mới nhất.',
+    {query,dates:request.dates},12000);
   const issues=topicsOf(plan?.issues,query);
   if(!issues.length) return empty("Mình chưa tách được các ý để kiểm tra căn cứ. Bạn thử gửi lại câu hỏi này nhé.");
   const groups=issues.flatMap(issue=>request.dates.map(day=>({issue,day,rows:[] as T[]})));
@@ -100,23 +113,26 @@ export async function answerCompound<T extends Passage>(query:string,request:Req
         if(!row.sourceUrl || !row.text.trim() || !row.effectiveDate || row.effectiveDate>g.day ||
           (row.issueDate && row.issueDate>g.day) || !["effective","partially_effective"].includes(row.status)) continue;
         if(!g.rows.some(old=>old.sourceUrl===row.sourceUrl && old.article===row.article && old.text===row.text)) g.rows.push(row);
-        if(g.rows.length>=4) break;
+        // A list often begins with its heading and procedure. Keep the
+        // lettered points and exceptions that follow the introductory clause.
+        if(g.rows.length>=12) break;
       }
       if(g.rows.length>=2) break;
     }
   });
   let n=0;
-  const batches=issues.map((issue,id)=>({id,issue,sources:groups.filter(g=>g.issue===issue).flatMap(g=>
-    g.rows.map(row=>({...row,citation:"["+(++n)+"]",day:g.day})))}));
-  const evidence=batches.map(({id,issue,sources})=>({id,focus:issue.focus,
+  const compare=request.dates.length>1;
+  const batches=groups.map(({issue,day,rows},id)=>({id,issue,day,
+    sources:rows.map(row=>({...row,citation:"["+(++n)+"]",day}))}));
+  const evidence=batches.map(({id,issue,day,sources})=>({id,focus:issue.focus,day,
     sources:sources.map(({citation,title,symbol,article,clause,point,day,text,status})=>
       ({citation,title,symbol,article,clause,point,day,text:text.slice(0,1000),status}))}));
   report("drafting");
   const draft=n ? await ask(
     'Trả JSON {"answers":[{"id":0,"text":"... [1]."}]}. Mỗi ý độc lập dùng đúng id, chỉ trích mã nguồn cùng ý. '+
     'Áp dụng dữ kiện thực tế và giữ điều kiện, ngoại lệ, quan hệ sửa đổi. Trả lời phần có căn cứ, bỏ ý thiếu nguồn. Mỗi ý tối đa ba câu, mã ngay trước dấu chấm từng câu. '+
-    'Không lặp câu hỏi, không tự hỏi thêm. So sánh phải có nguồn ở cả hai mốc. Không suy đoán tương lai hoặc suy từ thiếu dữ liệu rằng không có thay đổi.',
-    {query,evidence,dates:request.dates,future:request.future},Math.min(11500,remaining()-12500)):undefined;
+    'Không lặp câu hỏi, không tự hỏi thêm. Chỉ ghi số liệu có trong điều khoản, không nhắc lại con số người dùng cung cấp hoặc tự tính thêm số mới. Dẫn cả lời dẫn và điểm cụ thể. Nếu so sánh, viết riêng quy tắc tại từng mốc theo id, không ghi lại ngày, hệ thống sẽ ghép ngày. Không suy đoán tương lai hoặc suy từ thiếu dữ liệu rằng không có thay đổi. Bỏ qua ý thiếu căn cứ thay vì bình luận về nguồn.',
+    {query,evidence,dates:request.dates,future:request.future},Math.min(14500,remaining()-10500)):undefined;
   report("verifying");
   const answers=Array.isArray(draft?.answers)?draft.answers:[];
   const accepted=new Map<number,{text:string;used:typeof batches[number]["sources"]}>();
@@ -126,13 +142,13 @@ export async function answerCompound<T extends Passage>(query:string,request:Req
     const text=items[0].text;
     if(typeof text!=="string" || text.length>1350 || /[?<>]|https?:/i.test(text)) return;
     const refs:string[]=text.match(/\[\d+\]/g)??[];
-    if(!refs.length || refs.some((ref:string)=>!sources.some(s=>s.citation===ref)) ||
-      !request.dates.every(day=>sources.some(s=>s.day===day && refs.includes(s.citation)))) return;
+    if(!refs.length || refs.some((ref:string)=>!sources.some(s=>s.citation===ref))) return;
     const ms=Math.min(14000,remaining());
     const verdict=await within(ms,()=>reviewLegalAnswer(text,sources,{
-      query:issue.focus,context:query,topics:[issue.focus],tasks:[
-        "Chỉ đánh giá ý này, đối chiếu toàn bộ tình huống trong context. Bác bỏ suy đoán, thiếu điều kiện, ngoại lệ hoặc sai phạm vi áp dụng.",
+      query,issueFocus:issue.focus,topics:[issue.focus],tasks:[
+        "Chỉ đánh giá ý này, đối chiếu toàn bộ tình huống trong query. Bác bỏ suy đoán, thiếu điều kiện, ngoại lệ hoặc sai phạm vi áp dụng.",
         "Mốc áp dụng của từng nguồn "+sources.map(s=>s.citation+" "+s.day).join(", "),
+        ...(compare?["Chỉ đánh giá quy tắc tại ngày của nguồn. Mốc thời gian được hiển thị bên ngoài câu trả lời. Bác bỏ mọi suy luận về mốc khác."]:[]),
         ...(request.future?["Chỉ nêu quy định tại ngày tra cứu, không kết luận thời điểm tương lai."]:[]),
       ]},false,ms));
     if(verdict?.used.length) accepted.set(id,{text,used:verdict.used});
@@ -141,13 +157,19 @@ export async function answerCompound<T extends Passage>(query:string,request:Req
   const sources:typeof batches[number]["sources"]=[];
   const pending:string[]=[];
   let question:string|undefined;
-  for(const {id,issue} of batches) {
+  for(const {id,issue,day} of batches) {
+    const stamp=compare ? day.split("-").reverse().join("/")+" · " : "";
     const hit=accepted.get(id);
     if(hit) {
-      blocks.push("• "+hit.text.trim());
-      sources.push(...hit.used);
+      const labels=new Map<string,string>();
+      for(const row of hit.used) {
+        const citation="["+(sources.length+1)+"]";
+        labels.set(row.citation,citation);
+        sources.push({...row,citation});
+      }
+      blocks.push("• "+stamp+hit.text.trim().replace(/\[\d+\]/g,ref=>labels.get(ref)??ref));
     } else {
-      pending.push("“"+issue.focus+"”");
+      pending.push(stamp+"“"+issue.focus+"”");
       question??=factQuestion(issue.fact,query);
     }
   }
