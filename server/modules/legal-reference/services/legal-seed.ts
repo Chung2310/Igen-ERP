@@ -1,5 +1,6 @@
 import { snapshotReviews, reviewById, type SnapshotReview } from "./legal-snapshot-reviews";
 import { publishedEntries, publishedMatches } from "./legal-approved";
+import { matchesField, seedDomains } from "./legal-domains";
 import { verifiedAuthority } from "./legal-authority";
 import { eligible, naturalRelevance } from "./legal-natural";
 import { readFile } from "node:fs/promises";
@@ -266,6 +267,9 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
   const day = date.toISOString().slice(0, 10);
   const literal = (value: string) => new RegExp(value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   if (target.ids && !target.ids.length) return [];
+  // Resolve inferred labels (including body-only hints) before limiting hits.
+  // Never replace the document's original field with a guessed label.
+  const fieldIds=filters.field ? await catalogFieldIds(filters.field) : undefined;
   // Keep the bounded query selective while admitting QH candidates with stale metadata.
   // Recheck both filters against corrected metadata before scoring.
   const authority = filters.authority ? literal(filters.authority) : undefined;
@@ -284,7 +288,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     ],
     ...(target.articles && { article: { $in: target.articles } }),
     effectiveDate: { $lte: day }, $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
-    ...(filters.field && { field: literal(filters.field) }),
+    ...(fieldIds && { id: { $in: [...fieldIds] } }),
   }, { promoteBuffers: true, maxTimeMS: 4000 });
   const lexical = cursor.limit(target.ids && !target.terms ? 3000 : 300).toArray();
   const expand = async () => {
@@ -306,7 +310,7 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     const added = await parts().find({
       _id: { $in: extra }, status: "effective", effectiveDate: { $lte: day },
       $or: [{ expiryDate: null }, { expiryDate: { $gte: day } }],
-      ...(filters.field && { field: literal(filters.field) }),
+      ...(fieldIds && { id: { $in: [...fieldIds] } }),
     }, { promoteBuffers: true, maxTimeMS: 1500 }).toArray().catch(() => []);
     rows.push(...added.filter(row => row._id.startsWith(row.id + ":")));
   }
@@ -315,14 +319,14 @@ export async function seedMatches(query: string, date: Date, filters: { jurisdic
     for (const part of supplement) {
       if (part.effectiveDate > day || !part.article || (target.articles && !target.articles.includes(part.article))) continue;
       if (filters.jurisdiction && filters.jurisdiction !== part.jurisdiction) continue;
-      if (filters.field && !literal(filters.field).test(part.field)) continue;
+      if (fieldIds && !fieldIds.has(part.id)) continue;
       if (filters.authority && !literal(filters.authority).test(part.issuingAuthority)) continue;
       rows.push(part);
     }
   }
   if (!target.ids || target.ids.some(id => /^(legacy|partial):/.test(id))) {
     const catalog = await sharedCatalog();
-    const allowed = target.ids ? target.ids.filter(id => catalog.approved.has(id)) : [...catalog.approved];
+    const allowed = (target.ids ?? [...catalog.approved]).filter(id => catalog.approved.has(id) && (!fieldIds || fieldIds.has(id)));
     rows.push(...await publishedMatches(query,day,filters,target,allowed));
   }
   if (!rows.length) return [];
@@ -355,7 +359,16 @@ async function loadMetadata() {
   const bytes = await readFile("server/assets/legal/catalog-20260723.json.gz");
   const catalog: { digest: string; entries: Entry[] } = JSON.parse((await promisify(gunzip)(bytes)).toString());
   if (catalog.digest !== digest || catalog.entries.length !== 53204) throw Error("Invalid legal catalog");
+  const hints = await readFile("server/assets/legal/domains-20260723.json.gz")
+    .then(bytes=>promisify(gunzip)(bytes))
+    .then(bytes=>{
+      const data: { digest:string; hints:Record<string,string[]> }=JSON.parse(bytes.toString());
+      if(data.digest!==digest || !data.hints) throw Error("Invalid domain snapshot");
+      return data.hints;
+    })
+    .catch(()=>{console.warn("[Legal] Domain hints unavailable. Using document titles.");return undefined;});
   for (const row of catalog.entries) {
+    if(hints) seedDomains(row,hints[row.id] ?? []);
     const verified = verifiedAuthority(row.symbol, row.title);
     if (verified) Object.assign(row, verified);
   }
@@ -410,6 +423,18 @@ async function buildCatalog() {
 }
 
 let cache: ReturnType<typeof buildCatalog> | undefined;
+const fieldCache=new WeakMap<Entry[],Map<string,Set<string>>>();
+export async function catalogFieldIds(field:string) {
+  const {rows}=await sharedCatalog();
+  const fields=fieldCache.get(rows) ?? new Map<string,Set<string>>();
+  const cached=fields.get(field);
+  if(cached) return cached;
+  const ids=new Set(rows.filter(row=>matchesField(row,field)).map(row=>row.id));
+  if(fields.size>=12) fields.clear();
+  fields.set(field,ids);
+  fieldCache.set(rows,fields);
+  return ids;
+}
 export function invalidateCatalog() { cache = undefined; }
 export function sharedCatalog() {
   if (!cache) {

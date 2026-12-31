@@ -78,6 +78,11 @@ it("indexes published shared versions, follows changes and respects pending stat
   expect(await directoryChanges(targetId)).toMatchObject([{id:"200",action:"amends"}]);
   expect(await directoryChanges(targetId,"")).toEqual([]);
   expect(await directoryChanges(targetId, "Điều 1")).toMatchObject([{ id: "200", action: "amends", targetClause: "2" }]);
+  // A directory built before canonicalization may still use a partial key.
+  const directory=mongoose.connection.db!.collection<{_id:string;changes:{targetId:string}[]}>("legal_article_directory");
+  await directory.updateOne({_id:"200"},{$set:{"changes.0.targetId":"partial:"+targetId}});
+  expect(await directoryChanges(targetId, "Điều 1")).toMatchObject([{id:"200",action:"amends"}]);
+  expect(await directoryChanges("partial:"+targetId, "Điều 1")).toEqual([]);
   await mongoose.connection
     .db!.collection<{ _id: string; pending: boolean }>("legal_daily_queue")
     .insertOne({ _id: "200", pending: true });
@@ -85,6 +90,15 @@ it("indexes published shared versions, follows changes and respects pending stat
   expect(await directoryChanges(targetId)).toEqual([]);
   await pauseDirectory();
   expect((await directoryStatus())?.status).toBe("completed");
+});
+it("treats reviewed scopes of one law as aliases without merging different laws",()=>{
+  const law={id:"139264",symbol:"45/2019/QH14",title:"Bộ luật Lao động"};
+  const alias={...law,id:"partial:139264",title:"Bộ luật Lao động số 45/2019/QH14"};
+  const parts=[{article:"Điều 3",text:"Sửa đổi khoản 2 Điều 10 của Bộ luật Lao động"}];
+  for(const records of [[law,alias],[alias,law],[alias]]) {
+    expect(changeCandidates(parts,records)).toMatchObject([{targetId:"139264",targetArticle:"Điều 10"}]);
+  }
+  expect(changeCandidates(parts,[law,alias,{...law,id:"999",symbol:"999/2012/QH13"}])).toEqual([]);
 });
 it("preserves Vietnamese point labels and stops inheriting unknown subjects", () => {
   const doc = { id: "100", title: "Luật Thử nghiệm", symbol: "100/2023/QH15" };

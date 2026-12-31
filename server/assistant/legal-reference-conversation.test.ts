@@ -293,3 +293,77 @@ it("renders verified provisions next to their points even when the items share o
 it("does not route ordinary troubleshooting as a legal dispute",()=>{
   expect(legalQuestionValues("Tôi bị lỗi máy in, nên xử lý thế nào?")).toBeNull();
 });
+
+const familyCase="Gia đình tôi có giấy tờ đất nhưng lâu năm không sử dụng. Cô tôi tự ý chiếm dụng và xây dựng trên đất. Sau khi cô mất, ông bà tôi chuyển vào ở. Địa chính khuyên đợi ông bà mất rồi khởi kiện, nhưng tôi lo thời gian chiếm dụng quá lâu sẽ ảnh hưởng đến quyền sử dụng đất của gia đình. Một số luật sư cho rằng nếu không đòi lại đất trong thời gian dài thì có thể mất quyền sử dụng đất. Điều này có đúng không? Gia đình tôi có thể đòi lại đất và nên xử lý thế nào?";
+const askForPaper="Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này. Bạn cho mình biết thêm về loại giấy tờ đất?";
+const legalTurn=(text:string)=>processTurn(req,{conversationId:"conversation",requestId:randomUUID(),mode:"qa",legalMode:true,text});
+
+it("dispatches the entire case over 500 characters and applies the corrected spelling to the same case",async()=>{
+  fetcher.mockResolvedValueOnce(new Response(JSON.stringify({answer:askForPaper,customerAnswer:askForPaper,sources:[]}),{headers:{"Content-Type":"application/json"}}));
+  await legalTurn(familyCase);
+  await legalTurn("giấy tờ là sổ đổ");
+  await legalTurn("giấy tờ là sổ đỏ");
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  const queries=fetcher.mock.calls.map(call=>JSON.parse(String(call[1].body)).query);
+  expect(queries[1].length).toBeGreaterThan(500);
+  expect(queries[1]).toContain(familyCase);
+  expect(queries[2]).toContain(familyCase);
+  expect(queries[2]).toContain("giấy tờ là sổ đỏ");
+  expect(queries[2]).not.toContain("sổ đổ");
+});
+
+it("recovers the case after a prior length error without leaking it into a topic change",()=>{
+  const messages=[{role:"user",content:familyCase},{role:"assistant",content:askForPaper},
+    {role:"user",content:"giấy tờ là sổ đổ"},{role:"assistant",content:"Mình cần bạn kiểm tra lại một chút:\nNội dung cần tra cứu: tối đa 500 ký tự."}];
+  const next=(q:string)=>legalQuestionValues(q,messages,undefined,false,true)?.query;
+  expect(next("giấy tờ là sổ đỏ")).toBe("Câu hỏi trước: "+familyCase+"\nCâu hỏi tiếp: giấy tờ là sổ đỏ");
+  expect(next("luật lao động mới nhất 2026")).toBe("luật lao động mới nhất 2026");
+});
+
+it("retains the original case and distinct supplemental facts across several clarifications",()=>{
+  const messages=[{role:"user",content:familyCase},{role:"assistant",content:askForPaper},
+    {role:"user",content:"giấy chứng nhận"},{role:"assistant",content:"Giấy này được cấp năm nào?"}];
+  const result=legalQuestionValues("năm 1998",messages,"/van-ban-phap-luat",false,true);
+  expect(result?.query).toBe("Câu hỏi trước: "+familyCase+"\nCâu hỏi tiếp: giấy chứng nhận\nnăm 1998");
+});
+
+it("preserves the legal API limit of 3000 characters without silently truncating",async()=>{
+  await legalTurn("a".repeat(3000));
+  expect(JSON.parse(String(fetcher.mock.calls[0][1].body)).query).toHaveLength(3000);
+  const response=await legalTurn("b".repeat(3001));
+  expect(response.reply).toContain("3000 ký tự");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("uses the specific article title for a link when no legal number is verified",()=>{
+  const result=legalAnswerReply({answer:"Một ý đã xác minh [1]",pointSources:[{citation:"[1]"}],
+    sources:[{citation:"[1]",title:"Thời hạn cấp giấy phép",sourceUrl:"https://baochinhphu.vn/vi-du-123.htm"}]});
+  expect(result.reply).toContain("Nguồn tham khảo — [Thời hạn cấp giấy phép]");
+  expect(result.reply).not.toContain("Bài viết trên Cổng Chính phủ");
+});
+
+it("keeps the root issue through repeated clarification templates, including an approximate time",async()=>{
+  for(const answer of [
+    "Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này. Bạn có giấy tờ hoặc thông báo nào ghi nhận sự việc và thời điểm xảy ra không?",
+    "Mình chưa xác minh được đủ căn cứ để kết luận cho trường hợp này. Bạn cho mình biết thêm về thời điểm bắt đầu chiếm dụng?",
+  ]) fetcher.mockResolvedValueOnce(new Response(JSON.stringify({answer,customerAnswer:answer,sources:[]}),{headers:{"Content-Type":"application/json"}}));
+  await legalTurn(familyCase);
+  await legalTurn("có giấy tờ sổ đỏ");
+  await legalTurn("khoảng 20 năm trước");
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  const final=JSON.parse(String(fetcher.mock.calls[2][1].body));
+  expect(final.query).toBe("Câu hỏi trước: "+familyCase+"\nCâu hỏi tiếp: có giấy tờ sổ đỏ\nkhoảng 20 năm trước");
+  expect(final.asOf).toBeUndefined();
+});
+
+it("keeps short AI-identified incidents and stops at unrelated topics",()=>{
+  const history=[
+    {role:"user",content:"Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?"},
+    {role:"assistant",content:askForPaper},
+    {role:"user",content:"Có phiếu giao hàng"},
+    {role:"assistant",content:askForPaper},
+  ];
+  const next=(text:string)=>legalQuestionValues(text,history,"/van-ban-phap-luat",false,true)?.query;
+  expect(next("hôm qua")).toBe("Câu hỏi trước: "+history[0].content+"\nCâu hỏi tiếp: Có phiếu giao hàng\nhôm qua");
+  expect(next("Luật xây dựng mới nhất 2026")).toBe("Luật xây dựng mới nhất 2026");
+});

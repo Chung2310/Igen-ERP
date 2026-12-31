@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { research, researchRequest } from "./legal-overview";
+import { inferCaseRequest, research, researchRequest } from "./legal-overview";
 import { openrouterChat } from "../../../service/openrouter.service";
 import { stageReporter } from "./legal-progress";
 
@@ -17,6 +17,50 @@ const topics = [
 ];
 
 beforeEach(()=>vi.clearAllMocks());
+
+it("checks both residence issues independently and only closes the supported gap",async()=>{
+  const issues=["đăng ký tạm trú","đăng ký thường trú"].map(search=>({label:search,search,alternative:search}));
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:issues})})
+    .mockResolvedValueOnce({text:'{"keep":[1],"missing":[0],"roles":{"1":"điều kiện"}}'});
+  const online=vi.fn(async (phrase:string)=>{
+    const row={...sample,title:"Luật Cư trú",text:phrase,issueDate:"2020-01-01",effectiveDate:"2021-01-01"};
+    return [{...row,effectiveDate:"2027-01-01"},row,row];
+  });
+  const result=await research("quy định mới về tạm trú và thường trú",{...request,dates:["2026-10-08"]},async()=>[],vi.fn(),undefined,online);
+  expect(online.mock.calls.map(([phrase])=>phrase)).toEqual(issues.map(t=>t.search));
+  expect(result.missing).toEqual([[issues[0].label,"2026-10-08"]]);
+  expect(result.evidence.map(r=>r.text)).toEqual([issues[1].search]);
+  expect(result.brief()).toEqual([{topic:issues[1].label,date:"2026-10-08",coverage:"có căn cứ",references:[{citation:"[1]",role:"điều kiện"}]}]);
+});
+
+it("bounds additional searches and does not reuse a later rule for an earlier year",async()=>{
+  model.mockResolvedValueOnce({text:JSON.stringify({topics})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  const online=vi.fn(async (phrase:string,_day:string)=>{
+    if(phrase===topics[1].search) throw new Error("timeout");
+    return [{...sample,issueDate:"2026-01-01",effectiveDate:"2026-02-01"}];
+  });
+  const result=await research(query,request,async()=>[],vi.fn(),undefined,online);
+  expect(online.mock.calls).toEqual([
+    [topics[0].search,request.dates[0]],[topics[0].search,request.dates[1]],[topics[1].search,request.dates[0]],
+  ]);
+  expect(result.evidence[0].researchDates).toEqual([request.dates[0]]);
+  expect(result.missing).toHaveLength(3);
+  expect(result.missing).toContainEqual([topics[0].label,request.dates[1]]);
+});
+
+it("assesses deeper local matches without another lookup when the first five miss",async()=>{
+  const search="điều kiện miễn gọi nhập ngũ";
+  model.mockResolvedValueOnce({text:JSON.stringify({topics:[{label:"Miễn gọi nhập ngũ",search,alternative:search}]})})
+    .mockResolvedValueOnce({text:'{"keep":[],"missing":[0]}'})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  const rows=Array.from({length:6},(_,i)=>({...sample,title:"Luật Nghĩa vụ quân sự",text:"Đoạn "+i}));
+  const local=vi.fn(async()=>[rows[0],...rows]);
+  const result=await research(search,{...request,dates:["2026-10-08"]},local,vi.fn());
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(result.evidence.map(r=>r.text)).toEqual(["Đoạn 5"]);
+  expect(result.missing).toEqual([]);
+});
 describe("legal overview",()=>{
   it("routes latest, year-specific and comparative requests without hijacking references",()=>{
     expect(researchRequest(query,asOf)).toEqual({dates:["2026-10-08"],mode:"asOf",intents:["tổng hợp","cập nhật"]});
@@ -211,4 +255,39 @@ it("separates a multi-year employment dispute from explicit comparison and citat
 
 it.each(["Tôi bị giữ tiền cọc, đòi lại thế nào?", "Bên bán không giao hàng, tôi kiện được không?", "Công ty tự ý trừ lương tôi có đúng luật không?"])("plans the issues before retrieving for a short factual question %s",question=>{
   expect(researchRequest(question,asOf)).toMatchObject({intents:["tình huống phức tạp"]});
+});
+
+it.each([
+  ["Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?", "Bưu kiện vỡ", "trách nhiệm vận chuyển hàng hóa"],
+  ["Ảnh cưới xuất hiện trên biển quảng cáo mà chưa xin phép.", "Ảnh cưới xuất hiện trên biển quảng cáo", "quyền cá nhân đối với hình ảnh"],
+  ["Chuyến bay dời sang hôm sau, vé đặt phòng mất trắng.", "Chuyến bay dời sang hôm sau", "nghĩa vụ khi chậm chuyến bay"],
+])("infers a case before retrieval and reuses that plan for %s",async(question,event,search)=>{
+  expect(researchRequest(question,asOf)).toBeUndefined();
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:[event],topics:[{label:"Trách nhiệm các bên",search,alternative:"nghĩa vụ của các bên"}]})})
+    .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+  const plan=await inferCaseRequest(question,asOf,()=>{});
+  expect(plan).toBeDefined();
+  const find=vi.fn(async()=>[sample]);
+  const data=await research(question,plan!,find,()=>{});
+  expect(model.mock.invocationCallOrder[0]).toBeLessThan(find.mock.invocationCallOrder[0]);
+  expect(find).toHaveBeenCalledWith(search,"2026-10-08","asOf");
+  expect(model).toHaveBeenCalledTimes(2);
+  expect(data.caseFacts?.events).toEqual([event]);
+});
+it("respects pinned lookups and falls back to direct retrieval on invented events",async()=>{
+  expect(await inferCaseRequest("Điều 12 Luật Cư trú",asOf,()=>{})).toBeUndefined();
+  expect(model).not.toHaveBeenCalled();
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:["đã nghỉ việc"],topics})});
+  expect(await inferCaseRequest("Phép năm tính ra sao?",asOf,()=>{})).toBeUndefined();
+});
+
+it("preserves a valid case query if the second option exceeds the limit",async()=>{
+  const question="Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?";
+  const search="bồi thường bưu gửi bị hỏng";
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:["Bưu kiện vỡ"],topics:[{label:"Bồi thường tổn thất",search,alternative:"từ ".repeat(40)}]})});
+  const plan=await inferCaseRequest(question,asOf,()=>{});
+  expect(plan).toBeDefined();
+  const find=vi.fn(async()=>[]);
+  await research(question,plan!,find,()=>{});
+  expect(find).toHaveBeenCalledExactlyOnceWith(search,"2026-10-08","asOf");
 });

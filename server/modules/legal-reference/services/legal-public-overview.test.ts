@@ -85,3 +85,13 @@ it("only includes exact legal references verified in the cited publication",()=>
   expect(verifiedBasis(page,{document:"123/2025/NĐ-CP",provision:"Điều 12"})).toBe(document);
   expect(verifiedBasis({title:"Tin tức",text:"Không có số hiệu."},{document})).toBeUndefined();
 });
+
+it("keeps dotted resolution numbers intact and never borrows another act's provision",()=>{
+  const page={title:"Thời hạn giải quyết thủ tục",lead:"Theo Nghị quyết số 66.18/2026/NQ-CP của Chính phủ",
+    text:"Theo Nghị quyết số 66.18/2026/NQ-CP, thủ tục tại điểm e khoản 1 Điều 102 Luật Xây dựng số 50/2014/QH13."};
+  const document="66.18/2026/NQ-CP";
+  expect(verifiedBasis(page,{document})).toBe(document);
+  expect(verifiedBasis(page,undefined)).toBe(document);
+  expect(verifiedBasis(page,{document,provision:"Điều 102"})).toBe(document);
+  expect(verifiedBasis({...page,lead:""},{document:"18/2026/NQ-CP"})).toBeUndefined();
+});
