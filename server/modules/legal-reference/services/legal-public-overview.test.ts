@@ -1,3 +1,4 @@
+import { customerText } from "./legal-consultation";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { articleBody, publicLawOverview, relevantPassages } from "./legal-public-overview";
 import { openrouterChat } from "../../../service/openrouter.service";
@@ -28,6 +29,7 @@ it("requires the actual article and independent approval of each item",async()=>
     .mockResolvedValueOnce({text:'{"keep":[0]}'});
   const result=await ask();
   expect(result?.customerAnswer).toContain(text+" [1]");
+  expect(result?.customerAnswer).not.toContain("•");
   expect(result?.sources[0].sourceUrl).toBe(url);
   expect(read).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledWith(url,expect.objectContaining({redirect:"error"}));
@@ -61,4 +63,16 @@ it("isolates actual article paragraphs from embedded recommendations and footers
   expect(body).toContain("Đầu");
   expect(body).toContain("Cuối");
   expect(body).not.toMatch(/Bài khác|Chân trang/);
+});
+
+it("renders one bullet per verified point and keeps the update notice separate",async()=>{
+  const points=[text,"Người nộp hồ sơ có thể kiểm tra giấy tờ của mình.","Bạn có thể đối chiếu thời gian xử lý trong giấy hẹn."];
+  ai.mockResolvedValueOnce({text:JSON.stringify({items:points.map((point,index)=>({
+    page:0,quote,text:["","- ","3. "][index]+point,
+  }))})}).mockResolvedValueOnce({text:'{"keep":[0,1,2],"changes":[]}'});
+  const result=await ask();
+  const paragraphs=customerText(result!.customerAnswer).split("\n\n");
+  expect(paragraphs.slice(0,3)).toEqual(points.map(point=>"• "+point));
+  expect(paragraphs[3]).toMatch(/^Mình chưa xác minh/);
+  expect(result!.answer.match(/\[1\]/g)).toHaveLength(3);
 });

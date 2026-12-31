@@ -150,7 +150,11 @@ export async function publicLawOverview(topic:string,day:string,focus?:string) {
     const cited=[...new Set(kept.map(i=>i.page))];
     const sources=cited.map((id,index)=>({title:pages[id].title,sourceUrl:pages[id].sourceUrl,citation:"["+(index+1)+"]"}));
     const changeVerified=kept.some(changed);
-    const answer=kept.map(i=>i.text+" "+sources[cited.indexOf(i.page)].citation).join("\n\n");
+    const answer=kept.map(item=>{
+      const citation=sources[cited.indexOf(item.page)].citation;
+      const point=kept.length>1 ? "• "+item.text.replace(/^(?:[-*•]|\d+[.)])\s+/u,"") : item.text;
+      return point+" "+citation;
+    }).join("\n\n");
     const customerAnswer=changeVerified || focus ? answer : answer+"\n\nMình chưa xác minh được nội dung nào trong số này là thay đổi mới trong năm "+day.slice(0,4)+".";
     return {answer,customerAnswer,sources,changeVerified,points:kept.length};
   } catch(error) {
