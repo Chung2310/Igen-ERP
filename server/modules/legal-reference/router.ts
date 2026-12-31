@@ -13,6 +13,7 @@ import { supplementIntentEvidence } from "./services/legal-intent";
 import { balanceSubjects, pairedEvidence, pairedTarget } from "./services/legal-paired";
 import type { LegalTarget } from "./services/legal-seed";
 import { rankNatural } from "./services/legal-ranking";
+import { answerCompound, compoundRequest } from "./services/legal-compound";
 import { relations, snapshotId } from "./services/legal-relations";
 import { matchesField } from "./services/legal-domains";
 import { directoryChanges, directoryTarget } from "./services/legal-directory";
@@ -680,6 +681,12 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (!query) return response.status(400).json({ status: "error", message: "Nhập nội dung cần tra cứu." });
     if (Number.isNaN(asOf.getTime())) return response.status(400).json({ status: "error", message: "Ngày tra cứu không hợp lệ." });
     const report = stageReporter(request as AuthenticatedRequest);
+    const compound=!selection && compoundRequest(query,asOf);
+    if(compound) {
+      const result=await answerCompound(query,compound,(phrase,day)=>researchLookup(phrase,day,"asOf",filters),report);
+      if(result.partial) response.locals.legalOutcome="unverified";
+      return response.json({query,asOf:asOf.toISOString(),...result});
+    }
     const clarification = clarificationFor(query);
     if (clarification) return response.json({query, asOf:asOf.toISOString(), sources:[], answer:clarification});
     const narrative = normalizeLegal(query);

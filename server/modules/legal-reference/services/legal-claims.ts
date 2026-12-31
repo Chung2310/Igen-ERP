@@ -398,7 +398,7 @@ function failure(issues: string[]) {
   return { used: [] as never[], retryHint: issues.slice(0, 6).join(" ") };
 }
 
-export async function reviewLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis, retry = false): Promise<{ used: T[]; retryHint: string; searches?: ReviewSearch[]; changeVerified?: boolean }> {
+export async function reviewLegalAnswer<T extends Evidence>(answer: string, sources: T[], analysis?: LegalAnalysis, retry = false, budgetMs?:number): Promise<{ used: T[]; retryHint: string; searches?: ReviewSearch[]; changeVerified?: boolean }> {
   const segments = segmentAnswer(answer);
   if (!segments.length || ((analysis || process.env.LEGAL_CLAIM_REVIEW === "true") && segments.length > 32)) return failure([invalidReview]);
   const issues: string[] = [];
@@ -449,7 +449,7 @@ export async function reviewLegalAnswer<T extends Evidence>(answer: string, sour
     // The transport shares one deadline across attempts, including backoff.
     maxRetries: overview || (analysis && !retry) ? 2 : 1,
     allowFallback: false,
-    timeoutMs: analysis ? 30000 : 12000,
+    timeoutMs: Math.min(analysis ? 30000 : 12000,budgetMs ?? 30000),
     messages: [
       {
         role: "system",
