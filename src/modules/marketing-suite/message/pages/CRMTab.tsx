@@ -1,6 +1,6 @@
 import "../../shared/marketing-workspace.css";
 import "../crm-workspace.css";
-import { TikTokComments } from "../components/crm/TikTokComments";
+import { SocialComments } from "../components/crm/SocialComments";
 import React, { useState, useEffect, useLayoutEffect, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { Zap, MessageSquare, Users } from "lucide-react";
@@ -75,7 +75,8 @@ const AiCommentReplyManager = lazy(() =>
 const CRM_SUB_TAB_ROUTES = [
   { slug: "lead", value: "LEAD" as CRMSubTabType },
   { slug: "omni-chat", value: "OMNI-INBOX CHAT" as CRMSubTabType },
-  { slug: "tiktok-comments", value: "TIKTOK COMMENTS" as CRMSubTabType },
+  { slug: "comments", value: "COMMENTS" as CRMSubTabType },
+  { slug: "tiktok-comments", value: "COMMENTS" as CRMSubTabType },
   { slug: "comment-reply", value: "AI COMMENT AUTO-REPLY" as CRMSubTabType },
   { slug: "zalo-zbs", value: "ZALO ZBS" as CRMSubTabType },
 ] as const;
@@ -205,7 +206,8 @@ function CompanyCRM() {
   const isZaloConnected = zaloAccounts.length > 0;
   const isTiktokConnected = tiktokAccounts.length > 0;
   const hasSelectableChannels = isFbConnected || isZaloConnected || isTiktokConnected;
-  const tiktokCommentAccounts = tiktokAccounts.filter(account => account._id !== "personal");
+  const facebookCommentPages = facebookPages.filter(page => !page.isMock);
+  const tiktokCommentAccounts = tiktokAccounts.filter(account => account._id !== "personal" && !account.isMock);
   const canUseZbs = advancedMarketing && isZaloConnected;
   const canUseAiCare = canUseAccountBot && companySocialIntegrations.some(account =>
     (account.platform === "Facebook" || account.platform === "Zalo") &&
@@ -214,7 +216,7 @@ function CompanyCRM() {
   const tabs = ([
     { key: "LEAD", label: "Quản lý Lead", icon: Users, visible: canUseLeads },
     { key: "OMNI-INBOX CHAT", label: canUseAccountBot ? "Chatbot" : "Hộp thư", icon: MessageSquare, visible: hasSelectableChannels },
-    { key: "TIKTOK COMMENTS", label: "Bình luận TikTok", icon: MessageSquare, visible: tiktokCommentAccounts.length > 0 },
+    { key: "COMMENTS", label: "Bình luận", icon: MessageSquare, visible: facebookCommentPages.length > 0 || tiktokCommentAccounts.length > 0 },
     { key: "ZALO ZBS", label: "Zalo ZBS", icon: MessageSquare, visible: canUseZbs },
     { key: "AI COMMENT AUTO-REPLY", label: "Chatbot & bình luận AI", icon: Zap, visible: canUseAiCare },
   ] as const).filter(tab => tab.visible);
@@ -1693,7 +1695,7 @@ function CompanyCRM() {
 
   const selectedChannelLabel = activeChannel === "all" ? "Tất cả kênh" : activeChannel === "facebook"
     ? `FB: ${activeFbPageName}` : activeChannel === "zalo" ? `Zalo: ${activeZaloAccountName}` : `TikTok: ${activeTiktokAccountName}`;
-  const accountSelector = subTab !== "TIKTOK COMMENTS" && hasSelectableChannels && <div className="flex items-center gap-1.5" id="inbox_channel_filters">
+  const accountSelector = subTab !== "COMMENTS" && hasSelectableChannels && <div className="flex items-center gap-1.5" id="inbox_channel_filters">
             {/* Unified Account Selector Button */}
             <div className="relative">
               <button
@@ -1875,8 +1877,9 @@ function CompanyCRM() {
             )}
           </div>
         )}
-        {subTab === "TIKTOK COMMENTS" && <TikTokComments key={userProfile?.companyCode}
-          accounts={tiktokCommentAccounts}
+        {subTab === "COMMENTS" && <SocialComments key={userProfile?.companyCode}
+          facebook={facebookCommentPages}
+          tiktok={tiktokCommentAccounts}
           canManage={hasPermission("omni-inbox:manage")} />}
         <Suspense fallback={<TabLoader label="Đang tải dữ liệu CRM..." />}>
           <Suspense fallback={<p role="status" className="p-3 text-sm text-on-surface-variant">Đang mở popup gửi Zalo…</p>}>
