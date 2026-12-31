@@ -1,4 +1,5 @@
 import { customerText, sourceFollowUp, wantsReferences } from "../modules/legal-reference/services/legal-consultation";
+import { compoundFollowUp } from "../modules/legal-reference/services/legal-compound-context";
 import { complexSituation, isLegalSituation, isSituationQuestion } from "../modules/legal-reference/services/legal-narrative";
 
 import type { AssistantReply, AssistantValue } from "../../src/shared/assistant-workflow";
@@ -78,6 +79,10 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   // conversation and an entire factual phrase, not just a pronoun or number.
   const factReply = /^(?:(?:em|minh|toi|nha em|nha toi) )?(?:(?:o|thue|lam|lam viec|dong|tham gia|duoc|da o|da lam|o duoc|o tam|dinh o|moi o|moi lam) )?(?:(?:tam|khoang|hon|gan|duoc) )?\d+(?:[.,]\d+)? (?:ngay|hom|tuan|thang|nam|tieng|gio|tuoi)(?: (?:roi|thoi|a|moi ngay|mot ngay|nay)){0,2}[.!]?$/;
   const clarification = messages.at(-1);
+  if(explicitLegalMode && lastLink==="/van-ban-phap-luat") {
+    const continued=compoundFollowUp(question,messages);
+    if(continued) return {query:continued};
+  }
   const choice = text.replace(/[.!?]+$/, "").trim().replace(/^(?:toi|minh|em) (?:chon|muon hoi ve|muon biet ve) /,"");
   const offered = clarification?.content.trim().match(/Bạn muốn tìm hiểu kỹ hơn về ([^?\n]+)\?$/u)?.[1];
   const choseTopic = lastLink === "/van-ban-phap-luat" && clarification?.role === "assistant" &&
@@ -138,7 +143,9 @@ export function legalQuestionValues(question: string, messages: Array<{ role: st
   const date = (dateCorrection ? "tai " + text : text).match(applicationDate) || context.slice().reverse().map(value => normalize(value).match(applicationDate)).find(Boolean) || (topicIndex >= 0
     ? priorUserMessages.slice(0, topicIndex + 1).map(message => normalize(message.content).match(applicationDate)).find(Boolean)
     : null);
-  if (date) values.asOf = date[1] ? `${date[1]}-${date[2]}-${date[3]}` : `${date[6]}-${date[5].padStart(2, "0")}-${date[4].padStart(2, "0")}`;
+  const comparison=/\b(?:so sanh|doi chieu|thay doi|khac nhau)\b/.test(normalize(query)) &&
+    (query.match(/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{2}-\d{2})\b/g)?.length ?? 0)>=2;
+  if (date && !comparison) values.asOf = `${date[1] ?? date[6]}-${date[2] ?? date[5].padStart(2, "0")}-${date[3] ?? date[4].padStart(2, "0")}`;
   return values;
 }
 
