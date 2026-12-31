@@ -236,3 +236,14 @@ it("respects pinned lookups and falls back to direct retrieval on invented event
   model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:["đã nghỉ việc"],topics})});
   expect(await inferCaseRequest("Phép năm tính ra sao?",asOf,()=>{})).toBeUndefined();
 });
+
+it("preserves a valid case query if the second option exceeds the limit",async()=>{
+  const question="Bưu kiện vỡ lúc tới nơi. Ai gánh khoản này?";
+  const search="bồi thường bưu gửi bị hỏng";
+  model.mockResolvedValueOnce({text:JSON.stringify({case:true,events:["Bưu kiện vỡ"],topics:[{label:"Bồi thường tổn thất",search,alternative:"từ ".repeat(40)}]})});
+  const plan=await inferCaseRequest(question,asOf,()=>{});
+  expect(plan).toBeDefined();
+  const find=vi.fn(async()=>[]);
+  await research(question,plan!,find,()=>{});
+  expect(find).toHaveBeenCalledExactlyOnceWith(search,"2026-10-08","asOf");
+});

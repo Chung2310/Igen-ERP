@@ -86,6 +86,17 @@ async function ask(instruction: string, data: unknown, stage: "planning" | "asse
   }
 }
 
+function usableTopic(item:Partial<Topic> | null, situation:boolean):Topic | undefined {
+  if(!clean(item?.label)) return;
+  const search=clean(item.search) ? item.search : undefined;
+  const alternative=clean(item.alternative) ? item.alternative : undefined;
+  if(search && alternative) return {label:item.label,search,alternative};
+  // One valid case query is enough. A missing alternative must not
+  // suppress the other issues or duplicate the lookup.
+  const only=search || alternative;
+  if(situation && only) return {label:item.label,search:only,alternative:only};
+}
+
 type CaseFacts = Partial<Record<"parties"|"events"|"claims"|"questions",string[]>>;
 
 async function analyzeCase(query:string, classify=false) {
@@ -94,7 +105,7 @@ async function analyzeCase(query:string, classify=false) {
     "Phân tích một vụ việc, không phải tổng quan. Phân biệt từng bên, thứ tự sự kiện, giấy tờ, hành vi, câu nói của người khác và điều khách thực sự muốn biết. Nhận định thuật lại là giả thuyết phải kiểm chứng.",
     "Trước khi chọn truy vấn, lập bản tóm tắt có cấu trúc. Chép nguyên cụm từ trong lời người hỏi vào parties (các bên), events (sự kiện theo thời gian), claims (lời khuyên hoặc nhận định cần kiểm chứng), questions (từng yêu cầu). Không thêm suy luận vào dữ kiện. Giữ phủ định và mốc thời gian. Câu hỏi tiếp bổ sung dữ kiện cho vụ việc ban đầu. Ưu tiên thông tin đính chính gần nhất, hiểu lỗi gõ theo ngữ cảnh, không đổi sang giải thích định nghĩa và không hỏi lại dữ kiện đã có. Bỏ trống mục chưa có.",
     "Từ đó lập 1 đến 5 hướng tra độc lập, bao quát căn cứ phát sinh hoặc mất quyền, tác động của thời gian, khả năng yêu cầu bảo vệ và cách thực hiện nếu liên quan. Phân biệt thời hiệu yêu cầu với thời gian thực hiện hành vi. Không tự gán quan hệ, tư cách hoặc loại giấy tờ.",
-    'Trả JSON {"parties":[],"events":[],"claims":[],"questions":[],"topics":[{"label":"ý cần kiểm chứng","search":"cụm tra pháp lý","alternative":"thuật ngữ khác"}],"missingFact":"cụm danh từ chỉ một dữ kiện chưa rõ"}. Mỗi cụm dưới 70 ký tự, chỉ chữ và khoảng trắng, không tên riêng, mã, số, địa chỉ hay kết luận. Mỗi truy vấn phải đủ nghĩa khi tra riêng và nêu đúng lĩnh vực. missingFact không hỏi thông tin định danh. Nếu đã đủ dữ kiện thì để trống.',
+    'Trả JSON {"parties":[],"events":[],"claims":[],"questions":[],"topics":[{"label":"ý cần kiểm chứng","search":"cụm tra pháp lý","alternative":"thuật ngữ khác"}],"missingFact":"cụm danh từ chỉ một dữ kiện chưa rõ"}. Mỗi label 3 đến 6 từ, search và alternative 4 đến 8 từ khóa, không thêm cụm theo pháp luật Việt Nam. Mỗi cụm dưới 70 ký tự, chỉ chữ và khoảng trắng, không tên riêng, mã, số, địa chỉ hay kết luận. Mỗi truy vấn phải đủ nghĩa khi tra riêng và nêu đúng lĩnh vực. missingFact không hỏi thông tin định danh. Nếu đã đủ dữ kiện thì để trống.',
   ].join(" "),{query});
 }
 
@@ -110,7 +121,7 @@ export async function inferCaseRequest(query:string,asOf:Date,report:Report) {
      !("events" in raw) || !Array.isArray(raw.events) ||
      !raw.events.some(event=>typeof event==="string" && event.trim().length>=3 && query.includes(event)) ||
      !("topics" in raw) || !Array.isArray(raw.topics) ||
-     !raw.topics.some(t=>clean(t?.label) && clean(t.search) && clean(t.alternative))) return;
+     !raw.topics.slice(0,5).some(t=>usableTopic(t,true))) return;
   return {dates:[asOf.toISOString().slice(0,10)],mode:"asOf" as const,intents:["tình huống phức tạp"],caseDraft:raw};
 }
 
@@ -137,8 +148,8 @@ async function planTopics(query: string, intents: string[], options:string[], re
   }
   if (raw && typeof raw === "object" && "topics" in raw && Array.isArray(raw.topics)) {
     for (const item of raw.topics.slice(0,5)) {
-      if (!clean(item?.label) || !clean(item.search) || !clean(item.alternative)) continue;
-      if (!topics.some(t => normalizeLegal(t.search) === normalizeLegal(item.search))) topics.push({label:item.label,search:item.search,alternative:item.alternative});
+      const topic=usableTopic(item,situation);
+      if (topic && !topics.some(t=>normalizeLegal(t.search)===normalizeLegal(topic.search))) topics.push(topic);
     }
   }
   if (topics.length) return activityQuestion(query) ? topics.slice(0,2) : topics;
