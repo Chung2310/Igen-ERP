@@ -1,4 +1,5 @@
 import { activityExceptions, exceptionChecklist, prerequisiteSummary, relatedClauses } from "./services/legal-related-clauses";
+import { legalSearchIdeas } from "./services/legal-ideas";
 import { onlineEvidence } from "./services/legal-online";
 import { portalReferences } from "./services/legal-official";
 import { coveredSubject, consultationInstructions, incompleteConsultation, updateNotice, wantsReferences } from "./services/legal-consultation";
@@ -728,7 +729,8 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
           }
         }
         return hits;
-      }} : undefined, (phrase,day)=>onlineEvidence(phrase,day,filters)) : undefined;
+      }} : undefined, (phrase,day)=>onlineEvidence(phrase,day,filters),
+      /^(local|ministry)$/.test(filters.jurisdiction ?? "") ? undefined : (gaps,tried)=>legalSearchIdeas(query,gaps,tried,selection?.[1])) : undefined;
     const fallbackText = () => selected
       ? "Mình chưa xác nhận được đầy đủ điều kiện về " + selected + ". Bạn định thực hiện việc này trong hoàn cảnh nào?"
       : selection
@@ -766,8 +768,23 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     }
     const evidence = overviewData ? matches : await withAmendments(query, asOf, filters, additional).catch(() => additional);
     let sources = overviewData ? evidence.map((row,i)=>({...row,citation:"["+(i+1)+"]"})) : legalAnswerSources(query, evidence);
+    let askedForIdeas=false;
+    const findNewAngles=async(tried:string[])=>{
+      if(askedForIdeas || /^(local|ministry)$/.test(filters.jurisdiction ?? "") || evidence.some(row=>row[pairedEvidence])) return [];
+      askedForIdeas=true;
+      const ideas=await legalSearchIdeas(query,[{topic:0,label:query}],tried,selection?.[1]);
+      const hits=await Promise.all(ideas.map(async ({phrase})=>{
+        const rows=await lookupLegalMatches(phrase,asOf,filters);
+        if(!rows?.length || rows.some(row=>row[pairedEvidence])) return [];
+        return withAmendments(phrase,asOf,filters,rows.slice(0,3)).catch(()=>[]);
+      }));
+      return hits.flat().filter((row,index,all)=>row.article && row.sourceUrl && all.findIndex(other=>samePassage(row,other))===index);
+    };
     if(!plan && !sources.length) {
       report("supplementing");
+      sources=legalAnswerSources(query,await findNewAngles([query]));
+    }
+    if(!plan && !sources.length) {
       const live=await onlineEvidence(query,asOf.toISOString().slice(0,10),filters).catch(()=>[]);
       sources=live.map((row,index)=>({...row,citation:"["+(index+1)+"]"}));
     }
@@ -814,7 +831,7 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
     if (!analysis && !wantsReferences(query) && topicHints(query)) {
       analysis = {query,topics:[query],tasks:["Trả lời quy tắc chung trước. Nếu có nhiều cách tính, giải thích từng cách cùng giới hạn và ngoại lệ tương ứng."]};
     }
-    if (!analysis && sources.some(s=>s.online)) analysis={query,topics:[query],tasks:["Chỉ giải thích điều khoản trực tiếp trả lời câu hỏi. Kiểm tra đúng phạm vi, đối tượng, điều kiện và ngoại lệ."]};
+    if (!analysis && (askedForIdeas || sources.some(s=>s.online))) analysis={query,topics:[query],tasks:["Chỉ giải thích điều khoản trực tiếp trả lời câu hỏi. Kiểm tra đúng phạm vi, đối tượng, điều kiện và ngoại lệ."]};
     const key = verifiedAnswerKey(scope, query, asOf, filters,
       sources.map(source => [source, !!source[pairedEvidence]]), analysis);
     const cached = activity && !selected && overviewData?.firstDecision ? undefined : verifiedAnswer(key);
@@ -954,7 +971,9 @@ legalReferenceRouter.post("/answer", readPermission as never, measureLegal("answ
           /căn cứ|ngoại lệ|nguồn|thiếu/i.test(review.retryHint)) {
         searched=true;
         report("supplementing");
-        const live=await onlineEvidence(query,asOf.toISOString().slice(0,10),filters).catch(()=>[]);
+        const angles=review.retryHint.includes("Trả lời từng ý") ? await findNewAngles([query,...analysis.topics]) : [];
+        const fresh=angles.filter(row=>!sources.some(s=>samePassage(row,s)));
+        const live=fresh.length ? fresh : await onlineEvidence(query,asOf.toISOString().slice(0,10),filters).catch(()=>[]);
         const added=live.filter(row=>!sources.some(s=>s.sourceUrl===row.sourceUrl && s.article===row.article &&
           s.clause===row.clause && s.point===row.point));
         if (added.length) {

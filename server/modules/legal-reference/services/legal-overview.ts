@@ -114,7 +114,7 @@ async function parallel<T>(items:T[], fn:(item:T,index:number)=>Promise<void>) {
   }));
 }
 
-type Group<T> = {factors?:Map<T,string[]>; day:string; topic:Topic; rows:T[]; incomplete:boolean; roles?:Map<T,string>};
+type Group<T> = {phrase?:string; factors?:Map<T,string[]>; day:string; topic:Topic; rows:T[]; incomplete:boolean; roles?:Map<T,string>};
 
 // IDs are local to this assessment. Only return original, date-filtered rows.
 async function assess<T extends Row>(query:string, mode:Mode, groups:Group<T>[], direct?:Topic) {
@@ -197,6 +197,7 @@ export async function research<T extends Row>(
   report:Report,
   namedLaw?: { name: string; lookup: (day: string) => Promise<T[]>; related?: (day:string)=>Promise<T[]>; official?: (day:string)=>Promise<T[]> },
   supplement?: (phrase:string,day:string)=>Promise<T[]>,
+  brainstorm?: (gaps:{topic:number;label:string}[],tried:string[])=>Promise<{topic:number;phrase:string}[]>,
 ) {
   report("planning");
   const intents = [...request.intents];
@@ -251,6 +252,45 @@ export async function research<T extends Row>(
       }
     });
   }
+  // Ask for new angles only after the initial and alternative local searches.
+  // Keep the date and topic identity from the plan, not from the model.
+  const unresolved=topics.flatMap((t,topic)=>groups.some(g=>g.topic===t && g.incomplete) ? [{topic,label:t.label}] : []);
+  const tried=searches.flatMap(t=>[t.search,t.alternative]);
+  if(brainstorm && unresolved.length) {
+    report("supplementing");
+    const ideas=await brainstorm(unresolved,tried);
+    const extra:Group<T>[]=[];
+    for(const {topic,phrase} of ideas.slice(0,2)) {
+      const original=topics[topic];
+      if(!original || !clean(phrase) || tried.some(p=>normalizeLegal(p)===normalizeLegal(phrase))) continue;
+      tried.push(phrase);
+      for(const group of groups.filter(g=>g.topic===original && g.incomplete)) {
+        extra.push({day:group.day,topic:original,rows:[],incomplete:true,phrase});
+      }
+    }
+    await parallel(extra,async g=>{
+      const prior=groups.find(old=>old.day===g.day && old.topic===g.topic)!;
+      const hits=await find(g,g.phrase!);
+      g.rows=hits.filter(row=>!prior.rows.some(old=>evidenceKey(old)===evidenceKey(row)));
+    });
+    if(extra.some(g=>g.rows.length)) {
+      report("assessing");
+      const addedDecision=await assess(query,request.mode,extra);
+      decision ??= addedDecision;
+      for(const g of extra) {
+        const prior=groups.find(old=>old.day===g.day && old.topic===g.topic)!;
+        for(const row of g.rows) {
+          if(prior.rows.length>=6 || prior.rows.some(old=>evidenceKey(old)===evidenceKey(row))) continue;
+          prior.rows.push(row);
+          const role=g.roles?.get(row);
+          if(role) (prior.roles ??= new Map()).set(row,role);
+          const factors=g.factors?.get(row);
+          if(factors) (prior.factors ??= new Map()).set(row,factors);
+          if(!g.incomplete) prior.incomplete=false;
+        }
+      }
+    }
+  }
   if ((namedLaw?.official || supplement) && request.mode === "asOf") {
     const days=request.dates.filter(day=>{
       const atDate=groups.filter(g=>g.day===day);
@@ -298,12 +338,12 @@ export async function research<T extends Row>(
   // The reviewer can propose keywords only, never source IDs or legal claims.
   const supplemental:Group<T>[]=[];
   const extend = async (requests: {topic:number;phrase:string}[]) => {
-    const tried = new Set(searches.flatMap(t=>[t.search,t.alternative]).map(normalizeLegal));
+    const previous = new Set(tried.map(normalizeLegal));
     const extra: Group<T>[] = [];
     for (const {topic,phrase} of requests.slice(0,2)) {
       const original = topics[topic];
-      if (!original || !clean(phrase) || tried.has(normalizeLegal(phrase))) continue;
-      tried.add(normalizeLegal(phrase));
+      if (!original || !clean(phrase) || previous.has(normalizeLegal(phrase))) continue;
+      previous.add(normalizeLegal(phrase));
       for (const day of request.dates) extra.push({day,topic:{...original,search:phrase},rows:[],incomplete:true});
     }
     if (!extra.length) return false;

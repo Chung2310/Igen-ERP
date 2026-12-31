@@ -63,6 +63,19 @@ describe("legal overview",()=>{
     expect(model.mock.calls.at(-1)?.[0].messages[1].content).toContain("Nội dung bổ sung");
   });
 
+  it("uses AI ideas only for uncovered topics and evaluates the new sources at the requested date",async()=>{
+    const phrase="thời giờ nghỉ ngơi";
+    const brainstorm=vi.fn(async()=>[{topic:0,phrase}]);
+    const look=vi.fn(async (s:string)=>s===phrase ? [sample,{...sample,text:"Tương lai",effectiveDate:"2027-01-01"}] : []);
+    model.mockResolvedValueOnce({text:JSON.stringify({topics:topics.slice(0,1)})})
+      .mockResolvedValueOnce({text:'{"keep":[0],"missing":[]}'});
+    const result=await research(query,{...request,dates:["2026-10-08"]},look,vi.fn(),undefined,undefined,brainstorm);
+    expect(brainstorm).toHaveBeenCalledTimes(1);
+    expect(look).toHaveBeenCalledWith(phrase,"2026-10-08","asOf");
+    expect(result.evidence.map(e=>e.text)).toEqual([sample.text]);
+    expect(result.missing).toEqual([]);
+  });
+
   it("bounds concurrency, checks coverage, merges repeated versions and exposes missing dates", async()=>{
     model.mockResolvedValueOnce({text:JSON.stringify({topics})}).mockResolvedValueOnce({text:'{"keep":[0,1,2],"missing":[0,0,90]}'});
     let active=0,peak=0;
