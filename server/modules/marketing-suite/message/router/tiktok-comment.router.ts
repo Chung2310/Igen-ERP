@@ -1,3 +1,4 @@
+import { commentDateRange } from "./comment-date-range";
 import { Router } from "express";
 import { requireAuth, requirePermission, type AuthenticatedRequest } from "../../shared/middleware/auth";
 import { TikTokComment, TikTokCommentSync } from "../model/tiktok-comment.model";
@@ -13,6 +14,11 @@ const manage = requirePermission("omni-inbox:manage");
 function handle(action: "list" | "settings" | "reply"): import("express").RequestHandler {
   return async (req: AuthenticatedRequest, res) => {
     try {
+      const range = commentDateRange(req.query);
+      if (!range) {
+        res.status(400).json({ message: "Khoảng ngày không hợp lệ." });
+        return;
+      }
       const account = commentAccounts().find(a => a.companyCode === req.user?.companyCode && a.username === req.query.accountId);
       if (!account || !await connectedAccount(account)) {
         res.status(403).json({ message: "Cần kết nối TikTok doanh nghiệp và cấu hình quyền đọc, trả lời bình luận trong TikTok API for Business." });
@@ -30,9 +36,13 @@ function handle(action: "list" | "settings" | "reply"): import("express").Reques
         await replyToComment(account, req.body.id, req.body.text.trim());
       }
       const page = Math.max(0, Math.min(10000, Math.floor(Number(req.query.page) || 0)));
+      const postedAt = {
+        $gte: range.start != null && range.start > startedAt.getTime() ? new Date(range.start) : startedAt,
+        ...(range.until != null && { $lt: new Date(range.until) }),
+      };
       const [state, rows] = await Promise.all([
         TikTokCommentSync.findById(key).lean(),
-        TikTokComment.find({ account: key, hidden: { $ne: true }, postedAt: { $gte: startedAt } }).sort({ postedAt: -1, _id: -1 }).skip(page * 25).limit(26)
+        TikTokComment.find({ account: key, hidden: { $ne: true }, postedAt }).sort({ postedAt: -1, _id: -1 }).skip(page * 25).limit(26)
           .select("author text caption videoId postedAt status reply source aiFailed").lean(),
       ]);
       res.json({ enabled: Boolean(state?.enabledAt), startedAt, rows: rows.slice(0, 25), hasMore: rows.length > 25 });

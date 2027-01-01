@@ -42,3 +42,44 @@ it("paginates comments without enabling replies for read-only accounts", async (
   expect(screen.getByText("Còn hàng?")).toBeTruthy();
   expect(screen.queryByText("Trả lời")).toBeNull();
 });
+
+it("replaces each page of posts and resets the cursor when filtering by date", async () => {
+  const first = { ...posts, next: "a+b" };
+  const last = { rows: [{ ...posts.rows[0], id: "123_5", text: "Bài cũ" }] };
+  const fetcher = vi.fn();
+  for (const batch of [first, last, first, last, { rows: [] }]) fetcher.mockResolvedValueOnce(Response.json(batch));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SocialComments facebook={facebook} tiktok={[]} canManage />);
+  fireEvent.click(await screen.findByText("Trang sau"));
+  await screen.findByText("Bài cũ");
+  expect(screen.queryByText("Bài đầu tiên")).toBeNull();
+  expect(fetcher.mock.calls[1][0]).toContain("after=a%2Bb");
+  fireEvent.click(screen.getByText("Trang trước"));
+  await screen.findByText("Bài đầu tiên");
+  expect(fetcher.mock.calls[2][0]).toEqual(fetcher.mock.calls[0][0]);
+  fireEvent.click(screen.getByText("Trang sau"));
+  await screen.findByText("Trang 2");
+  fireEvent.click(screen.getByText("Hôm nay"));
+  await screen.findByText(/Không có bài viết/);
+  const params = new URL(fetcher.mock.calls[4][0], "https://example.org").searchParams;
+  expect(params.has("after")).toBe(false);
+  expect(params.get("from")).toBeTruthy();
+  expect(params.get("from")).toBe(params.get("to"));
+  expect(screen.queryByText("Cập nhật bài viết")).toBeNull();
+});
+
+it("keeps the date filter when paging through TikTok comments", async () => {
+  const fetcher = vi.fn().mockImplementation(async () => Response.json({ rows: [], hasMore: true }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SocialComments facebook={[]} tiktok={[{ username: "shop", displayName: "Shop" }]} canManage={false} />);
+  fireEvent.click(screen.getByText("Hôm nay"));
+  fireEvent.click(await screen.findByText("Trang sau"));
+  await screen.findByText("2");
+  const params = new URL(fetcher.mock.calls.at(-1)![0], "https://example.org").searchParams;
+  expect(params.get("page")).toBe("1");
+  expect(params.get("from")).toBeTruthy();
+  expect(params.get("to")).toBe(params.get("from"));
+  fireEvent.click(screen.getByText("Tất cả"));
+  await screen.findByText("1");
+  expect(fetcher.mock.calls.at(-1)![0]).toMatch(/accountId=shop&page=0$/);
+});
