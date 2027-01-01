@@ -48,7 +48,7 @@ export function TikTokComments({ accounts, canManage }: {
   </section>;
 }
 
-export function AccountComments({ username, canManage }: { username: string; canManage: boolean }) {
+export function AccountComments({ username, canManage, from, to }: { from?: string; to?: string; username: string; canManage: boolean }) {
   const [data, setData] = useState<Inbox>();
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState("");
@@ -68,6 +68,8 @@ export function AccountComments({ username, canManage }: { username: string; can
     if (action) { setBusy(action); setError(""); }
     try {
       const query = new URLSearchParams({ accountId: username, page: String(page) });
+      if (from) query.set("from", from);
+      if (to) query.set("to", to);
       const response = await fetch("/api/v1/tiktok/messenger/comments" + (action ? "/" + action : "") + "?" + query, {
         method: action ? "POST" : "GET", signal: controller.signal,
         headers: { Authorization: "Bearer " + getAccessToken(), "Content-Type": "application/json" },
@@ -84,7 +86,7 @@ export function AccountComments({ username, canManage }: { username: string; can
     } finally {
       if (pending.current === controller) { pending.current = null; writing.current = false; setBusy(""); }
     }
-  }, [page, username]);
+  }, [page, username, from, to]);
   useEffect(() => {
     void load();
     return () => { pending.current?.abort(); pending.current = null; };
@@ -124,7 +126,7 @@ export function AccountComments({ username, canManage }: { username: string; can
       <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-outline-variant bg-surface-container-lowest px-6 py-12 text-center">
         <HrEmptyIllustration kind="chat" />
         <p className="max-w-md text-pretty text-sm text-on-surface-variant">
-          Chưa có bình luận mới. Hãy thử bình luận từ tài khoản khác trên video công khai.
+          {from || to ? "Không có bình luận trong khoảng ngày này. Hãy chọn khoảng ngày khác." : "Chưa có bình luận mới. Hãy thử bình luận từ tài khoản khác trên video công khai."}
         </p>
         <button type="button" className={secondary} disabled={!!busy} onClick={() => void load()}>
           Làm mới bình luận

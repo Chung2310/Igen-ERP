@@ -36,3 +36,17 @@ it("only permits replies to a comment from the selected post and strips Graph UR
   expect((await request(target, "POST")).json).toHaveBeenCalledWith(expect.objectContaining({ id: "5_8", text: "OK" }));
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("filters posts by a full Vietnam calendar day and rejects invalid dates", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ data: [] }));
+  vi.stubGlobal("fetch", fetcher);
+  const query = { pageId: "123", from: "2026-12-31", to: "2026-12-31", after: "cursor" };
+  await request(query);
+  const params = new URL(fetcher.mock.calls[0][0]).searchParams;
+  expect(Number(params.get("since")) * 1000).toBe(Date.parse("2026-12-30T17:00Z"));
+  expect(Number(params.get("until")) * 1000).toBe(Date.parse("2026-12-31T17:00Z"));
+  expect(params.get("after")).toBe("cursor");
+  expect((await request({ ...query, to: "2026-12-30" })).status).toHaveBeenCalledWith(400);
+  expect((await request({ ...query, from: "2026-02-30" })).status).toHaveBeenCalledWith(400);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
