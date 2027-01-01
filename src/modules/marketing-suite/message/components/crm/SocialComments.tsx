@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { MessageCircle, ExternalLink } from "lucide-react";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
-import { ErpRefreshButton } from "../../../../../components/common/ErpRefreshButton";
+import { DatePeriodFilter } from "../../../../../components/common/DatePeriodFilter";
+import { emptyDatePeriodFilter, getDatePeriodRange } from "../../../../../utils/datePeriodFilter";
 import { getAccessToken } from "../../../shared/services/authService";
 import { AccountComments as TikTokComments, secondary } from "./TikTokComments";
 
@@ -21,6 +22,7 @@ export function SocialComments({ facebook, tiktok, canManage }: {
   facebook: Account[]; tiktok: Account[]; canManage: boolean;
 }) {
   const [picked, setPicked] = useState("");
+  const [period, setPeriod] = useState(emptyDatePeriodFilter);
   const options = [
     ...facebook.map(a => ({ ...a, platform: "Facebook" })),
     ...tiktok.map(a => ({ ...a, platform: "TikTok" })),
@@ -28,29 +30,40 @@ export function SocialComments({ facebook, tiktok, canManage }: {
   const account = options.find(a => a.value === picked) || options[0];
   if (!account) return <p className="text-pretty p-5 text-sm text-on-surface">Vào Tích hợp Marketing để kết nối Trang Facebook hoặc tài khoản TikTok doanh nghiệp.</p>;
   const page = { ...account, canManage };
+  const { from, to } = getDatePeriodRange(period);
+  const dates = { ...(from && { from }), ...(to && { to }) };
+  const isTikTok = account.platform === "TikTok";
+  const feedKey = account.value + "?" + new URLSearchParams(dates);
   return <section aria-label="Bình luận" className="h-full overflow-y-auto bg-surface text-sm text-on-surface">
-    <div className="mx-auto max-w-3xl space-y-4 p-3 sm:p-5" key={account.value}>
+    <div className="space-y-4 p-3 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-balance text-lg font-semibold">Bình luận</h2>
-        <StyledSelect ariaLabel="Kênh và tài khoản" className="max-w-full" value={account.value} options={options} onChange={setPicked} />
+        <div className="ml-auto w-full min-w-0 sm:w-80">
+          <StyledSelect ariaLabel="Kênh và tài khoản" value={account.value} options={options} onChange={setPicked} />
+        </div>
       </div>
-      {account.platform === "TikTok" ? <TikTokComments username={account.username} canManage={canManage} /> :
-        <Feed query={new URLSearchParams({ pageId: account.username }).toString()} label="bài viết"
-          empty="Chưa có bài viết. Hãy đăng bài trên Trang rồi cập nhật danh sách.">
-          {post => <Post page={page} post={post} />}
-        </Feed>}
+      <div className="mx-auto max-w-3xl space-y-3">
+        <DatePeriodFilter compact label={isTikTok ? "ngày bình luận" : "ngày đăng bài"} value={period} onChange={setPeriod} />
+        {isTikTok ? <TikTokComments key={feedKey} username={account.username} canManage={canManage} from={from} to={to} /> :
+          <Feed key={feedKey} paged query={new URLSearchParams({ pageId: account.username, ...dates }).toString()} label="bài viết"
+            empty={from || to ? "Không có bài viết trong khoảng ngày này. Hãy chọn khoảng ngày khác." : "Chưa có bài viết. Hãy đăng bài trên Trang."}>
+            {post => <Post page={page} post={post} />}
+          </Feed>}
+      </div>
     </div>
   </section>;
 }
 
-function Feed({ query, label, empty, children, sent = [] }: {
-  query: string; label: string; empty: string; children(row: Entry): ReactNode; sent?: Entry[];
+function Feed({ query, label, empty, children, paged, sent = [] }: {
+  query: string; label: string; empty: string; children(row: Entry): ReactNode; paged?: boolean; sent?: Entry[];
 }) {
+  const [cursors, setCursors] = useState([""]);
+  const start = useRef<HTMLDivElement>(null);
   const [data, setData] = useState<Batch>({ rows: [] });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
-  const load = useCallback(async (after?: string) => {
+  const load = useCallback(async (after?: string, history?: string[]) => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -63,7 +76,12 @@ function Feed({ query, label, empty, children, sent = [] }: {
       const result = await res.json();
       if (controller.signal.aborted) return;
       if (!res.ok) return setError(result.message || "Không thể tải " + label + ".");
-      setData(old => ({ rows: after ? [...old.rows, ...result.rows] : result.rows, next: result.next }));
+      setData(old => ({ rows: after && !history ? [...old.rows, ...result.rows] : result.rows, next: result.next }));
+      if (history) {
+        setCursors(history);
+        start.current?.focus({ preventScroll: true });
+        start.current?.scrollIntoView?.({ block: "start" });
+      }
     } catch {
       if (!controller.signal.aborted) setError("Mất kết nối khi tải " + label + ".");
     } finally {
@@ -75,13 +93,20 @@ function Feed({ query, label, empty, children, sent = [] }: {
     return () => pending.current?.abort();
   }, [load]);
   const rows = Array.from(new Map([...sent, ...data.rows].map(row => [row.id, row])).values());
-  return <div className="space-y-3">
-    {label === "bài viết" && <ErpRefreshButton loading={busy} onClick={() => void load()}>Cập nhật bài viết</ErpRefreshButton>}
+  const showPager = paged && (cursors.length > 1 || data.next);
+  return <div ref={start} tabIndex={paged ? -1 : undefined} className="space-y-3 scroll-mt-3 focus-visible:outline-primary">
     <ul className="space-y-3">{rows.map(row => <li key={row.id}>{children(row)}</li>)}</ul>
     {busy && <p role="status">Đang tải {label}…</p>}
     {error && <p role="alert" className="text-pretty">{error}</p>}
     {!busy && !error && !rows.length && empty && <p role="status" className="text-pretty text-on-surface-variant">{empty}</p>}
-    {!busy && (error || data.next) && <button type="button" className={secondary} onClick={() => void load(data.next)}>
+    {showPager && <nav aria-label="Phân trang bài viết" className="flex items-center justify-center gap-3">
+      <button type="button" className={secondary} disabled={busy || cursors.length === 1}
+        onClick={() => void load(cursors.at(-2), cursors.slice(0, -1))}>Trang trước</button>
+      <span role="status" className="tabular-nums">Trang {cursors.length}</span>
+      <button type="button" className={secondary} disabled={busy || !data.next}
+        onClick={() => data.next && void load(data.next, [...cursors, data.next])}>Trang sau</button>
+    </nav>}
+    {!showPager && !busy && (error || data.next) && <button type="button" className={secondary} onClick={() => void load(data.next)}>
       {error ? "Thử lại" : "Xem thêm " + label}
     </button>}
   </div>;

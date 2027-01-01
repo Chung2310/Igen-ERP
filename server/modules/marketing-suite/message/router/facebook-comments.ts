@@ -1,3 +1,4 @@
+import { commentDateRange } from "./comment-date-range";
 import { createHmac } from "node:crypto";
 import type { RequestHandler } from "express";
 import type { AuthenticatedRequest } from "../../shared/middleware/auth";
@@ -17,6 +18,11 @@ const commentFields = "id,message,created_time,from,attachment,comment_count,can
 
 export const facebookComments: RequestHandler = async (req: AuthenticatedRequest, res) => {
   const { pageId, postId = "", commentId = "", after = "", proof } = req.query;
+  const range = commentDateRange(req.query);
+  if (!range) {
+    res.status(400).json({ message: "Khoảng ngày không hợp lệ." });
+    return;
+  }
   const reply = req.method === "POST";
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   const userId = req.user?.id;
@@ -47,6 +53,8 @@ export const facebookComments: RequestHandler = async (req: AuthenticatedRequest
     if (!reply) {
       query.set("fields", postId ? commentFields : postFields);
       query.set("limit", postId ? "20" : "8");
+      if (!postId && range.start != null) query.set("since", String(range.start / 1000));
+      if (!postId && range.until != null) query.set("until", String(range.until / 1000));
       if (after) query.set("after", after);
       if (postId && !commentId) query.set("filter", "toplevel");
     }
