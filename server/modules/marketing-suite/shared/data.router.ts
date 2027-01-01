@@ -27,6 +27,7 @@ import { queueLeadSheet } from "../message/service/lead-sheet.service";
 import { PageChatFlowStateModel } from "../message/model/page-chat-flow.model";
 import { mapIntakeStandardFields, parseLeadIntakeAmount } from "../message/service/lead-intake.service";
 import { leadContractRouter } from "../message/router/lead-contract.router";
+import { attachLeadContracts, legalContractRouter } from "../message/router/legal-contract.router";
 import { leadExcelImportRouter } from "../message/router/lead-excel-import.router";
 import { excelFieldScopesForLeads } from "../message/service/lead-excel-field-mapping";
 import { chatTestRouter } from "../message/router/chat-test.router";
@@ -113,6 +114,7 @@ function leadFieldSnapshot(value: unknown) {
 
 export const suiteDataRouter = Router();
 suiteDataRouter.use("/omni-inbox", leadContractRouter);
+suiteDataRouter.use("/omni-inbox", legalContractRouter);
 suiteDataRouter.use("/omni-inbox", leadExcelImportRouter);
 suiteDataRouter.use("/omni-inbox/chat-test", chatTestRouter);
 const ALLOWED_LEAD_SORT_KEYS = new Set([
@@ -347,6 +349,9 @@ suiteDataRouter.get("/omni-inbox/leads", run(async (req, res) => {
   ]);
   const rows = req.query.includeZaloUid === "true" ? await withLeadZaloIdentities(req.user!.companyCode!, items) : items;
   const data = await publicLeadRecords(req.user!.companyCode!, rows, customFieldsEnabled);
+  if (typeof req.query.contractBranchId === "string" && req.query.contractBranchId) {
+    await attachLeadContracts(req.user!, req.query.contractBranchId, data);
+  }
   return res.json({ status: "success", data, total, page, limit, totalPages: Math.ceil(total / limit) });
 }));
 

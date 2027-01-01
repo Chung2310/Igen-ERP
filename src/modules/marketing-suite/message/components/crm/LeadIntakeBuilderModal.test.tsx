@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
+import { LEGAL_CONTRACT_COLUMN_KEY, loadSheetLayout } from "./leadSheetUtils";
 import { crmService } from "../../services/crmService";
 
 vi.mock("../../services/crmService", () => ({ crmService: {
@@ -27,6 +28,22 @@ async function selectTemplate(name: string) {
 }
 
 describe("Ready-made Lead templates", () => {
+  it("adds a contract from column settings without publishing starter fields to the chatbot", async () => {
+    localStorage.clear();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Thêm cột" }));
+    fireEvent.click(screen.getByRole("button", { name: /Kiểu dữ liệu cột/ }));
+    fireEvent.click(await screen.findByRole("option", { name: "Hợp đồng" }));
+    fireEvent.change(screen.getByLabelText("Tên cột hợp đồng"), { target: { value: "Hợp đồng tư vấn" } });
+    expect(loadSheetLayout("all").hiddenKeys).toContain(LEGAL_CONTRACT_COLUMN_KEY);
+    fireEvent.click(screen.getByRole("button", { name: "Lưu & áp dụng" }));
+    expect(loadSheetLayout("all").hiddenKeys).not.toContain(LEGAL_CONTRACT_COLUMN_KEY);
+    expect(loadSheetLayout("all").contractLabel).toBe("Hợp đồng tư vấn");
+    expect(crmService.saveAndActivateLeadIntakeProfile).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+    localStorage.clear();
+  });
+
   it("hides the unused advanced section while keeping draft save and AI suggestions available", async () => {
     await open();
     expect(screen.queryByRole("button", { name: "Nâng cao" })).toBeNull();

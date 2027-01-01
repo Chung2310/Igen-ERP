@@ -61,6 +61,7 @@ import {
 } from "../../services/crmService";
 import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./LeadActionMenu";
 import { LeadDetailDrawer } from "./LeadDetailDrawer";
+import { LeadLegalContract } from "./LeadLegalContract";
 import { LeadExcelImportModal } from "./LeadExcelImportModal";
 import { fieldInputClass, secondaryBtnClass } from "./crmFormStyles";
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
@@ -88,6 +89,8 @@ import {
   saveSheetLayout,
   toIntakeFieldKey,
   ZALO_UID_COLUMN_KEY,
+  LEGAL_CONTRACT_COLUMN_KEY,
+  contractCellLabel,
   type LeadAccountOption,
   type LeadSheetColumn,
   type LeadSocialPlatform,
@@ -116,10 +119,10 @@ const MIN_COL_WIDTH = 128;
 const MAX_COL_WIDTH = 440;
 
 
-const fieldTypeSelectOptions = LEAD_INTAKE_FIELD_TYPES.map(type => ({
+const fieldTypeSelectOptions = [{ value: LEGAL_CONTRACT_COLUMN_KEY, label: "Hợp đồng" }, ...LEAD_INTAKE_FIELD_TYPES.map(type => ({
   value: type,
   label: FIELD_TYPE_META[type].label,
-}));
+}))];
 const collectionRowOptions = [
   { value: "", label: "Chưa cấu hình" },
   ...Object.entries(COLLECTION_STATUS_META).map(([key, meta]) => ({ value: key, label: meta.label })),
@@ -263,7 +266,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   const [quickColModalOpen, setQuickColModalOpen] = useState(false);
   const [editingQuickCol, setEditingQuickCol] = useState<LeadSheetColumn | null>(null);
   const [quickColLabel, setQuickColLabel] = useState("");
-  const [quickColType, setQuickColType] = useState<LeadIntakeFieldType>("text");
+  const [quickColType, setQuickColType] = useState<LeadIntakeFieldType | typeof LEGAL_CONTRACT_COLUMN_KEY>("text");
+  const [contractLead, setContractLead] = useState<ExtendedLeadCard | null>(null);
   const [quickColOptions, setQuickColOptions] = useState("Lựa chọn 1, Lựa chọn 2");
   const [quickColRequired, setQuickColRequired] = useState(true);
   const [quickColBusy, setQuickColBusy] = useState(false);
@@ -666,6 +670,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
     // CRM metadata columns can be toggled; creation time is visible by default.
     const optionalSystemColumns: LeadSheetColumn[] = [
+      { key: LEGAL_CONTRACT_COLUMN_KEY, label: layoutPrefs.contractLabel || "Hợp đồng", type: "text", kind: "system", defaultWidth: 224, editable: false },
       ...(hasCustomNameColumn
         ? [{ key: "customerName", label: "Tên hệ thống", type: "text" as LeadIntakeFieldType, kind: "system" as const, defaultWidth: 172, editable: true, sortable: true, sortKey: "customerName" }]
         : []),
@@ -697,7 +702,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     });
     return [...anchorNameCol, ...excelContactColumns.map(col => ({ ...col, visibleForExcel: true })),
       ...intakeColumns, ...optionalSystemColumns.filter(col => !excelContactColumns.includes(col))];
-  }, [activeChannel, accountId, scopedProfile, profiles, leads, companyProfile, companyWideApplied, customFieldsEnabled]);
+  }, [activeChannel, accountId, scopedProfile, profiles, leads, companyProfile, companyWideApplied, customFieldsEnabled, layoutPrefs.contractLabel]);
 
   useEffect(() => {
     if (!pendingAppliedFieldKeys || pendingAppliedFieldKeys.length === 0) return;
@@ -748,6 +753,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     [visibleColumns],
   );
   const includeZaloUid = visibleColumns.some(column => column.key === ZALO_UID_COLUMN_KEY);
+  const contractVisible = visibleColumns.some(column => column.key === LEGAL_CONTRACT_COLUMN_KEY);
+  const contractBranchId = contractVisible ? branchId : undefined;
   const visibleFilterColByKey = useMemo(
     () => new Map(visibleFilterColumns.map(col => [col.colKey, col])),
     [visibleFilterColumns],
@@ -862,6 +869,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         search,
         ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
         ...(includeZaloUid ? { includeZaloUid: true } : {}),
+        ...(contractBranchId ? { contractBranchId } : {}),
         sort: effectiveSortParam,
       };
       const result = showAll
@@ -886,7 +894,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [activeChannel, accountId, selectedAccountScopes, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid, showAll]);
+  }, [activeChannel, accountId, selectedAccountScopes, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid, contractBranchId, showAll]);
 
   useEffect(() => {
     setSelection(null);
@@ -1001,6 +1009,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     setPage(1);
   }
 
+  function revealContractColumn() {
+    requestAnimationFrame(() => {
+      gridContainerRef.current?.querySelector<HTMLElement>("[data-contract-column]")
+        ?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    });
+  }
+
   function toggleColumnVisibility(colKey: string) {
     const hasCustomName = allColumns.some(
       col => col.kind === "intake" && isNameField({ key: col.answerKey || col.key, label: col.label }),
@@ -1008,6 +1023,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     const prefKey = colKey === "customerName" && hasCustomName ? "showSystemName" : colKey;
     const targetColKey = colKey === "showSystemName" ? "customerName" : colKey;
     const isCurrentlyVisible = visibleColumns.some(col => col.key === targetColKey);
+    if (!isCurrentlyVisible && colKey === LEGAL_CONTRACT_COLUMN_KEY) revealContractColumn();
     if (isCurrentlyVisible && visibleColumns.length <= 1) return;
     setLayoutPrefs(current => {
       if (allColumns.some(col => col.key === colKey && col.visibleForExcel)) {
@@ -1084,7 +1100,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         return;
       }
 
-      setLeads(current => current.map(item => (item.id === lead.id ? updated : item)));
+      setLeads(current => current.map(item => item.id === lead.id ? { ...updated, legalContract: item.legalContract } : item));
       if (detailLead?.id === lead.id) setDetailLead(updated);
     } catch (cause) {
       toast.error(cause instanceof Error && cause.message !== "empty customerName" && cause.message !== "negative value"
@@ -1100,7 +1116,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   ) {
     try {
       const updated = await crmService.updateLead(lead.id, patch);
-      setLeads(current => current.map(item => (item.id === lead.id ? updated : item)));
+      setLeads(current => current.map(item => item.id === lead.id ? { ...updated, legalContract: item.legalContract } : item));
       if (detailLead?.id === lead.id) setDetailLead(updated);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Không thể cập nhật trạng thái.");
@@ -1226,6 +1242,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         channel: activeChannel,
         accountId,
         search: searchQuery,
+        ...(contractBranchId ? { contractBranchId } : {}),
         ...(effectiveFieldFilters.length > 0 ? { fieldFilters: effectiveFieldFilters } : {}),
         sort: effectiveSortParam,
       });
@@ -1279,6 +1296,15 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     const label = quickColLabel.trim();
     if (!label || quickColBusy) {
       if (!label) setQuickColError(editingQuickCol ? "Nhập tên cột." : "Nhập tên cột mới.");
+      return;
+    }
+    if (quickColType === LEGAL_CONTRACT_COLUMN_KEY) {
+      setLayoutPrefs(current => ({
+        ...current, contractLabel: label.slice(0, 100),
+        hiddenKeys: current.hiddenKeys.filter(key => key !== LEGAL_CONTRACT_COLUMN_KEY),
+      }));
+      revealContractColumn();
+      setQuickColModalOpen(false);
       return;
     }
     const options = (quickColType === "single_select" || quickColType === "multi_select")
@@ -2070,7 +2096,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
             }
           }}
           className={cn(
-            "visible-scrollbar relative overflow-auto bg-surface-container-lowest",
+            "visible-scrollbar relative overflow-auto scroll-pl-12 scroll-pr-24 sm:scroll-pl-24 bg-surface-container-lowest",
             leads.length > 0 ? "max-h-96 sm:max-h-none sm:min-h-0 sm:flex-1" : "shrink-0",
           )}
         >
@@ -2105,6 +2131,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                   return (
                     <th
                       key={col.key}
+                      data-contract-column={col.key === LEGAL_CONTRACT_COLUMN_KEY || undefined}
                       scope="col"
                       style={{ width, minWidth: width }}
                       className={cn(
@@ -2255,6 +2282,19 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                           );
                         }
 
+                        if (col.key === LEGAL_CONTRACT_COLUMN_KEY) {
+                          const contract = lead.legalContract?.branchId === branchId ? lead.legalContract : undefined;
+                          const label = !branchId ? "Chọn chi nhánh" : contract ? contractCellLabel(contract) : canManageLeads ? "Tạo hợp đồng" : "Chưa có hợp đồng";
+                          return <td key={col.key} style={cellStyle} className="border-b border-r border-outline-variant px-2 py-1 align-middle text-xs">
+                            <button type="button" aria-haspopup="dialog" data-sheet-cell={cellId}
+                              aria-label={`${label} · ${lead.customerName}`} title={label}
+                              disabled={!branchId || (!contract && !canManageLeads)}
+                              className={cn(secondaryBtnClass, "max-w-full disabled:cursor-not-allowed disabled:opacity-60")}
+                              onClick={() => setContractLead(lead)}>
+                              <span className="truncate tabular-nums">{label}</span>
+                            </button>
+                          </td>;
+                        }
                         if (col.key === ZALO_UID_COLUMN_KEY) {
                           const identity = lead.zaloIdentity;
                           return (
@@ -2499,8 +2539,12 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               ariaLabel="Kiểu dữ liệu"
               value={quickColType}
               disabled={quickColBusy}
-              options={fieldTypeSelectOptions}
-              onChange={(next) => setQuickColType(next as LeadIntakeFieldType)}
+              options={editingQuickCol ? fieldTypeSelectOptions.filter(option => option.value !== LEGAL_CONTRACT_COLUMN_KEY) : fieldTypeSelectOptions}
+              onChange={(next) => {
+                setQuickColType(next as typeof quickColType);
+                setQuickColError("");
+                if (next === LEGAL_CONTRACT_COLUMN_KEY && !quickColLabel.trim()) setQuickColLabel(layoutPrefs.contractLabel || "Hợp đồng");
+              }}
               className="h-9 rounded-xl"
             />
           </div>
@@ -2518,7 +2562,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               />
             </div>
           )}
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-on-surface">
+          {quickColType === LEGAL_CONTRACT_COLUMN_KEY ? (
+            <p className="text-pretty text-xs text-on-surface-variant">
+              {contractVisible ? "Cột hợp đồng đã hiển thị. Bạn có thể đổi tên cột." : "Mở hợp đồng của từng Lead tại chi nhánh đang chọn. Ẩn cột vẫn giữ nguyên hợp đồng."}
+            </p>
+          ) : <label className="flex cursor-pointer items-center gap-2 text-xs text-on-surface">
             <input
               type="checkbox"
               checked={quickColRequired}
@@ -2527,7 +2575,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               className="size-4 accent-primary"
             />
             <span>Chatbot chủ động hỏi trường này</span>
-          </label>
+          </label>}
           {quickColError && (
             <p role="alert" className="rounded-xl border border-error/30 bg-error-container px-3 py-2 text-xs text-on-error-container">
               {quickColError}
@@ -2558,7 +2606,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               </button>
               <button type="submit" disabled={quickColBusy || !quickColLabel.trim()} className={primaryCreateButtonClass}>
                 {quickColBusy && <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />}
-                {editingQuickCol ? "Lưu thay đổi" : "Thêm cột"}
+                {editingQuickCol ? "Lưu thay đổi" : quickColType === LEGAL_CONTRACT_COLUMN_KEY && contractVisible ? "Cập nhật cột" : "Thêm cột"}
               </button>
             </div>
           </div>
@@ -2592,6 +2640,12 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         accounts={accounts}
         initialAccountKey={builderState.accountKey ?? builderInitialAccountKey}
         initialAddColumn={builderState.addColumn}
+        sheetScope={effectiveScopeKey}
+        onContractApplied={scope => {
+          const prefs = loadSheetLayout(scope);
+          setLayoutPrefsByScope(current => ({ ...current, [scope]: prefs }));
+          revealContractColumn();
+        }}
         focusFieldKey={builderState.focusFieldKey}
         onClose={() => setBuilderState({ open: false, addColumn: false })}
         onSaved={(savedAccount, appliesToAll) => {
@@ -2622,7 +2676,10 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         requestAnimationFrame(() => importReturnFocus.current?.focus());
       }}
         onImported={() => { onSelectAccountScope?.("all"); setPage(1); void loadLeads(); }} />}
+      {contractLead && <LeadLegalContract key={branchId} lead={contractLead} branchId={branchId}
+        inputClass={fieldInputClass} buttonClass={secondaryBtnClass} onDismiss={() => setContractLead(null)} />}
       <LeadDetailDrawer
+        branchId={branchId}
         onSendZalo={canManageLeads && onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], false, lead.zaloIdentity?.oaId || (lead.sourcePlatform === "zalo" ? lead.sourceAccountId : undefined), [lead]); } : undefined}
         onZaloHistory={onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], true, lead.zaloIdentity?.oaId); } : undefined}
         lead={leads.find(lead => lead.id === detailLead?.id) ?? detailLead}
@@ -2631,7 +2688,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         visibleColumnKeys={visibleColumns.map((col) => (col.kind === "intake" && col.answerKey ? col.answerKey : col.key))}
         onClose={closeDetailLead}
         onUpdated={(updated) => {
-          setLeads(current => current.map(item => (item.id === updated.id ? updated : item)));
+          setLeads(current => current.map(item => item.id === updated.id ? { ...updated, legalContract: item.legalContract } : item));
           toast.success("Đã lưu thay đổi Lead.");
         }}
         onSummaryUpdated={(leadId, chatSummary) => {

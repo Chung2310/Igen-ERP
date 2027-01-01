@@ -129,6 +129,33 @@ afterEach(() => {
 });
 
 describe("LeadTable", () => {
+  it("adds a branch contract column without changing chatbot fields and persists its visibility", async () => {
+    localStorage.setItem("crm_lead_sheet_v2_layout_all", JSON.stringify({ version: 3, widths: {}, hiddenKeys: [] }));
+    const page = vi.mocked(crmService.getLeadPage);
+    page.mockImplementation(async options => ({
+      data: [options.contractBranchId ? { ...sampleLead, legalContract: { number: "HĐ-09", signed: false, branchId: "main" } } : sampleLead],
+      total: 1, page: 1, limit: 25, totalPages: 1,
+    }));
+    const table = <LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} canManageLeads
+      deleteLead={vi.fn()} handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" accounts={accounts} />;
+    const view = render(table);
+    await screen.findByText(sampleLead.customerName);
+    expect(screen.queryByRole("columnheader", { name: /Hợp đồng/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Thêm cột" }));
+    const form = screen.getByLabelText("Tên cột mới").closest("form")!;
+    fireEvent.click(within(form).getByLabelText("Kiểu dữ liệu"));
+    fireEvent.click(await screen.findByText("Hợp đồng"));
+    expect(within(form).queryByText("Chatbot chủ động hỏi trường này")).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Thêm cột" }));
+    expect(await screen.findByRole("button", { name: /Bản nháp · HĐ-09/ })).toBeTruthy();
+    expect(crmService.saveAndActivateLeadIntakeProfile).not.toHaveBeenCalled();
+    view.unmount();
+    render(table);
+    await screen.findByRole("button", { name: /Bản nháp · HĐ-09/ });
+    fireEvent.click(screen.getByRole("button", { name: /Cột hiển thị/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hợp đồng" }));
+    expect(screen.queryByRole("button", { name: /Bản nháp · HĐ-09/ })).toBeNull();
+  });
   it("keeps the standard Lead sheet but hides the custom column action on Basic", async () => {
     render(<CustomFieldPlan.Provider value={false}><LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()}
       deleteLead={vi.fn()} handleGoToChat={vi.fn()} activeChannel="all" companyCode="A" branchId="main" canManageLeads /></CustomFieldPlan.Provider>);

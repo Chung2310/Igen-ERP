@@ -19,6 +19,7 @@ function defineSource(definition: ResourceSourceDefinition): ResourceSourceDefin
 }
 
 const definitions = [
+  defineSource({ sourceType: "lead.contract-template", moduleKey: "lead", moduleLabel: "Lead", groupKey: "contract-templates", groupLabel: "Mẫu hợp đồng", requiredPermissions: ["omni-inbox:manage"], sourceTab: "OMNI-INBOX", sourceSubTab: "lead" }),
   defineSource({ sourceType: "quotation.document", moduleKey: "quotation", moduleLabel: "Báo giá", groupKey: "documents", groupLabel: "Tài liệu báo giá", requiredPermissions: ["quotation:read"], sourceTab: "BÁO GIÁ" }),
   defineSource({ sourceType: "quotation.contract", moduleKey: "quotation", moduleLabel: "Báo giá", groupKey: "contracts", groupLabel: "Hợp đồng thương mại", requiredPermissions: ["quotation-contract:read"], sourceTab: "BÁO GIÁ" }),
   defineSource({ sourceType: "quotation.acceptance", moduleKey: "quotation", moduleLabel: "Báo giá", groupKey: "acceptances", groupLabel: "Nghiệm thu và quyết toán", requiredPermissions: ["quotation-acceptance:read"], sourceTab: "BÁO GIÁ" }),
