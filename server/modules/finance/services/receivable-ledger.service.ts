@@ -286,3 +286,14 @@ const mongooseRepository: ReceivableLedgerRepository = {
 };
 
 export const ReceivableLedgerService = createReceivableLedgerService(mongooseRepository, publishReceivableSettled);
+
+// Keep the originating document and the opening ledger entry in one transaction.
+export function openReceivableInTransaction(
+  session: ClientSession, scope: FinanceBranchScope, input: OpenInput, actor: Actor,
+) {
+  if (!session.inTransaction()) throw new Error("RECEIVABLE_TRANSACTION_REQUIRED");
+  return createReceivableLedgerService({
+    ...mongooseRepository,
+    transaction: work => work(session),
+  }).openFromEvent(scope, input, actor);
+}

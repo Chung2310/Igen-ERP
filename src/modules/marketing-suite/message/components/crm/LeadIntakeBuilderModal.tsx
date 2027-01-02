@@ -7,10 +7,11 @@ import { LEAD_INTAKE_FIELD_TYPES, type LeadIntakeField, type LeadIntakeFieldType
 import { crmService } from "../../services/crmService";
 import { LEAD_INTAKE_TEMPLATES, missingTemplateFields } from "./leadIntakeTemplates";
 import { TelecomInvoiceSettingsPanel } from "./TelecomInvoiceSettings";
-import { FIELD_TYPE_META, PLATFORM_LABELS, toIntakeFieldKey, type LeadAccountOption } from "./leadSheetUtils";
+import { FIELD_TYPE_META, LEGAL_CONTRACT_COLUMN_KEY, PLATFORM_LABELS, loadSheetLayout, saveSheetLayout, toIntakeFieldKey, type LeadAccountOption } from "./leadSheetUtils";
 
 type EditableField = LeadIntakeField & {
   _localId: string;
+  _new?: boolean;
   type: LeadIntakeFieldType;
   required: boolean;
   options: string[];
@@ -25,6 +26,8 @@ interface LeadIntakeBuilderModalProps {
   initialAddColumn?: boolean;
   focusFieldKey?: string;
   hideOcrSettings?: boolean;
+  sheetScope?: string;
+  onContractApplied?: (scope: string) => void;
   onClose: () => void;
   onSaved: (account: LeadAccountOption | null, applyToAllAccounts?: boolean) => void;
 }
@@ -54,7 +57,7 @@ function normalizeEditableFields(fields: LeadIntakeField[]): EditableField[] {
 }
 
 function emptyField(): EditableField {
-  return { _localId: makeFieldId(), key: "", label: "", question: "", type: "text", required: true, options: [] };
+  return { _localId: makeFieldId(), _new: true, key: "", label: "", question: "", type: "text", required: true, options: [] };
 }
 
 const starterFields = LEAD_INTAKE_TEMPLATES[0].fields;
@@ -71,6 +74,8 @@ const fieldTypeSelectOptions = LEAD_INTAKE_FIELD_TYPES.map(type => ({
   value: type,
   label: FIELD_TYPE_META[type].shortLabel,
 }));
+
+const newColumnOptions = [{ value: LEGAL_CONTRACT_COLUMN_KEY, label: "Hợp đồng" }, ...fieldTypeSelectOptions];
 
 export const LeadIntakeBuilderModal: React.FC<LeadIntakeBuilderModalProps> = ({
   isOpen,
@@ -97,6 +102,8 @@ function LeadIntakeBuilderModalBody({
   initialAddColumn = false,
   focusFieldKey,
   hideOcrSettings = false,
+  sheetScope = "all",
+  onContractApplied,
   onClose,
   onSaved,
 }: Omit<LeadIntakeBuilderModalProps, "isOpen">) {
@@ -116,6 +123,13 @@ function LeadIntakeBuilderModalBody({
   const [aiPrompt, setAiPrompt] = useState("");
   const [completionMessage, setCompletionMessage] = useState("Cảm ơn anh/chị đã cung cấp thông tin, bên em sẽ tư vấn ngay ạ.");
   const [fields, setFields] = useState<EditableField[]>([]);
+  const [contractLabel, setContractLabel] = useState<string | null>(null);
+  const initialFields = useRef<EditableField[]>([]);
+  const contractInput = useRef<HTMLInputElement>(null);
+  const hasContract = contractLabel !== null;
+  useEffect(() => {
+    if (hasContract) contractInput.current?.focus();
+  }, [hasContract]);
   const [needGroups, setNeedGroups] = useState<LeadNeedGroup[]>([]);
   const [hasOwnProfile, setHasOwnProfile] = useState(false);
   const [hasBaseProfile, setHasBaseProfile] = useState(false);
@@ -172,6 +186,8 @@ function LeadIntakeBuilderModalBody({
         const base = inheritsShared ? fallback : draft || active || fallback;
 
         const baseFields = normalizeEditableFields(base?.fields ?? starterFields);
+        initialFields.current = [...baseFields];
+        setContractLabel(null);
         if (initialAddColumn && !inheritsShared && baseFields.length < 30) {
           pendingFocusNewRowRef.current = true;
           baseFields.push(emptyField());
@@ -190,7 +206,7 @@ function LeadIntakeBuilderModalBody({
         setApplyToAllAccounts(!selectedAccount && (pendingSharedScopeSelectionRef.current ?? (base?.applyToAllAccounts === true)));
         pendingSharedScopeSelectionRef.current = null;
         setInheritsSharedProfile(inheritsShared);
-        setExpandedFieldId(undefined);
+        setExpandedFieldId(baseFields.find(item => item._new)?._localId);
       } catch (cause) {
         if (!cancelled) {
           pendingSharedScopeSelectionRef.current = null;
@@ -296,11 +312,30 @@ function LeadIntakeBuilderModalBody({
     }
   }
 
+  const contractScope = selectedAccount ? `${selectedAccount.platform}:${selectedAccount.accountId}` : sheetScope;
+
+  function applyContract() {
+    if (contractLabel === null) return;
+    const prefs = loadSheetLayout(contractScope);
+    saveSheetLayout(contractScope, {
+      ...prefs, contractLabel: contractLabel.trim() || "Hợp đồng",
+      hiddenKeys: prefs.hiddenKeys.filter(key => key !== LEGAL_CONTRACT_COLUMN_KEY),
+    });
+    onContractApplied?.(contractScope);
+  }
+
   async function handleSave(draftOnly = false) {
     if (cannotEdit) return;
     setError("");
     setNotice("");
 
+    if (hasContract && (fields.length === 0 || (fields.length === initialFields.current.length &&
+        fields.every((item, index) => item === initialFields.current[index])))) {
+      applyContract();
+      onSaved(selectedAccount);
+      onClose();
+      return;
+    }
     if (fields.length === 0) {
       if (draftOnly || !hasOwnProfile || applyToAllAccounts) return;
       setBusy("save");
@@ -387,6 +422,7 @@ function LeadIntakeBuilderModalBody({
         return;
       }
       await crmService.saveAndActivateLeadIntakeProfile(input);
+      applyContract();
       if (applyToAllAccounts) onSaved(null, true);
       else onSaved(selectedAccount);
       onClose();
@@ -621,8 +657,14 @@ function LeadIntakeBuilderModalBody({
                             ariaLabel={`Kiểu dữ liệu cột ${index + 1}`}
                             value={field.type}
                             disabled={Boolean(busy)}
-                            options={fieldTypeSelectOptions}
+                            options={field._new && !hasContract ? newColumnOptions : fieldTypeSelectOptions}
                             onChange={next => {
+                              if (next === LEGAL_CONTRACT_COLUMN_KEY) {
+                                setContractLabel(field.label.trim().slice(0, 100) || loadSheetLayout(contractScope).contractLabel || "Hợp đồng");
+                                setFields(current => current.filter(item => item !== field));
+                                setExpandedFieldId(undefined);
+                                return;
+                              }
                               const type = next as LeadIntakeFieldType;
                               updateField(field._localId, { type, _typeEdited: true,
                                 options: type === "single_select" || type === "multi_select" ? field.options : [] });
@@ -665,6 +707,18 @@ function LeadIntakeBuilderModalBody({
                   </div>
                 );
               })}
+              {hasContract && <div className="space-y-2 px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <label className="flex-1 space-y-1 text-xs text-on-surface-variant">
+                    Tên cột hợp đồng
+                    <input ref={contractInput} value={contractLabel} disabled={Boolean(busy)} maxLength={100}
+                      onChange={event => setContractLabel(event.target.value)} className={fieldInputClass} />
+                  </label>
+                  <button type="button" className={secondaryBtnClass} disabled={Boolean(busy)}
+                    onClick={() => setContractLabel(null)}>Bỏ chọn</button>
+                </div>
+                <p className="text-pretty text-xs text-on-surface-variant">Khi lưu, bảng Lead trên trình duyệt này sẽ hiển thị cột Hợp đồng. Chatbot sẽ không hỏi khách về cột này.</p>
+              </div>}
             </div>
           </div>
         )}
@@ -702,12 +756,12 @@ function LeadIntakeBuilderModalBody({
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant pt-3">
           <button type="button" disabled={Boolean(busy)} onClick={onClose} className={secondaryBtnClass}>Hủy</button>
-          {fields.length > 0 && <button type="button" disabled={cannotEdit} onClick={() => void handleSave(true)} className={secondaryBtnClass}>
+          {fields.length > 0 && !hasContract && <button type="button" disabled={cannotEdit} onClick={() => void handleSave(true)} className={secondaryBtnClass}>
             {busy === "draft" ? "Đang lưu…" : "Lưu nháp"}
           </button>}
-          <button type="submit" disabled={cannotEdit || (!fields.length && !hasOwnProfile)} className={primaryCreateButtonClass}>
+          <button type="submit" disabled={cannotEdit || (!fields.length && !hasOwnProfile && !hasContract)} className={primaryCreateButtonClass}>
             {busy === "save" && <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />}
-            {busy === "save" ? "Đang lưu…" : !fields.length && hasOwnProfile ? "Gỡ bộ cột" : "Lưu & áp dụng"}
+            {busy === "save" ? "Đang lưu…" : !fields.length && hasOwnProfile && !hasContract ? "Gỡ bộ cột" : "Lưu & áp dụng"}
           </button>
         </div>
       </form>

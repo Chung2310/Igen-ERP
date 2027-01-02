@@ -11,6 +11,7 @@ import { crmService, type ExtendedLeadCard } from "../../services/crmService";
 import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./LeadActionMenu";
 import { LeadTelecomInvoices } from "./LeadTelecomInvoices";
 import { LeadContractPhotos } from "./LeadContractPhotos";
+import { LeadLegalContract } from "./LeadLegalContract";
 import { LeadExcelHistory } from "./LeadExcelHistory";
 import { LeadChatSummaryBox } from "./LeadChatSummaryBox";
 import type { LeadChatSummary } from "../../../../../../shared/marketing-suite/lead-chat-summary";
@@ -47,6 +48,7 @@ function matchedBuiltinSystemKey(field: Pick<LeadIntakeField, "key" | "label" | 
 }
 
 interface LeadDetailDrawerProps {
+  branchId?: string;
   lead: ExtendedLeadCard | null;
   configuredFields?: LeadIntakeField[];
   sharedFields?: LeadIntakeField[];
@@ -84,6 +86,7 @@ export const LeadDetailDrawer: React.FC<LeadDetailDrawerProps> = ({ lead, ...res
 };
 
 function LeadDetailDrawerPanel({
+  branchId,
   lead,
   configuredFields = [],
   sharedFields,
@@ -118,7 +121,7 @@ function LeadDetailDrawerPanel({
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     drawerRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) {
+      if (event.key === "Escape" && !saving && !drawerRef.current?.querySelector("dialog[open]")) {
         event.preventDefault();
         onClose();
       }
@@ -301,6 +304,7 @@ function LeadDetailDrawerPanel({
           </>}</LeadActionMenu>
         </div>
 
+        <LeadLegalContract key={branchId} lead={lead} branchId={branchId} inputClass={fieldInputClass} buttonClass={secondaryBtnClass} />
         <form onSubmit={(event) => void handleSave(event)} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
             {error && <p role="alert" className="rounded-xl border border-error/30 bg-error-container px-3 py-2 text-xs text-on-error-container">{error}</p>}

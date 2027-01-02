@@ -10,6 +10,11 @@ export function setAccessToken(token: string | null) {
 export type ApiFetchOptions = RequestInit & { refreshSession?: boolean; params?: Record<string, string | number | boolean | null | undefined> };
 
 export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {}): Promise<T> {
+  const response = await apiFetchResponse(endpoint, options);
+  return await response.json() as T;
+}
+
+export async function apiFetchResponse(endpoint: string, options: ApiFetchOptions = {}): Promise<Response> {
   const { refreshSession = true, params, ...requestOptions } = options;
   const url = new URL(`/api/v1${endpoint}`, window.location.origin);
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -34,5 +39,5 @@ export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {
     }
   }
   if (!response.ok) throw await parseApiErrorResponse(response);
-  return await response.json() as T;
+  return response;
 }

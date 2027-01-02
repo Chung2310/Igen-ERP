@@ -16,6 +16,7 @@ export interface LeadProductSelection {
 }
 
 export interface ExtendedLeadCard extends LeadCard {
+  legalContract?: import("../../../../../shared/marketing-suite/legal-contract").LeadContractSummary;
   excelImportSource?: string;
   excelFieldScopes?: Array<{ platform: string; accountId: string; keys: string[] }>;
   lastInteractionTime?: string;
@@ -78,6 +79,7 @@ export interface LeadPageQueryOptions {
   fieldFilters?: LeadFieldFilter[];
   sort?: string;
   includeZaloUid?: boolean;
+  contractBranchId?: string;
 }
 
 export interface ActiveLeadIntakeProfile {
@@ -169,7 +171,7 @@ function logCrmTiming(
 let activeGetLeadsPromise: Promise<ExtendedLeadCard[]> | null = null;
 const localLeadChanged = "crm:local-leads-changed";
 
-function notifyLocalLeadChange() {
+export function notifyLocalLeadChange() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(localLeadChanged));
 }
 
@@ -267,6 +269,7 @@ export const crmService = {
     }
     if (options.sort) params.set("sort", options.sort);
     if (options.includeZaloUid) params.set("includeZaloUid", "true");
+    if (options.contractBranchId) params.set("contractBranchId", options.contractBranchId);
     const response = await fetch(`/api/v1/omni-inbox/leads?${params.toString()}`, { headers: { Authorization: `Bearer ${getAccessToken()}` } });
     if (!response.ok) throw new Error("Không thể tải danh sách Lead.");
     const json = await response.json();
