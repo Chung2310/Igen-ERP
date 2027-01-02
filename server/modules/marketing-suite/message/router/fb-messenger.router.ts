@@ -7,6 +7,7 @@ import { messengerAttachmentMulter } from "../service/messenger-attachment-uploa
 
 export const fbMessengerRouter = Router();
 fbMessengerRouter.get("/comments", requireAuth, requirePermission(["omni-inbox:read", "omni-inbox:manage"]), facebookComments);
+fbMessengerRouter.post("/comments", requireAuth, requirePermission("omni-inbox:manage"), facebookComments);
 fbMessengerRouter.post("/comments/reply", requireAuth, requirePermission("omni-inbox:manage"), facebookComments);
 
 // Routes dành cho Webhook của Meta (Facebook) - Phải công khai (public) �Ồ Facebook gọi t�:i

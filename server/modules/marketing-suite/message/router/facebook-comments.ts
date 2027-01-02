@@ -23,13 +23,14 @@ export const facebookComments: RequestHandler = async (req: AuthenticatedRequest
     res.status(400).json({ message: "Khoảng ngày không hợp lệ." });
     return;
   }
-  const reply = req.method === "POST";
+  const writing = req.method === "POST";
+  const topLevel = writing && req.path === "/comments";
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   const userId = req.user?.id;
   if (!userId || typeof pageId !== "string" || !/^\d+$/.test(pageId) ||
       typeof postId !== "string" || (postId && (!/^\d+_\d+$/.test(postId) || !postId.startsWith(pageId + "_"))) ||
       typeof commentId !== "string" || (commentId && (!postId || !/^\d+(_\d+)*$/.test(commentId))) ||
-      typeof after !== "string" || after.length > 4096 || (reply && (!commentId || !text || text.length > 8000))) {
+      typeof after !== "string" || after.length > 4096 || (writing && (!postId || (topLevel ? !!commentId : !commentId) || !text || text.length > 8000))) {
     res.status(400).json({ message: "Kiểm tra lại Trang, bài viết và nội dung phản hồi." });
     return;
   }
@@ -43,14 +44,18 @@ export const facebookComments: RequestHandler = async (req: AuthenticatedRequest
       return;
     }
     // Only allow threads returned by this Page's post edge, including opaque comment IDs.
-    const sign = (id: string) => createHmac("sha256", token).update(JSON.stringify([userId, pageId, postId, id])).digest("base64url");
+    const sign = (id: string, post = postId) => createHmac("sha256", token).update(JSON.stringify([userId, pageId, post, id])).digest("base64url");
+    if (topLevel && proof !== sign("")) {
+      res.status(403).json({ message: "Hãy mở lại bài viết từ Trang này." });
+      return;
+    }
     if (commentId && proof !== sign(commentId)) {
       res.status(403).json({ message: "Hãy mở lại bình luận từ bài viết trên Trang này." });
       return;
     }
     const edge = postId ? (commentId || postId) + "/comments" : pageId + "/posts";
     const query = new URLSearchParams({ access_token: token });
-    if (!reply) {
+    if (!writing) {
       query.set("fields", postId ? commentFields : postFields);
       query.set("limit", postId ? "20" : "8");
       if (!postId && range.start != null) query.set("since", String(range.start / 1000));
@@ -60,12 +65,12 @@ export const facebookComments: RequestHandler = async (req: AuthenticatedRequest
     }
     const response = await pageRequest(pageId, token)("https://graph.facebook.com/v25.0/" + edge + "?" + query, {
       method: req.method, redirect: "error", signal: AbortSignal.timeout(15000),
-      body: reply ? new URLSearchParams({ message: text }) : undefined,
+      body: writing ? new URLSearchParams({ message: text }) : undefined,
     });
     const result = await response.json();
-    if (!response.ok || result.error || (reply ? !result.id : !Array.isArray(result.data))) throw new Error();
-    if (reply) {
-      res.json({ id: result.id, text, own: true, time: new Date().toISOString() });
+    if (!response.ok || result.error || (writing ? !result.id : !Array.isArray(result.data))) throw new Error();
+    if (writing) {
+      res.json({ id: result.id, text, own: true, proof: topLevel ? sign(result.id) : undefined, time: new Date().toISOString() });
       return;
     }
     const rows = result.data.map((item: Item) => ({
@@ -74,11 +79,11 @@ export const facebookComments: RequestHandler = async (req: AuthenticatedRequest
       ...(postId ? {
         author: item.from?.name, own: item.from?.id === pageId, count: item.comment_count,
         canReply: item.can_comment !== false, proof: !commentId ? sign(item.id) : undefined,
-      } : { url: item.permalink_url, count: item.comments?.summary?.total_count }),
+      } : { proof: sign("", item.id), url: item.permalink_url, count: item.comments?.summary?.total_count }),
     }));
     res.json({ rows, next: result.paging?.next ? result.paging.cursors?.after : undefined });
   } catch {
-    res.status(502).json({ message: reply
+    res.status(502).json({ message: writing
       ? "Chưa xác nhận được phản hồi. Kiểm tra trên Facebook trước khi gửi lại và kiểm tra quyền trả lời của Trang."
       : "Không tải được dữ liệu. Kiểm tra kết nối và quyền đọc của Trang Facebook." });
   }
