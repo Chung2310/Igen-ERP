@@ -163,6 +163,7 @@ export function formatLeadCreatedAt(value: ExtendedLeadCard["createdAt"]): strin
 export async function downloadLeadsExcel(leads: ExtendedLeadCard[], fields: LeadSheetColumn[]) {
   const XLSX = await import("xlsx");
   const intakeColumns = fields.filter(col => col.kind === "intake");
+  const contract = fields.find(field => field.key === LEGAL_CONTRACT_COLUMN_KEY);
   const headers = [
     "Họ tên",
     "Số điện thoại",
@@ -175,6 +176,7 @@ export async function downloadLeadsExcel(leads: ExtendedLeadCard[], fields: Lead
     "Tình trạng thu thập",
     "Module đã đồng bộ",
     ...(fields.some(field => field.key === "createdAt") ? ["Ngày tạo Lead"] : []),
+    ...(contract ? [contract.label] : []),
     ...intakeColumns.map(field => field.label),
   ];
   const rows = leads.map(lead => [
@@ -189,6 +191,7 @@ export async function downloadLeadsExcel(leads: ExtendedLeadCard[], fields: Lead
     lead.collectionStatus ? COLLECTION_STATUS_META[lead.collectionStatus].label : "Chưa cấu hình",
     lead.customerTransfer?.completedAt ? leadCustomerDestinationLabels[lead.customerTransfer.destination] : lead.moduleSync?.targetModule || "",
     ...(fields.some(field => field.key === "createdAt") ? [formatLeadCreatedAt(lead.createdAt)] : []),
+    ...(contract ? [lead.legalContract ? contractCellLabel(lead.legalContract) : "Chưa có hợp đồng"] : []),
     ...intakeColumns.map(field => leadHasIntakeField(lead, field) ? lead.answers?.[field.answerKey || field.key] || "" : ""),
   ]);
   const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows].map(row => row.map(safeExcelCell)));
@@ -198,7 +201,11 @@ export async function downloadLeadsExcel(leads: ExtendedLeadCard[], fields: Lead
 }
 
 export const ZALO_UID_COLUMN_KEY = "zaloUid";
-const SHEET_LAYOUT_VERSION = 3;
+export const LEGAL_CONTRACT_COLUMN_KEY = "legalContract";
+export function contractCellLabel(contract: NonNullable<ExtendedLeadCard["legalContract"]>) {
+  return `${contract.signed ? "Đã ký" : "Bản nháp"} · ${contract.number}`;
+}
+const SHEET_LAYOUT_VERSION = 4;
 
 export const DEFAULT_HIDDEN_SYSTEM_COLUMNS = [
   "phone",
@@ -210,6 +217,7 @@ export const DEFAULT_HIDDEN_SYSTEM_COLUMNS = [
   "company",
   "updatedAt",
   ZALO_UID_COLUMN_KEY,
+  LEGAL_CONTRACT_COLUMN_KEY,
 ];
 
 const NAME_FIELD_ALIASES = new Set([
@@ -240,6 +248,7 @@ export function isNameField(field: { key: string; label?: string }): boolean {
 }
 
 export interface SheetLayoutPrefs {
+  contractLabel?: string;
   widths: Record<string, number>;
   hiddenKeys: string[];
   excelHiddenKeys?: string[];
@@ -253,12 +262,16 @@ export function loadSheetLayout(scopeKey: string): SheetLayoutPrefs {
     const hiddenKeys = Array.isArray(parsed.hiddenKeys)
       ? parsed.hiddenKeys.filter((key): key is string => typeof key === "string")
       : [...DEFAULT_HIDDEN_SYSTEM_COLUMNS];
-    if (parsed.version !== SHEET_LAYOUT_VERSION && !hiddenKeys.includes(ZALO_UID_COLUMN_KEY)) {
+    if ((parsed.version ?? 0) < 3 && !hiddenKeys.includes(ZALO_UID_COLUMN_KEY)) {
       hiddenKeys.push(ZALO_UID_COLUMN_KEY);
+    }
+    if ((parsed.version ?? 0) < 4 && !hiddenKeys.includes(LEGAL_CONTRACT_COLUMN_KEY)) {
+      hiddenKeys.push(LEGAL_CONTRACT_COLUMN_KEY);
     }
     return {
       widths: parsed.widths && typeof parsed.widths === "object" ? parsed.widths : {},
       hiddenKeys,
+      ...(typeof parsed.contractLabel === "string" && parsed.contractLabel.trim() ? { contractLabel: parsed.contractLabel.trim().slice(0, 100) } : {}),
       ...(Array.isArray(parsed.excelHiddenKeys) ? { excelHiddenKeys: parsed.excelHiddenKeys.filter(k => typeof k === "string") } : {}),
     };
   } catch {
